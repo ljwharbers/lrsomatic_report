@@ -22,8 +22,11 @@ reader.
 An optional `role` column says whether a gene is an oncogene or a tumour suppressor. The
 overview's key findings use it to tier an alteration (a truncating variant or homozygous
 deletion of an oncogene drops a tier, an amplification of a tumour suppressor is not listed,
-a second hit in a tumour suppressor is lifted — see the main README), and the gene-level
-copy-number table shows it:
+a second hit in a tumour suppressor is lifted — see the main README). It is also shown beside
+the gene, as `oncogene`, `TSG` or `oncogene/TSG`: in the `role` columns of the small-variant
+and SV tables, after each SV `panel_hit` entry, and in the gene-level copy-number table. The
+variant tables read every embedded list, ticked or not; where two lists disagree they show
+`oncogene/TSG` (see the main README, *Where roles are shown*). Accepted values:
 
 | `role` | Read as |
 |---|---|

@@ -290,7 +290,8 @@ callers' output, not PURPLE or LINX, and the section says so.
 The driver panel is also added to the gene lists as **`hmf_driver`** (gene spans from the
 Ensembl cache, role ONCO → oncogene, TSG → tsg), together with the partner genes of the
 known-fusion file for structural variants only (EWSR1, ATF1 and the like are seldom driver-panel
-genes). It is not ticked on load unless `--gene-panel hmf_driver` is given. Ticking it filters the gene-level copy number and SV tables to
+genes). Its roles fill the `role` columns of the variant tables only for genes no other list
+gives a role (see [Gene roles](#gene-role-role)). It is not ticked on load unless `--gene-panel hmf_driver` is given. Ticking it filters the gene-level copy number and SV tables to
 those genes, and fills the overview's **key findings with this section's own calls** rather than
 the generic rules: every reported small variant (tier 1); AMP and DEL from ASCAT or Wakhan
 (tier 1), PARTIAL_AMP (tier 2), a DEL called only by an SV caller (tier 2 up to 3 Mb, tier 3
@@ -604,31 +605,54 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 ## Small-variant table
 
 Each row is one variant in one gene, annotated on **one transcript**: the annotation with the
-highest VEP impact and, among equals, the MANE Select transcript, then the canonical one, then
-VEP's own order. The columns read left to right in five groups; a column appears only when
-the VEP run carried its source, and the *Annotation sources* footnote under the table names
-what was absent.
+highest VEP impact and, among equals, the MANE Select transcript, then a MANE Plus Clinical
+one, then the Ensembl canonical one, then VEP's own order. The pipeline runs VEP with
+`--per_gene`, which normally leaves one candidate per gene, so the row is usually VEP's own
+pick; the tie-break decides for a VEP file written without it. The columns read left to right in five
+groups; a column appears only when the VEP run carried its source, and the *Annotation
+sources* footnote under the table names what was absent.
 
 | Group | Columns |
 |---|---|
-| What changed | `symbol`, `chrom`, `pos`, `ref`, `alt` |
-| Effect on the transcript | `consequence`, `impact`, `hgvsc` (c. notation), `hgvsp` (p. notation), `transcript`, `exon` (`exon 5/11` or `intron 9/62`) |
+| What changed | `symbol`, `role`, `chrom`, `pos`, `ref`, `alt` |
+| Effect on the transcript | `consequence`, `impact`, `hgvsc` (c. notation), `hgvsp` (p. notation), `transcript`, `mane`, `exon` (`exon 5/11` or `intron 9/62`) |
 | Evidence | `VAF%`, `dp`, `reads` (with read views), `gt`, `ps`, `callers` |
 | Known variant | `clinvar`, `clinvar_id`, `cosmic`, `dbsnp` |
 | Predictors | `am_class`, `am_score`, `sift`, `sift_score`, `polyphen`, `polyphen_score`, `cadd`, `revel`, `eve_class`, `eve_score` |
 
 `hgvsc` and `hgvsp` are shown without their `ENST…:` / `ENSP…:` prefix, because the
 transcript has a column of its own, and with VEP's `%3D` written as `=`. `hgvsc` needs VEP's
-`--hgvs`, `exon` its `--numbers`, and the MANE tie-break its `--mane` (all on in the
-pipeline's GRCh38 runs; a CHM13 cache has no MANE, so the canonical flag decides there). The
-sidecar `<sample-id>_small_variants.tsv.gz` has the same columns in the same order, with
-`vaf` as a fraction.
+`--hgvs`, `exon` its `--numbers`, and `mane` and the MANE tie-break its `--mane` (all on in
+the pipeline's GRCh38 runs). The sidecar `<sample-id>_small_variants.tsv.gz` has the same
+columns in the same order, with `vaf` as a fraction.
 
-> **Changed:** the tie-break is new. Before it, a variant with several equal-impact
-> annotations in one gene showed whichever transcript VEP listed first, so the `consequence`
-> and `hgvsp` of some rows now come from a different (the MANE or canonical) transcript, and a
-> key finding's evidence text can change with them. `hgvsp` no longer carries its `ENSP…:`
-> prefix in the table or the sidecar.
+`mane` says whether the row's transcript is MANE **Select** or MANE **Plus Clinical**; blank
+means neither. It is a label on the transcript shown, read from VEP's `MANE` field (or, from an
+older VEP without it, from which of `MANE_SELECT` / `MANE_PLUS_CLINICAL` is set). MANE is
+defined on GRCh38 only: a CHM13 run declares the fields but fills none, so it has no `mane`
+column, and the footnote says the canonical flag chose the transcript. The MANE RefSeq id
+(`NM_…`) is not shown, nor written to the sidecar; it is in the VEP file.
+
+`role` is the gene's role from the `role` column of the embedded gene lists — `oncogene`,
+`TSG` or `oncogene/TSG`, blank where no list gives one (see [Gene roles](#gene-role-role) for
+where it comes from). The column is absent when no embedded list carries roles.
+
+Both columns are tickbox-filter columns when present (a column with fewer than two distinct
+values keeps its text box) and are drawn as a small label; sorting, filtering and the CSV see
+the bare value.
+
+> **Changed:**
+> - The tie-break is new. Before it, a variant with several equal-impact annotations in one
+>   gene showed whichever transcript VEP listed first, so the `consequence` and `hgvsp` of
+>   some rows now come from a different (the MANE or canonical) transcript, and a key
+>   finding's evidence text can change with them. `hgvsp` no longer carries its `ENSP…:`
+>   prefix in the table or the sidecar.
+> - New `role` and `mane` columns in the small-variant table and the sidecar, and a MANE Plus
+>   Clinical step in the tie-break, between MANE Select and canonical.
+> - The SV table has a `role` column, and each `panel_hit` entry shows its gene's role (see
+>   [Gene roles](#gene-role-role)).
+> - The gene-level copy-number and HMF tables show **Role** directly after **Gene**, printed
+>   as `TSG` / `oncogene/TSG` rather than the raw `tsg` / `both`.
 
 ## Read views
 
@@ -847,7 +871,10 @@ single entry, resolved against the detected one.
 ```
 
 With more than one panel ticked, each `panel_hit` entry ends with the panel it matched in
-square brackets (`MYC (A, direct) [lymphoid]`); with one, there is no suffix. Two TSVs sharing
+square brackets (`MYC (A, direct) [lymphoid]`); with one, there is no suffix. When the gene
+has a role in the embedded lists, its entry is followed by it as a small label (`oncogene`; for
+an entry naming several genes, `PVT1: oncogene/TSG`). The label is display only: the search
+box, sorting and the CSV see the bare entry. Two TSVs sharing
 a basename both stay selectable — the second is registered as `<name>-custom`.
 
 A `--gene-panel` value that is neither `none`, a builtin name, nor an existing file is an error —
@@ -861,13 +888,35 @@ error too, rather than a case where one of the two quietly wins.
   that can match an SV.
 - <a id="gene-role-role"></a>`role` says whether a gene is an oncogene (`OG`, `oncogene`), a
   tumour suppressor (`TSG`, `tumour suppressor`, `tumor suppressor`) or both (`both`,
-  `OG/TSG`, `TSG/OG`); blank means *not declared*. It only adjusts key-finding tiers (see
-  [Key findings](#key-findings)); a gene that two lists give different roles is treated as
-  "both", which adjusts nothing.
+  `OG/TSG`, `TSG/OG`); blank means *not declared*. It adjusts key-finding tiers (see
+  [Key findings](#key-findings)), where a gene that two lists give different roles is treated
+  as "both", which adjusts nothing, and it is shown in the tables (below).
 
 Any other value in either column is a hard error. See
 [`assets/gene_lists/README.md`](assets/gene_lists/README.md) for the full file format and how the
 bundled lists were built.
+
+**Where roles are shown.** A role is printed as `oncogene`, `TSG` or `oncogene/TSG`:
+
+- **Small-variant table** — the `role` column (see [Small-variant table](#small-variant-table)).
+- **SV table** — a `role` column after `genes` (absent when no embedded list carries roles),
+  listing the breakend genes that have one
+  (`MYC: oncogene · RB1: TSG`; past four genes the cell is shortened, the full list in its
+  tooltip and the CSV), and a label after each `panel_hit` entry, which covers breakends VEP
+  gave no gene. This is not Padfoot's `padfoot_role`, which is Padfoot's own annotation of the
+  call. The SV table has no MANE or transcript column, by design: VEP annotates an SV once per
+  gene it touches — thousands for a large span — and writes no c. notation, so no single
+  transcript describes a row.
+- **Gene-level copy-number and HMF tables** — the Role column after Gene.
+
+The tables read different sources. The small-variant and SV tables merge **every
+embedded list**, ticked or not, so the columns do not follow the chips: lists that disagree
+read `oncogene/TSG`, and the HMF driver list (`hmf_driver`) only fills genes no other list gives
+a role — it never overrides or blends into one. The gene-level copy-number table shows the
+first role any of the gene's lists declares; the HMF tables show the driver panel's own role.
+The key-finding tiers are unchanged by the table columns: they do not read the `hmf_driver`
+roles, since with the HMF step loaded that list's findings come from HMF's rules (if it fails
+to load, the list falls back to the generic rules and its roles count like any list's).
 
 ### Supplying your own set of builtins
 
