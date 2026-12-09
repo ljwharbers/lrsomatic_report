@@ -676,8 +676,8 @@ strand, mapping quality, haplotype and allele.
 
 Above the plot:
 
-- **Colour reads by** — *strand* (the default: forward and reverse tints), *haplotype (HP
-  tag)* (HP1, HP2, and untagged reads, which the phasing could not assign, in grey) or
+- **Colour reads by** — *haplotype (HP tag)* (the default: HP1, HP2, and untagged reads,
+  which the phasing could not assign, in grey), *strand* (forward and reverse tints) or
   *allele at the site* (alt-like, reference, other allele, and reads that do not reach the
   site). The left-edge marks stay in every mode.
 - **Group by haplotype** (on by default) — separate blocks for HP1, HP2 and untagged reads.

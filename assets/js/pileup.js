@@ -616,7 +616,7 @@
   // --- DOM -----------------------------------------------------------------------------------
   var GUTTER = 74;   // fits "untagged · 150" at 9 px
   // mods: methylation code -> ticked. Like the other controls it lasts across variants, not across visits
-  var state = { key: null, row: null, blob: null, token: 0, colourBy: "strand", group: true, sort: "allele",
+  var state = { key: null, row: null, blob: null, token: 0, colourBy: "haplotype", group: true, sort: "allele",
                 mods: {}, width: 0 };
   var dataMap = null, blobCache = {}, ui = null, resizeTimer = null;
 
