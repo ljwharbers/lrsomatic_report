@@ -11,6 +11,7 @@ PILEUP_MAX_DEPTH     = 2000L  # mpileup -d
 PILEUP_MAX_DEL_WIDEN = 200L   # a deletion widens its window by its own length, up to this
 PILEUP_INS_MAX_SEQ   = 30L    # longer insertions are embedded as their length only
 PILEUP_VAF_DISAGREE  = 0.25   # |alt-like fraction - caller VAF| counted as a disagreement
+PILEUP_MAX_GENE_LANES = 3L    # transcript models drawn under one view
 PILEUP_DATA_ID       = "pileup-data"
 PILEUP_MODES         = c("none", "key", "slim")
 PILEUP_INDEX_FIELDS  = c("status", "t_dp", "t_ref", "t_alt", "t_alt_fwd", "t_alt_rev",
@@ -416,6 +417,60 @@ pileup_serialise = function(site, ref, tumour_json, normal_json = NULL) {
 
 # ---- driver -------------------------------------------------------------------
 
+# ---- gene models ----------------------------------------------------------------
+
+# One transcript per gene for this reference (assets/references/<ref>/transcripts.tsv.gz, built by assets/references/build_transcripts.R; 1-based inclusive). NULL when the asset is missing or unreadable: the views are then drawn without a gene track
+pileup_load_transcripts = function(repo_dir, reference) {
+  if (is.null(repo_dir) || is.null(reference)) return(NULL)
+  f = file.path(repo_dir, "assets", "references", reference, "transcripts.tsv.gz")
+  if (!file.exists(f)) return(NULL)
+  tryCatch({
+    con = gzfile(f, "rt"); on.exit(close(con))
+    lines = readLines(con, warn = FALSE)
+    head = lines[startsWith(lines, "#")]
+    tx = fread(text = lines[!startsWith(lines, "#")], sep = "\t", header = TRUE, quote = "",
+               na.strings = "",
+               colClasses = list(character = c("gene", "transcript", "chrom", "strand",
+                                               "exon_starts", "exon_ends", "choice"),
+                                 integer = c("tx_start", "tx_end", "cds_start", "cds_end")))
+    declared = sub("^# reference:\\s*", "", grep("^# reference:", head, value = TRUE))
+    if (length(declared) > 0 && !identical(declared[1], reference))
+      stop("transcript models declare reference ", declared[1])
+    setattr(tx, "source", sub("^# source:\\s*", "", grep("^# source:", head, value = TRUE)[1]))
+    tx
+  }, error = function(e) { message("Read views: gene models not loaded: ", conditionMessage(e)); NULL })
+}
+
+# Which transcript models each view shows: those overlapping its window, the variant's own gene(s) first, then coding before non-coding, then the longer; at most PILEUP_MAX_GENE_LANES. Matched by position, so an unannotated or intergenic variant still gets whatever lies there. `symbols` is a list of character vectors parallel to the rows of `sites`. Returns list(by = key -> transcript ids, tx = the models used), or NULL
+pileup_gene_models = function(sites, tx, symbols = NULL) {
+  if (is.null(tx) || nrow(tx) == 0 || is.null(sites) || nrow(sites) == 0) return(NULL)
+  q = data.table(chrom = sites$chrom, start = as.integer(sites$win_start),
+                 end = as.integer(sites$win_end), row = seq_len(nrow(sites)))
+  m = tx[, .(chrom, start = tx_start, end = tx_end, transcript, gene,
+             coding = !is.na(cds_start), len = tx_end - tx_start)]
+  setkey(m, chrom, start, end)
+  ov = foverlaps(q, m, by.x = c("chrom", "start", "end"), nomatch = NULL)
+  if (nrow(ov) == 0) return(NULL)
+  mine = if (is.null(symbols)) rep(FALSE, nrow(ov))
+         else unlist(Map(function(g, r) g %in% symbols[[r]], ov$gene, ov$row), use.names = FALSE)
+  ov[, own := mine]
+  setorder(ov, row, -own, -coding, -len, transcript)
+  ov = ov[, head(.SD, PILEUP_MAX_GENE_LANES), by = row]
+  by = split(ov$transcript, sites$key[ov$row])
+  list(by = by, tx = tx[transcript %in% ov$transcript], source = attr(tx, "source"))
+}
+
+# One model as a JS array: [gene, strand (1 / -1), tx_start, tx_end, cds_start, cds_end, [exon starts], [exon ends], how the transcript was chosen]
+pileup_gene_json = function(tx) {
+  nul = function(v) ifelse(is.na(v), "null", format(v, scientific = FALSE, trim = TRUE))
+  out = sprintf("[%s,%d,%s,%s,%s,%s,[%s],[%s],%s]",
+                js_quote(tx$gene), ifelse(tx$strand == "-", -1L, 1L),
+                nul(tx$tx_start), nul(tx$tx_end), nul(tx$cds_start), nul(tx$cds_end),
+                tx$exon_starts, tx$exon_ends, js_quote(tx$choice))
+  names(out) = tx$transcript
+  out
+}
+
 pileup_off = function(status, reason = NULL, ...) {
   if (!is.null(reason) && status != "off") message("Read views off: ", reason)
   c(list(status = status, reason = reason, index = list(), blobs = character(0)), list(...))
@@ -485,6 +540,16 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
                       fifelse(type > 2L, pileup_homopolymer(ref_seq, hp_at - 1L), 0L))]
   sites[, slop := pmax(PILEUP_INDEL_SLOP, rep)]
 
+  # Gene models under each view (assets/references/<ref>/transcripts.tsv.gz); a model is paid for, against the same budget, by the first embedded view that shows it
+  tx_all = pileup_load_transcripts(ctx$repo_dir, ctx$reference)
+  syms = if ("symbol" %in% names(slim)) {
+    sy = slim[, .(key = snv_row_key(chrom, pos, ref, alt), symbol)][!is.na(symbol)]
+    split(sy$symbol, sy$key)[sites$key]
+  } else NULL
+  models = pileup_gene_models(sites, tx_all, syms)
+  gene_json = if (!is.null(models)) pileup_gene_json(models$tx) else character(0)
+  genes = character(0); gene_by = list()
+
   index = vector("list", nrow(sites)); names(index) = sites$key
   blobs = character(0); bytes = 0; n_over = 0L; failures = character(0)
   has_normal = "normal" %in% names(bams)
@@ -520,8 +585,13 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
       if (isTRUE(s$want_blob)) {
         b64 = pileup_blob(pileup_serialise(s, s$ref_seq, tj[[as.character(s$sid)]],
                                            if (n_ok) nj[[as.character(s$sid)]] else NULL))
-        if (bytes + nchar(b64) <= max_bytes) {
-          blobs[s$key] = b64; bytes = bytes + nchar(b64); blob = 1L
+        mine = if (!is.null(models)) models$by[[s$key]] else NULL
+        fresh = setdiff(mine, names(genes))
+        cost = nchar(b64) + sum(nchar(gene_json[fresh]))
+        if (bytes + cost <= max_bytes) {
+          blobs[s$key] = b64; bytes = bytes + cost; blob = 1L
+          genes[fresh] = gene_json[fresh]
+          if (length(mine) > 0) gene_by[[s$key]] = mine
         } else n_over = n_over + 1L
       }
       index[[s$key]] = c(1, z(t$dp), z(t$ref), z(t$alt), z(t$alt_fwd), z(t$alt_rev),
@@ -542,6 +612,8 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
   list(status = "ok", reason = NULL, index = index, blobs = blobs,
        meta = list(window = window, max_reads = max_reads, mode = mode, has_normal = has_normal,
                    max_mb = max_bytes / 1024^2),
+       genes = list(status = if (is.null(tx_all)) "no_asset" else "ok", tx = genes, by = gene_by,
+                    source = if (!is.null(tx_all)) attr(tx_all, "source") else NULL),
        stats = list(n_slim = n_selected, n_sites = nrow(sites), n_ok = sum(ok), n_failed = sum(!ok),
                     n_blobs = length(blobs), n_over_budget = n_over, bytes = bytes, seconds = secs,
                     n_compared = sum(cmp), n_disagree = n_disagree, failures = unique(failures)),
@@ -559,7 +631,15 @@ pileup_scripts = function(P) {
                  if (isTRUE(P$meta$has_normal)) "true" else "false", js_vec(PILEUP_INDEX_FIELDS))
   blobs = if (length(P$blobs) > 0)
     paste0(js_quote(names(P$blobs)), ":", js_quote(unname(P$blobs)), collapse = ",") else ""
-  paste0("<script>window.PILEUP_META = ", meta, ";\nwindow.PILEUP_INDEX = {", idx, "};</script>\n",
+  g = P$genes
+  genes = if (!is.null(g) && length(g$tx) > 0) {
+    by = vapply(g$by, js_vec, character(1))
+    sprintf("{source:%s,tx:{%s},by:{%s}}", js_quote(if (is.null(g$source) || is.na(g$source)) "" else g$source),
+            paste0(js_quote(names(g$tx)), ":", unname(g$tx), collapse = ","),
+            paste0(js_quote(names(by)), ":", by, collapse = ","))
+  } else "null"
+  paste0("<script>window.PILEUP_META = ", meta, ";\nwindow.PILEUP_INDEX = {", idx, "};\n",
+         "window.PILEUP_GENES = ", genes, ";</script>\n",
          '<script type="application/json" id="', PILEUP_DATA_ID, '">{', blobs, "}</script>\n")
 }
 
@@ -579,6 +659,17 @@ pileup_panel = function(P) {
   tags$section(id = "pileup-panel", class = "pileup-panel", hidden = NA, `aria-live` = "polite")
 }
 
+# The gene track's provenance, or why there is none
+pileup_gene_note = function(g) {
+  if (is.null(g)) return(NULL)
+  if (!identical(g$status, "ok"))
+    return("No transcript models are bundled for this reference, so the views carry no gene track.")
+  paste0(sprintf("The gene track draws one transcript per gene (MANE Select where there is one, else the canonical or longest; %s)",
+                 if (is.null(g$source) || is.na(g$source)) "bundled annotation" else g$source),
+         sprintf(", %s models in all; it need not be the transcript the table's c./p. notation is on, so each track names its own.",
+                 format(length(g$tx), big.mark = ",")))
+}
+
 # What was read, what is embedded, and how reads were counted
 pileup_footnote = function(P) {
   if (!identical(P$status, "ok")) return(NULL)
@@ -596,6 +687,7 @@ pileup_footnote = function(P) {
               if (s$n_over_budget > 0)
                 sprintf("; %s more are past the %s MB budget and keep their counts only",
                         n(s$n_over_budget), format(m$max_mb)) else ""),
+      pileup_gene_note(P$genes),
       if (s$n_failed > 0) tags$span(class = "table-footnote__warn",
         sprintf("Extraction failed for %s variants (%s); they show no read evidence, which is not the same as no alt reads.",
                 n(s$n_failed), paste(s$failures, collapse = "; "))),

@@ -19,6 +19,9 @@
   --pileup-cov:      #a9adb3;   // coverage bar, reference-matching part
   --pileup-supp:     #4a4f57;   // dashed outline of supplementary alignments
   --pileup-hp-run:   #a9781a;   // underline of the homopolymer run at the site
+  --pileup-gene:     #3b4a6b;   // gene track: intron line, UTR and coding exon boxes
+  --pileup-gene-ink: #ffffff;   // exon number on a coding box
+  --pileup-marker:   #c2410c;   // the variant on the whole-transcript strip
 }
 
 @include dark-mode {
@@ -36,6 +39,9 @@
   --pileup-cov:      #5c626b;
   --pileup-supp:     #c9ccd1;
   --pileup-hp-run:   #d6a23c;
+  --pileup-gene:     #9db0d8;
+  --pileup-gene-ink: #14181f;
+  --pileup-marker:   #fb923c;
 }
 
 // ── The `reads` cell ──
@@ -181,6 +187,17 @@
   }
   // Insertion: a sliver on the base boundary, no outline, so the reads' I-beams show through
   .pileup-site--ins { fill-opacity: 0.22; stroke: none; }
+  // Gene track (one lane per transcript under the reference) and the whole-transcript strip above the ruler
+  .pileup-gene-name { fill: var(--color-text); font-style: italic; font-weight: 600; }
+  .pileup-gene-line { stroke: var(--pileup-gene); stroke-width: 1; }
+  .pileup-gene-chevron { stroke: var(--pileup-gene); stroke-width: 1; fill: none; stroke-opacity: 0.75; }
+  .pileup-exon { fill: var(--pileup-gene); fill-opacity: 0.55; }
+  .pileup-exon--cds { fill-opacity: 1; }
+  .pileup-exon-label { font-size: 8.5px; fill: var(--color-text); }
+  .pileup-exon-label--cds { fill: var(--pileup-gene-ink); }
+  .pileup-strip-caption { font-size: 9.5px; fill: var(--color-text); }
+  .pileup-strip-marker { fill: var(--pileup-marker); }
+  .pileup-strip-marker-line { stroke: var(--pileup-marker); stroke-width: 1.4; }
   // Hairline between the tumour and normal blocks
   .pileup-sep { stroke: var(--color-text-muted); stroke-opacity: 0.45; stroke-width: 1; }
 }

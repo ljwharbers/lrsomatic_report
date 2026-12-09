@@ -1288,6 +1288,16 @@ svg.circos-drivers {
   box-shadow: inset 3px 0 0 var(--circos-bnd-selected);
 }
 
+// c./p. notation cells of the small-variant table: a long delins would otherwise set the column's width; the full string is the cell's title (createdCell in _smallvariants.qmd)
+td.snv-hgvs {
+  max-width: 15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
 // ============================================================
 // Table footnote — provenance / caveats printed under a data table
 // ============================================================

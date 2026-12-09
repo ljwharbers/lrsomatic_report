@@ -29,7 +29,12 @@ VEP_ANNOTATION_FIELDS = list(
   cadd           = "CADD_PHRED",
   revel          = "REVEL",
   eve_class      = "EVE_CLASS",
-  eve_score      = "EVE_SCORE"
+  eve_score      = "EVE_SCORE",
+  # Transcript-level notation (VEP --hgvs / --numbers / --mane). exon_n, intron_n and mane are working columns: build_variant_table() folds the first two into `exon` and uses the third to choose the row
+  hgvsc          = "HGVSc",
+  exon_n         = "EXON",
+  intron_n       = "INTRON",
+  mane           = "MANE_SELECT"
 )
 VEP_SCORE_COLUMNS = c("sift_score", "polyphen_score", "am_score", "cadd", "revel", "eve_score")
 
@@ -43,7 +48,10 @@ VEP_ANNOTATION_GROUPS = list(
   REVEL         = "revel",
   EVE           = c("eve_class", "eve_score"),
   dbSNP         = "dbsnp",
-  COSMIC        = "cosmic"
+  COSMIC        = "cosmic",
+  "HGVS c. notation"    = "hgvsc",
+  "Exon/intron numbers" = c("exon_n", "intron_n"),
+  "MANE Select"         = "mane"
 )
 
 # Prediction classes tinted in the table; low-confidence and "possibly" calls stay plain
@@ -603,6 +611,33 @@ snv_row_key = function(chrom, pos, ref, alt) {
   paste0(chrom, ":", format(as.integer(pos), scientific = FALSE, trim = TRUE), ":", ref, ">", alt)
 }
 
+# "ENST00000288602.11:c.1799T>A" -> "c.1799T>A", "ENSP...:p.Val600Glu" -> "p.Val600Glu"; "%3D" (VEP's escaped "=") -> "=". The transcript the notation is on is the table's own `transcript` column. Idempotent
+short_hgvs = function(x) {
+  x = as.character(x)
+  x = sub("^[^:]*:(?=[cnpgmr]\\.)", "", x, perl = TRUE)
+  x = gsub("%3D", "=", x, fixed = TRUE)
+  x[!is.na(x) & !nzchar(trimws(x))] = NA_character_
+  x
+}
+
+# "exon 3/11" or "intron 2/10" from VEP's EXON / INTRON numbers; NA where the variant is in neither
+exon_label = function(exon_n, intron_n) {
+  e = as.character(exon_n); i = as.character(intron_n)
+  e[!is.na(e) & !nzchar(e)] = NA_character_
+  i[!is.na(i) & !nzchar(i)] = NA_character_
+  ifelse(!is.na(e), paste("exon", e), ifelse(!is.na(i), paste("intron", i), NA_character_))
+}
+
+# Small-variant columns in reading order: what changed, its effect on the transcript, the read evidence, what is known about the variant, what predictors say. Columns absent from a run are skipped; the sidecar, SNV_COL_SPEC and the facets all follow this one vector
+SNV_DISPLAY_COLUMNS = c(
+  "symbol", "chrom", "pos", "ref", "alt",
+  "consequence", "impact", "hgvsc", "hgvsp", "transcript", "exon",
+  "vaf", "dp", "gt", "ps", "callers",
+  "clinvar", "clinvar_id", "cosmic", "dbsnp",
+  "am_class", "am_score", "sift", "sift_score", "polyphen", "polyphen_score",
+  "cadd", "revel", "eve_class", "eve_score"
+)
+
 classify_mut = function(ref, alt) {
   comp = c(A = "T", T = "A", C = "G", G = "C")
   ref = toupper(ref); alt = toupper(alt)
@@ -632,10 +667,22 @@ build_variant_table = function(vep_data, vaf_data, gene_panel = NULL) {
   }
   if (nrow(vep_data) == 0) return(data.table())
 
-  # Keep best consequence per variant×gene (lowest impact rank)
+  # One row per variant x gene: the highest-impact annotation, and among equals the MANE Select transcript, then the canonical one, then VEP's own order (setorder() is stable). Without the tie-break the c./p. notation sat on whichever transcript VEP happened to list first
   key_cols = c("chrom", "pos", "ref", "alt", "symbol")
-  setorder(vep_data, impact_rank)
+  has = function(col) col %in% names(vep_data)
+  vep_data[, mane_rank  := if (has("mane")) as.integer(is.na(mane) | mane == "") else 1L]
+  vep_data[, canon_rank := if (has("canonical")) as.integer(!(canonical %in% "YES")) else 1L]
+  setorder(vep_data, impact_rank, mane_rank, canon_rank)
   vep_data = unique(vep_data, by = key_cols)
+
+  # c./p. notation without its "ENST...:" / "ENSP...:" prefix, the transcript in a column of its own. Done here, not in the parsers (R/hmf.R reads the raw vep_data) and not at display time (Show all rebuilds rows from the sidecar, which must hold the same strings)
+  if (has("hgvsp")) vep_data[, hgvsp := short_hgvs(hgvsp)]
+  if (has("hgvsc")) vep_data[, hgvsc := short_hgvs(hgvsc)]
+  if (has("feature")) vep_data[, transcript := feature]
+  if (has("exon_n") || has("intron_n")) {
+    vep_data[, exon := exon_label(if (has("exon_n")) exon_n else NA_character_,
+                                  if (has("intron_n")) intron_n else NA_character_)]
+  }
 
   # Join on the canonical key; the coordinate space is declared by each parser (text = vep, CSQ = vcf), never assumed
   vep_space = if ("coord_space" %in% names(vep_data)) unique(vep_data$coord_space) else "vep"
@@ -665,11 +712,7 @@ build_variant_table = function(vep_data, vaf_data, gene_panel = NULL) {
            mut_cat := classify_mut(ref, alt)]
 
   # Annotation columns exist only when the VEP run declared their source (see add_vep_annotations())
-  display_cols = c("symbol", "chrom", "pos", "ref", "alt",
-                   "consequence", "impact", "hgvsp",
-                   "vaf", "dp", "gt", "ps",
-                   "callers", "cosmic", "dbsnp", names(VEP_ANNOTATION_FIELDS))
-  display_cols = display_cols[display_cols %in% names(vep_data)]
+  display_cols = SNV_DISPLAY_COLUMNS[SNV_DISPLAY_COLUMNS %in% names(vep_data)]
   out = vep_data[, ..display_cols]
   setattr(out, "vep_fields", vep_fields)
   # The space pos/ref/alt are in (see variant_key()); the read views place their windows from it

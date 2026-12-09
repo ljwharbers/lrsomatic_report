@@ -78,7 +78,14 @@ if (is.null(variant_table) || n_full_sv == 0) {
   equal_cols = setdiff(class_cols, "clinvar")
   score_cols = intersect(setdiff(VEP_SCORE_COLUMNS, "cadd"), names(dt_display))
 
-  col_defs = list(list(className = "dt-left", targets = "_all"))
+  # c./p. notation: clipped to the column with the full string as the cell's title. Listed before the "_all" entry, which would otherwise win the className
+  hgvs_idx = match(c("hgvsc", "hgvsp"), names(dt_display)) - 1L
+  hgvs_idx = hgvs_idx[!is.na(hgvs_idx)]
+  col_defs = c(
+    if (length(hgvs_idx) > 0) list(list(
+      targets = as.list(hgvs_idx), className = "dt-left snv-hgvs",
+      createdCell = JS("function(td) { if (td.textContent) td.title = td.textContent; }"))),
+    list(list(className = "dt-left", targets = "_all")))
 
   # ClinVar variation IDs link out, one link per id ("&"-joined ids are rewritten to "," by add_vep_annotations()); display only, so sorting, filtering and the CSV keep the bare ids
   clinvar_idx = match("clinvar_id", names(dt_display)) - 1L
@@ -233,6 +240,12 @@ if (is.null(variant_table) || n_full_sv == 0) {
       tags$p(
         "Prediction and database columns appear only for the annotations this VEP run carried;",
         "the CSQ field read for each is in brackets.",
+        tags$br(),
+        "Each row is one variant in one gene, annotated on one transcript: the highest-impact",
+        "consequence, and among equals the MANE Select transcript, then the canonical one.",
+        "The", tags$code("hgvsc"), "(c.) and", tags$code("hgvsp"), "(p.) notation,",
+        tags$code("exon"), "and", tags$code("consequence"), "are all on the transcript named in",
+        tags$code("transcript"), "; c. notation and exon numbers appear only when the VEP run wrote them.",
         if (nrow(present) > 0) tagList(
           tags$br(), "Present: ",
           lapply(seq_len(nrow(present)), function(i) tagList(

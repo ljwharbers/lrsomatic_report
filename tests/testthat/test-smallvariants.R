@@ -443,3 +443,99 @@ test_that("build_variant_table counts the rows whose GT was blanked as DeepSomat
   expect_false("vcf_caller" %in% names(vt))
   expect_equal(attr(build_variant_table(vep, vaf[, !"vcf_caller"]), "n_gt_deepsomatic"), 0L)
 })
+
+# --- c./p. notation, the transcript it is on, and the column order ------------------------------
+
+hgvs_format = paste(csq_base, "Feature|EXON|INTRON|HGVSc|HGVSp|CANONICAL|MANE_SELECT", sep = "|")
+
+test_that("the row kept per variant and gene is the best impact, then MANE Select, then canonical", {
+  # One variant, four transcripts of TP53: a higher-impact non-canonical one, and three MODERATE ones listed non-canonical first
+  v = parse_vep_vcf(write_csq_vcf(hgvs_format, c(
+    paste("G|missense_variant|MODERATE|TP53|E1|ENST3|2/5||ENST3.1:c.30A>G|ENSP3.1:p.Lys10Arg||",
+          "G|missense_variant|MODERATE|TP53|E1|ENST2|4/11||ENST2.4:c.524A>G|ENSP2.4:p.Arg175His|YES|",
+          "G|missense_variant|MODERATE|TP53|E1|ENST1|5/11||ENST1.9:c.641A>G|ENSP1.9:p.His214Arg||NM_000546.6",
+          sep = ","),
+    paste("G|intron_variant|MODIFIER|KRAS|E2|ENST9||3/4|ENST9.2:c.451-12A>G|||",
+          "G|synonymous_variant|LOW|KRAS|E2|ENST8|2/6||ENST8.1:c.66A>G|ENSP8.1:p.Leu22%3D|YES|",
+          sep = ","))))
+  expect_true(all(c("hgvsc", "exon_n", "intron_n", "mane") %in% names(v)))
+  raw_p = copy(v$hgvsp)
+  vt = build_variant_table(v, NULL)
+  setkey(vt, symbol)
+  # MANE Select wins over the canonical flag and over VEP's order
+  expect_equal(vt["TP53"]$transcript, "ENST1")
+  expect_equal(vt["TP53"]$hgvsc, "c.641A>G")
+  expect_equal(vt["TP53"]$hgvsp, "p.His214Arg")
+  expect_equal(vt["TP53"]$exon, "exon 5/11")
+  # Impact still comes first: the LOW coding row beats the MODIFIER one listed before it; %3D is decoded
+  expect_equal(vt["KRAS"]$transcript, "ENST8")
+  expect_equal(vt["KRAS"]$hgvsp, "p.Leu22=")
+  expect_equal(vt["KRAS"]$exon, "exon 2/6")
+  # The parser's table still holds the raw notation (R/hmf.R reads it)
+  expect_setequal(v$hgvsp, raw_p)   # build_variant_table() reorders vep_data in place, nothing more
+  expect_false(any(c("exon_n", "intron_n", "mane", "feature", "canonical") %in% names(vt)))
+})
+
+test_that("without a MANE field the canonical transcript breaks the tie (T2T), and an intron is labelled", {
+  fmt = paste(csq_base, "Feature|EXON|INTRON|HGVSc|HGVSp|CANONICAL", sep = "|")
+  v = parse_vep_vcf(write_csq_vcf(fmt, paste(
+    "G|intron_variant|MODIFIER|ATM|E1|T_A||7/20|T_A.1:c.900+5A>G||",
+    "G|intron_variant|MODIFIER|ATM|E1|T_B||9/62|T_B.1:c.1065+5A>G||YES", sep = ",")))
+  vt = build_variant_table(v, NULL)
+  expect_equal(vt$transcript, "T_B")
+  expect_equal(vt$hgvsc, "c.1065+5A>G")
+  expect_equal(vt$exon, "intron 9/62")
+  expect_true(is.na(vt$hgvsp))
+})
+
+test_that("c. notation and exon numbers are columns only when the VEP run declared them", {
+  v = parse_vep_vcf(write_csq_vcf(paste(csq_base, "Feature|HGVSp", sep = "|"),
+                                  "G|missense_variant|MODERATE|TP53|E1|ENST1|ENSP1.1:p.Arg175His"))
+  vt = build_variant_table(v, NULL)
+  expect_false(any(c("hgvsc", "exon") %in% names(vt)))
+  expect_equal(vt$hgvsp, "p.Arg175His")
+  expect_equal(vt$transcript, "ENST1")
+  s = vep_annotation_summary(attr(vt, "vep_fields"))
+  expect_false(s[source == "HGVS c. notation"]$present)
+  expect_false(s[source == "MANE Select"]$present)
+})
+
+test_that("the text path reads HGVSc, EXON and MANE_SELECT from Extra", {
+  cols = c("Uploaded_variation", "Location", "Allele", "Gene", "Feature", "Feature_type",
+           "Consequence", "Existing_variation", "Extra")
+  row = function(tx, extra) paste(c("chr1_100_A/G", "chr1:100", "G", "E1", tx, "Transcript",
+                                    "missense_variant", "-", extra), collapse = "\t")
+  f = write_gz(c(
+    "## ENSEMBL VARIANT EFFECT PREDICTOR v115.2",
+    "## HGVSc : HGVS coding sequence name",
+    "## EXON : Exon number(s) / total",
+    "## INTRON : Intron number(s) / total",
+    "## MANE_SELECT : MANE Select transcript",
+    paste0("#", paste(cols, collapse = "\t")),
+    row("ENST2", "IMPACT=MODERATE;SYMBOL=TP53;EXON=4/11;HGVSc=ENST2.4:c.524A>G;HGVSp=ENSP2.4:p.Arg175His"),
+    row("ENST1", "IMPACT=MODERATE;SYMBOL=TP53;EXON=5/11;HGVSc=ENST1.9:c.641A>G;HGVSp=ENSP1.9:p.His214Arg;MANE_SELECT=NM_000546.6")))
+  vt = build_variant_table(parse_vep_text(f), NULL)
+  expect_equal(nrow(vt), 1L)
+  expect_equal(c(vt$transcript, vt$hgvsc, vt$hgvsp, vt$exon), c("ENST1", "c.641A>G", "p.His214Arg", "exon 5/11"))
+})
+
+test_that("short_hgvs strips only a transcript or protein prefix and is idempotent", {
+  x = c("ENST00000288602.11:c.1799T>A", "ENSP00000288602.7:p.Val600Glu", "NM_004333.6:c.1799T>A",
+        "ENSP1.1:p.Leu22%3D", "p.Val600Glu", "", NA)
+  want = c("c.1799T>A", "p.Val600Glu", "c.1799T>A", "p.Leu22=", "p.Val600Glu", NA, NA)
+  expect_equal(short_hgvs(x), want)
+  expect_equal(short_hgvs(short_hgvs(x)), want)
+  expect_equal(exon_label(c("3/11", "", NA, "2/5"), c("", "2/10", NA, "9/9")),
+               c("exon 3/11", "intron 2/10", NA, "exon 2/5"))
+})
+
+test_that("columns come out in reading order whatever order the annotations were declared in", {
+  fmt = paste(csq_base, "SIFT|ClinVar_CLNSIG|ClinVar|am_class|am_pathogenicity|HGVSp|HGVSc|EXON|Feature|CADD_PHRED", sep = "|")
+  v = parse_vep_vcf(write_csq_vcf(fmt, "G|missense_variant|MODERATE|TP53|E1|deleterious(0.01)|Pathogenic|12|likely_pathogenic|0.9|P1:p.A1T|T1:c.1G>A|1/2|T1|25",
+                                  extra_header = '##VEP="v115" COSMIC="99" dbSNP="156"'))
+  vt = build_variant_table(v, NULL)
+  expect_equal(names(vt), c("symbol", "chrom", "pos", "ref", "alt", "consequence", "impact", "hgvsc", "hgvsp",
+                            "transcript", "exon", "vaf", "dp", "gt", "ps", "callers", "clinvar", "clinvar_id",
+                            "cosmic", "dbsnp", "am_class", "am_score", "sift", "sift_score", "cadd"))
+  expect_true(all(names(vt) %in% SNV_DISPLAY_COLUMNS))
+})

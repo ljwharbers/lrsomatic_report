@@ -224,12 +224,89 @@
     return { from: o, to: o + n };
   }
 
+  // --- gene models (window.PILEUP_GENES, R/pileup.R) ------------------------------------------
+  // A model arrives as [gene, strand, txStart, txEnd, cdsStart, cdsEnd, [exon starts], [exon ends], choice],
+  // genomic, 1-based inclusive, exons ascending whatever the strand
+  function modelOf(a, id) {
+    if (!a) return null;
+    return { id: id || "", gene: a[0], strand: a[1] < 0 ? -1 : 1, txStart: a[2], txEnd: a[3],
+             cdsStart: num(a[4]), cdsEnd: num(a[5]), starts: a[6] || [], ends: a[7] || [], choice: a[8] || "" };
+  }
+  function genesFor(G, key) {
+    if (!G || !G.by || !G.tx || !Object.prototype.hasOwnProperty.call(G.by, key)) return [];
+    return G.by[key].map(function (id) { return modelOf(G.tx[id], id); }).filter(Boolean);
+  }
+  // Exon number in transcript order: exon i (0-based, ascending) of n is i + 1 on +, n - i on -
+  function exonNumber(m, i) { return m.strand < 0 ? m.starts.length - i : i + 1; }
+
+  // The model clipped to a window starting at genomic `s`, `len` bases long, as half-open window
+  // offsets: exon [a, b] covers offsets a - s to b - s + 1, so the base after an exon's last (c.N+1
+  // on the + strand) is the first offset outside its box
+  function clipModel(m, s, len) {
+    var clip = function (a, b) {
+      var from = Math.max(a - s, 0), to = Math.min(b - s + 1, len);
+      return to > from ? [from, to] : null;
+    };
+    var out = { line: clip(m.txStart, m.txEnd), exons: [] };
+    for (var i = 0; i < m.starts.length; i++) {
+      var box = clip(m.starts[i], m.ends[i]);
+      if (!box) continue;
+      var cds = m.cdsStart === null || m.cdsEnd === null ? null
+        : (Math.max(m.starts[i], m.cdsStart) <= Math.min(m.ends[i], m.cdsEnd)
+           ? clip(Math.max(m.starts[i], m.cdsStart), Math.min(m.ends[i], m.cdsEnd)) : null);
+      out.exons.push({ from: box[0], to: box[1], number: exonNumber(m, i), cds: cds });
+    }
+    return out;
+  }
+
+  // Where a genomic position falls in the model: exon k of n (and which UTR, in a coding
+  // transcript), intron k of n - 1, or outside it
+  function locateInModel(m, pos) {
+    var n = m.starts.length;
+    if (pos < m.txStart || pos > m.txEnd) {
+      var before = (pos < m.txStart) === (m.strand > 0);
+      return { kind: before ? "upstream" : "downstream", label: before ? "upstream" : "downstream" };
+    }
+    for (var i = 0; i < n; i++) {
+      if (pos >= m.starts[i] && pos <= m.ends[i]) {
+        var utr = null;
+        if (m.cdsStart !== null && m.cdsEnd !== null) {
+          if (pos < m.cdsStart) utr = m.strand > 0 ? "5′ UTR" : "3′ UTR";
+          else if (pos > m.cdsEnd) utr = m.strand > 0 ? "3′ UTR" : "5′ UTR";
+        }
+        var k = exonNumber(m, i);
+        return { kind: "exon", number: k, of: n, utr: utr,
+                 label: "exon " + k + " of " + n + (utr ? " (" + utr + ")" : "") };
+      }
+      if (i + 1 < n && pos > m.ends[i] && pos < m.starts[i + 1]) {
+        var j = m.strand < 0 ? n - 1 - i : i + 1;
+        return { kind: "intron", number: j, of: n - 1, label: "intron " + j + " of " + (n - 1) };
+      }
+    }
+    return { kind: "exon", label: "" };
+  }
+  // Genomic position of the site: the first changed base, or the anchor of an insertion
+  function sitePos(blob) {
+    var sp = siteSpan(blob.site);
+    return blob.s + (sp.line !== undefined ? sp.line - 1 : sp.from);
+  }
+  function modelCaption(m, blob) {
+    var where = locateInModel(m, sitePos(blob)).label;
+    return m.gene + " · " + m.id + (m.choice ? " (" + m.choice + ")" : "") + " · " +
+           (m.strand < 0 ? "− strand" : "+ strand") + (where ? " · " + where : "");
+  }
+
   var RULER_H = 22, REF_H = 18, SAMPLE_GAP = 10, LABEL_H = 15, COV_H = 30, GROUP_GAP = 5;
+  var STRIP_H = 34, GENE_LANE_H = 17;
   function rowHeight(rows) { return Math.max(2, Math.min(7, Math.floor(300 / Math.max(rows, 1)))); }
 
   // Vertical layout only (x depends on the container width): y of every block, row height per sample
   function layoutPileup(blob, opts) {
-    var y = RULER_H + REF_H, samples = [];
+    // With gene models: a whole-transcript strip above the ruler (the first model, the variant's own
+    // gene when it has one) and one lane per model under the reference. Without, the layout is unchanged
+    var genes = (opts && opts.genes) || [];
+    var stripH = genes.length ? STRIP_H : 0, geneY = stripH + RULER_H + REF_H;
+    var y = geneY + genes.length * GENE_LANE_H, samples = [];
     [["t", "Tumour"], ["n", "Normal"]].forEach(function (s) {
       var smp = blob[s[0]];
       if (!smp) return;
@@ -243,14 +320,18 @@
       groups.forEach(function (g) { g.y = y; g.height = g.reads.length * out.pitch; y += g.height + GROUP_GAP; });
       samples.push(out);
     });
-    return { winLen: String(blob.r || "").length, refY: RULER_H, refH: REF_H, samples: samples, height: y + 4 };
+    return { winLen: String(blob.r || "").length, stripY: 0, stripH: stripH, rulerY: stripH,
+             refY: stripH + RULER_H, refH: REF_H, geneY: geneY, geneLaneH: GENE_LANE_H, genes: genes,
+             samples: samples, height: y + 4 };
   }
 
   var api = { rowKey: rowKey, indexEntry: indexEntry, fmtEvidence: fmtEvidence,
               evidenceSentence: evidenceSentence, homopolymerNote: homopolymerNote,
               b64ToBytes: b64ToBytes, canDecompress: canDecompress, inflateText: inflateText,
               groupReads: groupReads, coverage: coverage, layoutPileup: layoutPileup,
-              homopolymerRun: homopolymerRun, siteRun: siteRun, siteSpan: siteSpan };
+              homopolymerRun: homopolymerRun, siteRun: siteRun, siteSpan: siteSpan,
+              modelOf: modelOf, genesFor: genesFor, clipModel: clipModel, locateInModel: locateInModel,
+              sitePos: sitePos, modelCaption: modelCaption };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -367,6 +448,7 @@
       it.appendChild(document.createTextNode(s[1]));
     });
     h("span", "pileup-legend__item", ui.legend, "MAPQ ≥20 solid · 1–19 faded · 0 faint · dashed = supplementary");
+    if (window.PILEUP_GENES) h("span", "pileup-legend__item", ui.legend, "gene: thick box = coding exon · thin = UTR / non-coding · line = intron, arrows along the strand");
     ui.group.addEventListener("change", function () { state.group = ui.group.checked; redraw(); });
     ui.sort.addEventListener("change", function () { state.sort = ui.sort.value; redraw(); });
     ui.prev.addEventListener("click", function () { step(-1); });
@@ -402,7 +484,9 @@
     var token = ++state.token, ev = evidenceFor(key).entry;
     ui.title.textContent = "";
     if (row && cols.symbol !== undefined) h("strong", null, ui.title, plain(row[cols.symbol]) || "—");
-    if (row && cols.hgvsp !== undefined && plain(row[cols.hgvsp])) h("span", "pileup-panel__hgvsp", ui.title, plain(row[cols.hgvsp]));
+    ["hgvsc", "hgvsp"].forEach(function (c) {
+      if (row && cols[c] !== undefined && plain(row[cols[c]])) h("span", "pileup-panel__hgvsp", ui.title, plain(row[cols[c]]));
+    });
     h("code", null, ui.title, key);
     say(ui.evidence, evidenceSentence(ev, meta().hasNormal));
     var cautions = [homopolymerNote(ev)].concat(evidenceFor(key).fmt.warn.map(function (w) { return "Caution: " + w + "."; }));
@@ -487,7 +571,8 @@
     state.width = Math.floor(ui.plot.clientWidth);
     ui.plot.textContent = "";
     ui.legend.hidden = false;
-    ui.plot.appendChild(drawPileup(state.blob, layoutPileup(state.blob, { group: state.group, sort: state.sort }),
+    ui.plot.appendChild(drawPileup(state.blob, layoutPileup(state.blob, { group: state.group, sort: state.sort,
+                                                                         genes: genesFor(window.PILEUP_GENES, state.key) }),
                                    Math.max(320, state.width || 800)));
   }
 
@@ -496,8 +581,9 @@
     var X = function (o) { return r1(GUTTER + o * px); };
     var svg = el("svg", { "class": "pileup-svg", width: W, height: H, viewBox: "0 0 " + W + " " + H,
                           role: "img", "aria-label": "Reads at " + blob.k });
+    if (lay.genes && lay.genes.length) drawStrip(svg, lay.genes[0], blob, lay, W);
     // Ruler: chromosome, then ticks at round positions roughly every 90 px
-    var g = el("g", { "class": "pileup-ruler" }, svg);
+    var g = el("g", { "class": "pileup-ruler", transform: lay.rulerY ? "translate(0," + lay.rulerY + ")" : null }, svg);
     el("text", { x: 2, y: 13, "class": "pileup-gutter-label" }, g, blob.c);
     el("line", { x1: GUTTER, x2: W, y1: 18.5, y2: 18.5 }, g);
     var raw = L / Math.max(2, Math.floor((W - GUTTER) / 90)), mag = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -518,6 +604,8 @@
     }
     var run = siteRun(blob);
     if (run[1] - run[0] >= 2) el("line", { x1: X(run[0]), x2: X(run[1] + 1), y1: ry + 15, y2: ry + 15, "class": "pileup-hp-run" }, rg);
+
+    (lay.genes || []).forEach(function (m, k) { drawGene(svg, m, blob, lay.geneY + k * lay.geneLaneH, L, X, px, W); });
 
     lay.samples.forEach(function (s) {
       var smp = blob[s.key], sg = el("g", { "class": "pileup-sample pileup-sample--" + s.key }, svg);
@@ -544,6 +632,53 @@
     }
     else el("rect", { x: X(sp.from), y: lay.refY, width: r1(Math.max((sp.to - sp.from) * px, 1.5)), height: H - lay.refY, "class": "pileup-site" }, svg);
     return svg;
+  }
+
+  function clipLabel(t, n) { t = String(t); return t.length > n ? t.slice(0, n - 1) + "…" : t; }
+
+  // One transcript in the window: intron line with strand chevrons, exons as thin boxes (UTR) with
+  // the coding part thick, and the exon number where the box is wide enough to hold it
+  function drawGene(svg, m, blob, y, L, X, px, W) {
+    var g = el("g", { "class": "pileup-gene" }, svg), mid = y + 8, c = clipModel(m, blob.s, L);
+    el("title", {}, g, modelCaption(m, blob));
+    el("text", { x: 2, y: mid + 3.5, "class": "pileup-gutter-label pileup-gene-name" }, g, clipLabel(m.gene, 12));
+    if (!c.line) return;
+    var x0 = X(c.line[0]), x1 = X(c.line[1]);
+    el("line", { x1: x0, x2: x1, y1: mid, y2: mid, "class": "pileup-gene-line" }, g);
+    var d = "", dir = m.strand < 0 ? -1 : 1;
+    for (var cx = Math.max(x0, GUTTER) + 22; cx < x1 - 6; cx += 44) {
+      d += "M" + r1(cx - 2.5 * dir) + " " + (mid - 3) + "L" + r1(cx + 2.5 * dir) + " " + mid + "L" + r1(cx - 2.5 * dir) + " " + (mid + 3);
+    }
+    // Chevrons under the boxes: they mark the strand along introns; inside an exon the strip's caption says it
+    if (d) el("path", { d: d, "class": "pileup-gene-chevron" }, g);
+    c.exons.forEach(function (e) {
+      el("rect", { x: X(e.from), y: mid - 3, width: r1(Math.max((e.to - e.from) * px, 1)), height: 6, "class": "pileup-exon pileup-exon--utr" }, g);
+      if (e.cds) el("rect", { x: X(e.cds[0]), y: mid - 6.5, width: r1(Math.max((e.cds[1] - e.cds[0]) * px, 1)), height: 13, "class": "pileup-exon pileup-exon--cds" }, g);
+    });
+    c.exons.forEach(function (e) {
+      var w = (e.to - e.from) * px;
+      if (w >= 46) el("text", { x: r1((X(e.from) + X(e.to)) / 2), y: mid + 3.5, "text-anchor": "middle",
+                                "class": "pileup-exon-label" + (e.cds ? " pileup-exon-label--cds" : "") }, g, "exon " + e.number);
+    });
+  }
+
+  // The whole transcript above the ruler, at its own scale: every exon, a bracket for the window
+  // and a marker at the variant, with the caption saying which transcript and which exon or intron
+  function drawStrip(svg, m, blob, lay, W) {
+    var g = el("g", { "class": "pileup-strip" }, svg), y = lay.stripY, mid = y + 23;
+    var span = Math.max(m.txEnd - m.txStart + 1, 1), w = W - GUTTER - 2;
+    var SX = function (pos) { return r1(GUTTER + Math.max(0, Math.min(1, (pos - m.txStart) / span)) * w); };
+    el("text", { x: 2, y: mid + 3.5, "class": "pileup-gutter-label pileup-gene-name" }, g, clipLabel(m.gene, 12));
+    el("text", { x: GUTTER, y: y + 10, "class": "pileup-strip-caption" }, g, modelCaption(m, blob));
+    el("line", { x1: GUTTER, x2: GUTTER + w, y1: mid, y2: mid, "class": "pileup-gene-line" }, g);
+    for (var i = 0; i < m.starts.length; i++) {
+      var a = SX(m.starts[i]), b = SX(m.ends[i] + 1);
+      el("rect", { x: a, y: mid - 4, width: r1(Math.max(b - a, 1)), height: 8, "class": "pileup-exon pileup-exon--cds" }, g);
+    }
+    var px0 = SX(sitePos(blob) + 0.5);
+    el("path", { d: "M" + r1(px0 - 4) + " " + (mid - 10) + "L" + r1(px0 + 4) + " " + (mid - 10) + "L" + px0 + " " + (mid - 4) + "Z",
+                 "class": "pileup-strip-marker" }, g);
+    el("line", { x1: px0, x2: px0, y1: mid - 4, y2: mid + 6, "class": "pileup-strip-marker-line" }, g);
   }
 
   function drawCoverage(parent, cov, s, X, px, blob) {

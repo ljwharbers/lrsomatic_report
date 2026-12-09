@@ -292,3 +292,97 @@ test_that("a tumour alignment that cannot be read marks its variants failed in w
                     pileup_scripts(P), fixed = TRUE))
   expect_match(as.character(pileup_footnote(P)), "Extraction failed for 3 variants")
 })
+
+# --- gene models under the read views ------------------------------------------------------------
+
+write_transcripts = function(repo, reference, rows, declared = reference) {
+  d = file.path(repo, "assets", "references", reference)
+  dir.create(d, recursive = TRUE, showWarnings = FALSE)
+  con = gzfile(file.path(d, "transcripts.tsv.gz"), "wt")
+  writeLines(c(paste("# reference:", declared), "# source: test.gtf",
+               paste(c("gene", "transcript", "chrom", "strand", "tx_start", "tx_end", "cds_start", "cds_end",
+                       "exon_starts", "exon_ends", "choice"), collapse = "\t"), rows), con)
+  close(con)
+  repo
+}
+tx_rows = c(
+  paste(c("G1", "TX1.2", "chrT", "+", 100, 600, 120, 580, "100,290", "160,600", "MANE Select"), collapse = "\t"),
+  paste(c("NC1", "TXN.1", "chrT", "-", 90, 200, "", "", "90", "200", "longest"), collapse = "\t"),
+  paste(c("BIG", "TXB.1", "chrT", "+", 1, 700, 10, 690, "1", "700", "longest"), collapse = "\t"),
+  paste(c("OTHER", "TXO.1", "chrT", "+", 1, 700, "", "", "1", "700", "longest"), collapse = "\t"),
+  paste(c("FAR", "TXF.1", "chrU", "+", 100, 600, 120, 580, "100", "600", "longest"), collapse = "\t"))
+
+test_that("transcript models load by reference, and a wrong or missing asset gives none", {
+  repo = write_transcripts(tempfile("repo_"), "hg38", tx_rows)
+  tx = pileup_load_transcripts(repo, "hg38")
+  expect_equal(nrow(tx), 5L)
+  expect_equal(attr(tx, "source"), "test.gtf")
+  expect_true(is.integer(tx$cds_start) && is.na(tx[gene == "NC1"]$cds_start))
+  expect_equal(tx[gene == "G1"]$exon_starts, "100,290")
+  expect_null(pileup_load_transcripts(repo, "t2t"))
+  expect_null(pileup_load_transcripts(NULL, "hg38"))
+  bad = write_transcripts(tempfile("repo_"), "t2t", tx_rows, declared = "hg38")
+  expect_message(expect_null(pileup_load_transcripts(bad, "t2t")), "declare reference hg38")
+})
+
+test_that("the bundled transcript models load for both references and place known genes", {
+  for (ref in c("hg38", "t2t")) {
+    tx = pileup_load_transcripts(repo_root, ref)
+    expect_gt(nrow(tx), 19000L)
+    expect_true(all(c("TP53", "BRAF", "EWSR1") %in% tx$gene), info = ref)
+    expect_equal(lengths(strsplit(tx$exon_starts, ",")), lengths(strsplit(tx$exon_ends, ",")))
+    expect_true(all(tx$tx_start <= tx$tx_end))
+    expect_equal(tx[gene == "TP53"]$strand, "-")
+    expect_equal(lengths(strsplit(tx[gene == "TP53"]$exon_starts, ",")), 11L)
+  }
+})
+
+test_that("a view gets the models overlapping its window: its own gene first, coding next, three at most", {
+  tx = pileup_load_transcripts(write_transcripts(tempfile("repo_"), "hg38", tx_rows), "hg38")
+  # `key` assigned after: data.table(key = ...) is the sort-key argument
+  sites = data.table(chrom = c("chrT", "chrT", "chrV"),
+                     win_start = c(100L, 601L, 100L), win_end = c(200L, 650L, 200L))
+  sites[, key := c("a", "b", "c")]
+  m = pileup_gene_models(sites, tx, list(a = "NC1", b = "G1", c = "X")[sites$key])
+  # a: NC1 is the variant's own gene, then the coding ones by length; OTHER (non-coding) is the fourth and dropped
+  expect_equal(m$by$a, c("TXN.1", "TXB.1", "TX1.2"))
+  # b: one base past G1's last (600), so G1 does not overlap; 1-based inclusive on both sides
+  expect_equal(m$by$b, c("TXB.1", "TXO.1"))
+  expect_null(m$by$c)
+  expect_setequal(m$tx$transcript, c("TXN.1", "TXB.1", "TX1.2", "TXO.1"))
+  sites[2, win_start := 600L]
+  expect_true("TX1.2" %in% pileup_gene_models(sites, tx)$by$b)
+  expect_null(pileup_gene_models(sites, NULL))
+  js = pileup_gene_json(tx[gene %in% c("G1", "NC1")])
+  expect_equal(unname(js["TX1.2"]), '["G1",1,100,600,120,580,[100,290],[160,600],"MANE Select"]')
+  expect_equal(unname(js["TXN.1"]), '["NC1",-1,90,200,null,null,[90],[200],"longest"]')
+})
+
+test_that("gene models are embedded beside the read views, charged to the same budget, and optional", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })())
+  fx$write_aln(fx$tum, "S_tumor")
+  repo = write_transcripts(tempfile("repo_"), "hg38", tx_rows[1:2])
+  ctx = list(sample_dir = fx$dir, sample_id = "S", repo_dir = repo, reference = "hg38")
+  P = build_pileups(fx$vt, list(), NULL, list(fasta = fx$fa), ctx)
+  expect_equal(P$status, "ok", info = P$reason)
+  expect_equal(P$genes$status, "ok")
+  # 150 +/- 50 overlaps both models, G1 (the variant's symbol) first; 300 and 450 overlap G1 only
+  expect_equal(P$genes$by[["chrT:150:A>T"]], c("TX1.2", "TXN.1"))
+  expect_equal(P$genes$by[["chrT:450:C>CGG"]], "TX1.2")
+  expect_setequal(names(P$genes$tx), c("TX1.2", "TXN.1"))
+  expect_equal(P$stats$bytes, sum(nchar(P$blobs)) + sum(nchar(P$genes$tx)))
+  out = pileup_scripts(P)
+  expect_match(out, 'window.PILEUP_GENES = {source:"test.gtf",tx:{', fixed = TRUE)
+  expect_match(out, '"chrT:150:A>T":["TX1.2","TXN.1"]', fixed = TRUE)
+  expect_match(as.character(pileup_footnote(P)), "one transcript per gene")
+  # The blob itself is unchanged by the gene track: same format version, no gene fields
+  expect_false(grepl("TX1.2", blob_json(P$blobs[["chrT:150:A>T"]]), fixed = TRUE))
+
+  # No asset for the reference: views as before, and the footnote says why there is no track
+  none = build_pileups(fx$vt, list(), NULL, list(fasta = fx$fa), modifyList(ctx, list(reference = "t2t")))
+  expect_equal(none$status, "ok")
+  expect_equal(none$genes$status, "no_asset")
+  expect_match(pileup_scripts(none), "window.PILEUP_GENES = null;", fixed = TRUE)
+  expect_match(as.character(pileup_footnote(none)), "no gene track")
+})

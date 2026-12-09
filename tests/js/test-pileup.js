@@ -153,6 +153,49 @@ check("snv run at the site", pu.siteRun({ r: "GACCCCCT", site: [1, 1, "T", 1] })
 check("site spans", [pu.siteSpan([10, 1, "T", 1]), pu.siteSpan([10, 3, "", 3]), pu.siteSpan([10, 4, "TT", 2])],
       [{ from: 10, to: 11 }, { from: 11, to: 14 }, { line: 11 }]);
 
+// Gene models: [gene, strand, txStart, txEnd, cdsStart, cdsEnd, starts, ends, choice], 1-based inclusive
+const G = { source: "test.gtf", tx: {
+  "TX1.1": ["FWD", 1, 100, 1000, 150, 900, [100, 400, 800], [200, 500, 1000], "MANE Select"],
+  "TX2.1": ["REV", -1, 100, 1000, 150, 900, [100, 400, 800], [200, 500, 1000], "longest"],
+  "TX3.1": ["NC", 1, 100, 300, null, null, [100], [300], "longest"] },
+  by: { "chr1:201:G>A": ["TX1.1", "TX3.1"] } };
+check("genes for a key", pu.genesFor(G, "chr1:201:G>A").map((m) => [m.id, m.gene, m.strand, m.cdsStart]),
+      [["TX1.1", "FWD", 1, 150], ["TX3.1", "NC", 1, null]]);
+check("genes for an unknown key / no payload", [pu.genesFor(G, "nope"), pu.genesFor(null, "x")], [[], []]);
+const fwd = pu.modelOf(G.tx["TX1.1"], "TX1.1"), rev = pu.modelOf(G.tx["TX2.1"], "TX2.1");
+// The off-by-one pin: exon 1 ends at 200, so 200 is its last base and 201 (c.N+1 on +) the first of intron 1
+check("last exon base", pu.locateInModel(fwd, 200).label, "exon 1 of 3");
+check("first intron base", pu.locateInModel(fwd, 201).label, "intron 1 of 2");
+check("last intron base / next exon", [pu.locateInModel(fwd, 399).label, pu.locateInModel(fwd, 400).label],
+      ["intron 1 of 2", "exon 2 of 3"]);
+check("utr", [pu.locateInModel(fwd, 120).label, pu.locateInModel(fwd, 950).label],
+      ["exon 1 of 3 (5′ UTR)", "exon 3 of 3 (3′ UTR)"]);
+check("reverse strand numbering", [pu.locateInModel(rev, 150).label, pu.locateInModel(rev, 201).label,
+                                   pu.locateInModel(rev, 950).label, pu.locateInModel(rev, 120).label],
+      ["exon 3 of 3", "intron 2 of 2", "exon 1 of 3 (5′ UTR)", "exon 3 of 3 (3′ UTR)"]);
+check("outside", [pu.locateInModel(fwd, 50).kind, pu.locateInModel(fwd, 1001).kind,
+                  pu.locateInModel(rev, 50).kind, pu.locateInModel(rev, 1001).kind],
+      ["upstream", "downstream", "downstream", "upstream"]);
+// Window 151..251 (s = 151, 101 bases): exon 1 covers offsets 0..50, half-open, so offset 50 (base 201) is outside the box
+let cm = pu.clipModel(fwd, 151, 101);
+check("clip exon to window", cm, { line: [0, 101], exons: [{ from: 0, to: 50, number: 1, cds: [0, 50] }] });
+check("clip utr/cds split", pu.clipModel(fwd, 100, 101).exons, [{ from: 0, to: 101, number: 1, cds: [50, 101] }]);
+check("clip intron only", pu.clipModel(fwd, 250, 50), { line: [0, 50], exons: [] });
+check("clip past the transcript end", pu.clipModel(fwd, 990, 30), { line: [0, 11], exons: [{ from: 0, to: 11, number: 3, cds: null }] });
+check("clip reverse exon number", pu.clipModel(rev, 151, 101).exons[0].number, 3);
+check("clip non-coding", pu.clipModel(pu.modelOf(G.tx["TX3.1"], "TX3.1"), 90, 30).exons, [{ from: 10, to: 30, number: 1, cds: null }]);
+// Site position: SNV at its base, deletion at its first deleted base, insertion at its anchor
+check("site position", [pu.sitePos({ s: 191, site: [10, 1, "A", 1] }), pu.sitePos({ s: 191, site: [10, 3, "", 2] }),
+                        pu.sitePos({ s: 191, site: [10, 4, "TT", 2] })], [201, 202, 201]);
+check("caption", pu.modelCaption(fwd, { s: 191, site: [10, 1, "A", 1] }),
+      "FWD · TX1.1 (MANE Select) · + strand · intron 1 of 2");
+// Layout: a strip above the ruler and one lane per model push everything down; none leaves it as it was
+const lay0 = pu.layoutPileup(blob, { group: true });
+const layG = pu.layoutPileup(blob, { group: true, genes: pu.genesFor(G, "chr1:201:G>A") });
+check("layout without genes", [lay0.rulerY, lay0.refY, lay0.geneY, lay0.samples[0].y], [0, 22, 40, 50]);
+check("layout with genes", [layG.stripH, layG.rulerY, layG.refY, layG.geneY, layG.samples[0].y - lay0.samples[0].y,
+                            layG.height - lay0.height], [34, 34, 56, 74, 68, 68]);
+
 Promise.all(pending).catch((e) => { failed++; console.error("FAIL " + e); }).then(() => {
   if (failed) { console.error(failed + " check(s) failed"); process.exit(1); }
   console.log("test-pileup: all checks passed (" + pending.length + " async)");

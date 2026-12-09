@@ -598,6 +598,35 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   cache has no variation data. A new **Annotation sources** footnote under the table
 >   names what was present and what was not.
 
+## Small-variant table
+
+Each row is one variant in one gene, annotated on **one transcript**: the annotation with the
+highest VEP impact and, among equals, the MANE Select transcript, then the canonical one, then
+VEP's own order. The columns read left to right in five groups; a column appears only when
+the VEP run carried its source, and the *Annotation sources* footnote under the table names
+what was absent.
+
+| Group | Columns |
+|---|---|
+| What changed | `symbol`, `chrom`, `pos`, `ref`, `alt` |
+| Effect on the transcript | `consequence`, `impact`, `hgvsc` (c. notation), `hgvsp` (p. notation), `transcript`, `exon` (`exon 5/11` or `intron 9/62`) |
+| Evidence | `VAF%`, `dp`, `reads` (with read views), `gt`, `ps`, `callers` |
+| Known variant | `clinvar`, `clinvar_id`, `cosmic`, `dbsnp` |
+| Predictors | `am_class`, `am_score`, `sift`, `sift_score`, `polyphen`, `polyphen_score`, `cadd`, `revel`, `eve_class`, `eve_score` |
+
+`hgvsc` and `hgvsp` are shown without their `ENST…:` / `ENSP…:` prefix, because the
+transcript has a column of its own, and with VEP's `%3D` written as `=`. `hgvsc` needs VEP's
+`--hgvs`, `exon` its `--numbers`, and the MANE tie-break its `--mane` (all on in the
+pipeline's GRCh38 runs; a CHM13 cache has no MANE, so the canonical flag decides there). The
+sidecar `<sample-id>_small_variants.tsv.gz` has the same columns in the same order, with
+`vaf` as a fraction.
+
+> **Changed:** the tie-break is new. Before it, a variant with several equal-impact
+> annotations in one gene showed whichever transcript VEP listed first, so the `consequence`
+> and `hgvsp` of some rows now come from a different (the MANE or canonical) transcript, and a
+> key finding's evidence text can change with them. `hgvsp` no longer carries its `ENSP…:`
+> prefix in the table or the sidecar.
+
 ## Read views
 
 With `--fasta`, the report can show the reads behind a small variant, the way a genome
@@ -636,6 +665,21 @@ sorted with alt-like reads first. Mismatches are coloured by base, deletions are
 insertions are markers that name their bases on hover, strand is the read's tint, and
 mapping quality its opacity. At most `--pileup-max-reads` reads are drawn per sample; the
 counts always use every read.
+
+**Where the variant sits in the gene.** Under the reference, a gene track draws the
+transcripts overlapping the window (the variant's own gene first, three at most): a line for
+introns with arrows along the strand, a thin box for UTR and non-coding exons, a thick box
+for coding sequence, and the exon number where it fits. Because a window of ±50 bp is
+usually one box or one line, a strip above the ruler shows the whole transcript of the first
+gene with every exon, a marker at the variant, and a caption such as
+`BRAF · ENST00000646891.2 (MANE Select) · − strand · exon 15 of 18`. The models are bundled
+(`assets/references/<reference>/transcripts.tsv.gz`, one transcript per gene: MANE Select,
+else Ensembl canonical, else the longest coding one; GENCODE v46 basic for GRCh38, the
+CHM13v2.0 RefSeq Liftoff v5.1 annotation for CHM13, rebuilt with
+`assets/references/build_transcripts.R`), so nothing is downloaded at render time. The track
+is matched by position, not by transcript id, so it **need not be the transcript the table's
+c./p. notation is on** (on CHM13, VEP and the RefSeq models do not share ids at all): the
+caption names the transcript drawn, the table's `transcript` column the one annotated.
 
 **How reads are counted.** No base-quality or mapping-quality filter is applied, and
 supplementary alignments count, so the numbers can differ from the caller's VAF and depth;
@@ -875,7 +919,8 @@ lrsomatic_report/
 │   └── key_findings.R           Clinical overview: key findings and biomarkers
 ├── templates/                   per_sample.qmd + sections/_*.qmd (Quarto)
 ├── assets/
-│   ├── references/{t2t,hg38}/  Cytobands + chrom lengths (bundled, no network needed)
+│   ├── references/{t2t,hg38}/  Cytobands, chrom lengths and one-transcript-per-gene exon
+│   │                           models for the read views (bundled, no network needed)
 │   ├── gene_lists/             lymphoid / sarcoma per reference + README (override with
 │   │                           --gene-lists-dir)
 │   ├── signatures/             COSMIC aetiology lookup
