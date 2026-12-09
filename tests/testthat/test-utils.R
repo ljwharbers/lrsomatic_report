@@ -467,3 +467,21 @@ test_that("sample_rel_path strips --sample-dir lexically, so staged symlinks sta
   expect_equal(sample_rel_path(link, root), "variants/somatic.vcf.gz")
   expect_equal(vaf_provenance(link, root)$paths, "variants/somatic.vcf.gz")
 })
+
+test_that("dt_clip_defs targets only the columns present, 0-based, with the cap in the call", {
+  nms  = c("symbol", "chrom", "ref", "alt", "consequence")
+  defs = dt_clip_defs(nms, c(ref = 12, alt = 12, clinvar = 24, consequence = 24))
+  # clinvar is a plugin column this run did not carry: skipped, not an NA target
+  expect_equal(vapply(defs, function(d) d$targets, integer(1)), c(2L, 3L, 4L))
+  expect_s3_class(defs[[1]]$render, "JS_EVAL")
+  expect_match(as.character(defs[[3]]$render), "window.cellClip(d, type, 24)", fixed = TRUE)
+  # Falls back to the raw value when cell_clip.js is absent
+  expect_match(as.character(defs[[1]]$render), "window.cellClip ? ", fixed = TRUE)
+  expect_length(dt_clip_defs(nms, c(clinvar = 24)), 0)
+  expect_error(dt_clip_defs(nms, c(12, 24)), "fully named")
+})
+
+test_that("the list and side renderers pass their arguments in cell_clip.js order", {
+  expect_match(as.character(dt_list_render(2, 40)), 'window.cellList(d, type, 2, 40, ",")', fixed = TRUE)
+  expect_match(as.character(dt_sides_render(3, 2, 36)), "window.cellSides(d, type, 3, 2, 36)", fixed = TRUE)
+})

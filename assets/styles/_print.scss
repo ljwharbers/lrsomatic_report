@@ -12,6 +12,9 @@
 }
 
 @media print {
+  // A tooltip does not print: let clipped table cells run to their full width
+  .cell-clip { max-width: none !important; overflow: visible; }
+
   // Keep the tier borders and warning accents: browsers drop "background graphics" by
   // default, and some treat coloured borders the same way
   .kf-table, .kf-legend, .bm-list {

@@ -663,6 +663,31 @@ table.dataTable {
   }
 }
 
+// Clipped cells (assets/js/cell_clip.js). Scroller forces nowrap on body cells, so a column
+// is as wide as its longest value; the renderers wrap long values in .cell-clip, whose
+// max-width (in ch, inline) is the column's cap. The "+k" count is a sibling, so it survives
+.cell-clip {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  cursor: help;
+}
+.cell-more {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: help;
+}
+
+// The two wide tables: tighter gutters. Most small-variant columns are as narrow as their
+// header allows, so the header has to give way too, not only the cells
+#snv-table, #sv-table {
+  table.dataTable thead th { padding-left: 8px !important; padding-right: 8px !important; }
+  table.dataTable tbody tr td { padding-left: 8px !important; padding-right: 8px !important; }
+}
+
 // DT Buttons toolbar
 div.dt-buttons {
   margin-bottom: 10px !important;

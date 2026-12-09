@@ -481,6 +481,30 @@ js_rows = function(dt, cols) {
 # VEP impact severity order, as used by the styleEqual() palettes
 IMPACT_LEVELS = c("HIGH", "MODERATE", "LOW", "MODIFIER")
 
+# Display-only width control for the Scroller tables: Scroller forces nowrap on every body
+# cell, so a column is as wide as its longest value. These wrap the renderers in
+# assets/js/cell_clip.js, which shorten the "display" rendering only (sort, filter and export
+# keep the full string). Each falls back to the raw value if that script is missing.
+.dt_clip_js = function(call) DT::JS(sprintf(
+  "function(d, type) { return window.%s ? window.%s(d, type, %s) : d; }",
+  call$fn, call$fn, paste(call$args, collapse = ", ")))
+
+dt_clip_render  = function(max_ch) .dt_clip_js(list(fn = "cellClip", args = as.integer(max_ch)))
+dt_list_render  = function(n, max_ch, sep = ",")
+  .dt_clip_js(list(fn = "cellList", args = c(as.integer(n), as.integer(max_ch), js_quote(sep))))
+dt_sides_render = function(n_span, n_side, max_ch)
+  .dt_clip_js(list(fn = "cellSides", args = as.integer(c(n_span, n_side, max_ch))))
+
+# columnDefs clipping the named columns to a width in `ch`: `caps` is c(column = max_ch).
+# Columns absent from `col_names` are skipped (the VEP plugin columns vary per run); targets
+# are 0-based, as DataTables counts them
+dt_clip_defs = function(col_names, caps) {
+  if (is.null(names(caps)) || any(!nzchar(names(caps)))) stop("dt_clip_defs(): caps must be fully named")
+  caps = caps[names(caps) %in% col_names]
+  lapply(names(caps), function(nm)
+    list(targets = match(nm, col_names) - 1L, render = dt_clip_render(caps[[nm]])))
+}
+
 # Distinct-value bounds for offering a dropdown; outside them a column keeps its text filter
 FACET_MIN_VALUES = 2L
 FACET_MAX_VALUES = 200L

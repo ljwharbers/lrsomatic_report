@@ -556,6 +556,14 @@ cat("</script>\n")
 </script>
 ```
 
+```{r cell-clip-js, results='asis'}
+# Display-only cell clipping for the Scroller tables, inlined from cell_clip.js; the tables'
+# render callbacks look window.cellClip & co. up per call, so order among these chunks is free
+cat("<script>\n")
+cat(readLines(file.path(params$repo_dir, "assets/js/cell_clip.js")), sep = "\n")
+cat("\n</script>\n")
+```
+
 ```{r facet-filter-js, results='asis'}
 # Tickbox column filters, inlined from facet_filter.js (lintable JS, self-contained report); reads window.*_FACETS / *_COLS when a table announces itself
 cat("<script>\n")

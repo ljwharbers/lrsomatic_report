@@ -104,6 +104,16 @@ if (is.null(variant_table) || n_full_sv == 0) {
                        "}"))))
   }
 
+  # Long outliers (a 50-base indel allele, a five-term consequence, a combined ClinVar call)
+  # would each set their whole column's width, since Scroller cells cannot wrap: clip the
+  # display, full value on hover (assets/js/cell_clip.js). hgvsp is left alone: it has no
+  # outlier rows, and an end clip would hide the amino-acid change behind the ENSP prefix
+  col_defs = c(col_defs, dt_clip_defs(names(dt_display),
+                                      c(ref = 12, alt = 12, consequence = 24, clinvar = 24)))
+
+  # "export" is a type no renderer recognises, so every one falls through to the full value
+  snv_exp = list(orthogonal = "export", columns = seq_len(ncol(dt_display)) - 1L)
+
   snv_dt = DT::datatable(
     dt_display,
     rownames    = FALSE,
@@ -112,7 +122,8 @@ if (is.null(variant_table) || n_full_sv == 0) {
     extensions  = c("Buttons", "Scroller"),
     options     = list(
       dom        = "Bfrtip",
-      buttons    = c("copy", "csv"),
+      buttons    = list(list(extend = "copy", exportOptions = snv_exp),
+                        list(extend = "csv",  exportOptions = snv_exp)),
       scrollX    = TRUE,
       scrollY    = "400px",
       scroller   = TRUE,

@@ -147,16 +147,6 @@ if (n_sv_rescued > 0) {
 if (!is.null(sv_table) && nrow(sv_table) > 0) {
   idx0 = function(nm) which(names(sv_display) == nm) - 1L
 
-  # Truncate the display only; sort/search/export renderings return the full list
-  gene_render = JS(
-    "function(data, type) {",
-    "  if (type !== 'display' || !data) return data;",
-    "  const g = String(data).split(',');",
-    "  if (g.length <= 6) return data;",
-    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' +",
-    "         g.slice(0, 6).join(',') + ' +' + (g.length - 6) + ' more</span>';",
-    "}")
-
   # Same predicate as the row filter. Agreement is not free, though: this runs once per row
   # node, so redraw() in per_sample.qmd has to invalidate() for a ticked panel to reach the
   # cells of rows that were already drawn
@@ -202,14 +192,20 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
       scroller  = TRUE,
       deferRender = TRUE,
       pageLength = 25,
-      columnDefs = list(
+      # Filter(): padfoot_genes exists only when Padfoot ran, and a def with no target is noise
+      columnDefs = Filter(function(d) length(d$targets) > 0, list(
         list(targets = idx0("panel_hit"), render = panel_hit_render),
-        list(targets = c(idx0("genes"), idx0("padfoot_genes")), render = gene_render),
+        # Shorten the display only; sort/search/export renderings return the full list
+        # (assets/js/cell_clip.js). Scroller cells cannot wrap, so these lists would set the
+        # column width. A breakend's genes are shortened per side, so B is never cut off
+        list(targets = idx0("genes"),         render = dt_sides_render(3, 2, 36)),
+        list(targets = idx0("padfoot_genes"), render = dt_list_render(3, 36)),
+        list(targets = idx0("consequence"),   render = dt_list_render(2, 40)),
         list(targets = idx0("locus"),     render = orthogonal_render("locus_sort")),
         list(targets = idx0("size"),      render = orthogonal_render("size_bp")),
         list(targets = vapply(hidden, idx0, integer(1), USE.NAMES = FALSE),
              visible = FALSE)
-      ),
+      )),
       initComplete = JS("function() { window.svTableElem = this.api().table().node(); }")
     )
   ) |>
