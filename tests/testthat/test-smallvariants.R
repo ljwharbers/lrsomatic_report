@@ -683,3 +683,24 @@ test_that("role and mane survive the sidecar, the slim table and the Show-all co
   expect_false(any(vt$role %in% ""))
   expect_false(any(vt$mane %in% ""))
 })
+
+# --- CSQ fields empty to the end of every entry --------------------------------------------------
+
+test_that("declared CSQ fields empty at the end of every entry parse as missing, not an error", {
+  # strsplit() drops a trailing empty field, so when the last declared fields are empty in EVERY
+  # entry no row reaches their index and tstrsplit(keep =) stopped ("'keep' should contain
+  # integer values"). The CHM13 MANE fields are such a block when VEP writes them last
+  fmt = paste(csq_base, "Feature|HGVSp|CANONICAL|MANE|MANE_SELECT|MANE_PLUS_CLINICAL", sep = "|")
+  v = parse_vep_vcf(write_csq_vcf(fmt, c(
+    "G|missense_variant|MODERATE|TP53|E1|T_A|P:p.A1T||||",
+    paste("G|missense_variant|MODERATE|KRAS|E2|T_B|P:p.A2T|YES|||",
+          "G|missense_variant|MODERATE|KRAS|E2|T_C|||||", sep = ","))))
+  expect_equal(nrow(v), 3L)
+  expect_equal(v$symbol, c("TP53", "KRAS", "KRAS"))
+  expect_equal(v$hgvsp, c("P:p.A1T", "P:p.A2T", NA))
+  expect_equal(v$canonical, c(NA, "YES", NA))
+  expect_true(all(is.na(v$mane_type)))
+  vt = build_variant_table(v, NULL)
+  expect_false("mane" %in% names(vt))
+  expect_equal(vt[symbol == "KRAS"]$transcript, "T_B")
+})
