@@ -274,3 +274,21 @@ test_that("alignments are found under the sample directory by sample id", {
   expect_equal(basename(z$normal), "S_normal.cram")
   expect_null(z$tumour)
 })
+
+test_that("a tumour alignment that cannot be read marks its variants failed in what is embedded", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })())
+  bam = fx$write_aln(fx$tum, "S_tumor")
+  # A truncated index: the header still reads, the region query does not
+  writeBin(raw(8), paste0(bam, ".bai"))
+  P = suppressMessages(build_pileups(fx$vt, list(), NULL, list(fasta = fx$fa),
+                                     list(sample_dir = fx$dir, sample_id = "S")))
+  expect_equal(P$status, "ok")
+  expect_equal(P$stats$n_failed, 3L)
+  expect_equal(length(P$blobs), 0L)
+  expect_match(P$stats$failures, "samtools view failed")
+  # status 0 and nulls, not zero counts
+  expect_true(grepl('"chrT:150:A>T":[0,null,null,null,null,null,null,null,null,null,null,null,0]',
+                    pileup_scripts(P), fixed = TRUE))
+  expect_match(as.character(pileup_footnote(P)), "Extraction failed for 3 variants")
+})

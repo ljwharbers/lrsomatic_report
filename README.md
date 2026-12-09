@@ -648,8 +648,8 @@ reference nor alt. A variant whose extraction failed shows `n/a`, never zero rea
 
 **Size and time.** A view is the window's differences from the reference, compressed: about
 1 kB per variant on ONT and 0.4 kB on HiFi at the default window, against 0.25–2.4 MB for
-the whole reads a genome-browser embed would carry. A table of 220 variants added 0.2 MB
-and about 40 s to a COLO829 ONT render.
+the whole reads a genome-browser embed would carry. A table of 652 variants added 0.75 MB
+(5.3 to 6.1 MB) and about 20 s to a COLO829 ONT render.
 
 **What the HTML then contains.** Read-level data from the patient: per read its extent in
 the window, strand, mapping quality, haplotype and differences from the reference. Read
