@@ -1,0 +1,667 @@
+// Read views: an IGV-like pileup under the small-variant table, plus the `reads` evidence cell.
+//
+// Inlined at the end of templates/per_sample.qmd (like full_table.js); reads what R/pileup.R emits:
+//   window.PILEUP_META   {v, window, maxReads, mode, hasNormal, fields: [...]}
+//   window.PILEUP_INDEX  {"chr7:140753336:A>T": [counts named by META.fields], ...}
+//   #pileup-data         inert JSON {key: base64 of zlib-deflated blob JSON}, parsed on first use
+//   #pileup-panel        the host <section> under #snv-table, filled here
+// A blob is {v, k, c, s, r, site: [offset, type, alt, len], t: {n, m, r: [read]}, n: same | null};
+// read = [st, en, flags (1 rev, 2 supp, 4 continues left, 8 continues right), mapq, hp, allele, ops],
+// ops a flat [off, val, ...] list: "A" mismatch, -3 deletion starting at off, "+TT"/"+12" insertion after off.
+// Allele classes are decided in R and never re-derived here. Everything is a no-op without
+// window.PILEUP_INDEX, since reports without read views inline the same script. Pure helpers are
+// exported for tests/js/test-pileup.js; the DOM half only runs when a document exists.
+(function () {
+  "use strict";
+
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var DEFAULT_FIELDS = ["status", "t_dp", "t_ref", "t_alt", "t_alt_fwd", "t_alt_rev", "t_alt_hp1",
+                        "t_alt_hp2", "t_alt_hp0", "n_dp", "n_alt", "rep", "blob"];
+  // Haplotype tag in the cell: one haplotype when it holds >= 90% of >= 3 tagged alt reads,
+  // "HP1+HP2" when each holds >= 25% of them, nothing in between
+  var HP_MIN_TAGGED = 3, HP_ONE_SIDE = 0.9, HP_SPLIT = 0.25;
+  var STRAND_MIN_ALT = 5, NORMAL_MIN_ALT = 2, HOMOPOLYMER_NOTE = 4, NONREF_STACK = 0.2;
+  var ALLELE_RANK = { 2: 0, 3: 1, 1: 2, 0: 3 };
+  var ALLELE_NAME = { 0: "does not cover the site", 1: "reference", 2: "alt-like", 3: "other allele" };
+  var BASES = { A: 1, C: 1, G: 1, T: 1, N: 1 };
+
+  function num(x) { return x === null || x === undefined || x === "" || isNaN(Number(x)) ? null : Number(x); }
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  // DT cells are HTML-escaped text; undo that (and drop any markup) before keying or printing
+  function plain(v) {
+    if (v === null || v === undefined) return "";
+    return String(v).replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
+  }
+
+  function rowKey(row, cols) {
+    if (!row || !cols) return null;
+    var c = cols.chrom, p = cols.pos, r = cols.ref, a = cols.alt;
+    if (c === undefined || p === undefined || r === undefined || a === undefined) return null;
+    var pos = num(plain(row[p]));
+    if (pos === null) return null;
+    return plain(row[c]) + ":" + String(pos) + ":" + plain(row[r]) + ">" + plain(row[a]);
+  }
+
+  function indexEntry(arr, fields) {
+    if (!Array.isArray(arr)) return null;
+    fields = fields || DEFAULT_FIELDS;
+    var e = {};
+    for (var i = 0; i < fields.length; i++) e[fields[i]] = arr[i] === undefined ? null : arr[i];
+    return e;
+  }
+
+  function hpTag(e) {
+    var h1 = num(e.t_alt_hp1), h2 = num(e.t_alt_hp2);
+    if (h1 === null || h2 === null || h1 + h2 < HP_MIN_TAGGED) return "";
+    var tagged = h1 + h2;
+    if (h1 >= HP_ONE_SIDE * tagged) return "HP1";
+    if (h2 >= HP_ONE_SIDE * tagged) return "HP2";
+    return Math.min(h1, h2) >= HP_SPLIT * tagged ? "HP1+HP2" : "";
+  }
+
+  function showNormal(e, hasNormal) { return hasNormal !== false && num(e.n_dp) !== null; }
+
+  // [short label for the text/filter form, sentence for the tooltip]
+  function warnings(e, hasNormal) {
+    var w = [], alt = num(e.t_alt), f = num(e.t_alt_fwd), r = num(e.t_alt_rev), na = num(e.n_alt);
+    if (alt !== null && alt >= STRAND_MIN_ALT && f !== null && r !== null && (f === 0 || r === 0)) {
+      w.push(["strand bias", "All " + alt + " alt-like reads are on the " +
+              (f === 0 ? "reverse" : "forward") + " strand"]);
+    }
+    if (showNormal(e, hasNormal) && na !== null && na >= NORMAL_MIN_ALT) {
+      w.push(["alt in normal", na + " alt-like reads in the matched normal"]);
+    }
+    return w;
+  }
+
+  function pct(a, b) { return Math.round(100 * a / b) + "%"; }
+
+  function evidenceSentence(e, hasNormal) {
+    if (!e) return "No read evidence was extracted for this variant (only the default table's variants are extracted).";
+    if (Number(e.status) !== 1) return "Read extraction failed for this variant.";
+    var dp = num(e.t_dp), alt = num(e.t_alt), f = num(e.t_alt_fwd), r = num(e.t_alt_rev);
+    var h1 = num(e.t_alt_hp1), h2 = num(e.t_alt_hp2), h0 = num(e.t_alt_hp0), out;
+    if (!dp) out = "Tumour: no reads cover the site.";
+    else {
+      out = "Tumour: " + (alt || 0) + " of " + dp + " reads alt-like (" + pct(alt || 0, dp) + ")";
+      if (f !== null && r !== null) out += ", " + f + " forward / " + r + " reverse";
+      if (alt && h1 !== null && h2 !== null) {
+        out += "; alt reads HP1 " + h1 + " · HP2 " + h2 + " · untagged " + (h0 === null ? 0 : h0);
+      }
+      out += ".";
+    }
+    if (showNormal(e, hasNormal)) {
+      var nd = num(e.n_dp), na = num(e.n_alt) || 0;
+      out += " Normal: " + na + " of " + nd + (na && nd ? " (" + pct(na, nd) + ")" : "") + ".";
+    }
+    return out;
+  }
+
+  function homopolymerNote(e) {
+    var rep = e ? num(e.rep) : null;
+    return rep !== null && rep >= HOMOPOLYMER_NOTE
+      ? "Site lies in " + (/^(8|11|18)/.test(String(rep)) ? "an " : "a ") + rep + "-bp homopolymer — indel calls here are error-prone." : "";
+  }
+
+  // The `reads` cell: {text (filter/export), html (display), warn: [sentences], sort: alt fraction or -1}
+  function fmtEvidence(e, hasNormal) {
+    if (!e) {
+      return { text: "", warn: [], sort: -1, html: '<span class="pileup-cell pileup-cell--none" ' +
+               'title="No read evidence was extracted for this variant">–</span>' };
+    }
+    if (Number(e.status) !== 1) {
+      return { text: "n/a", warn: [], sort: -1, html: '<span class="pileup-cell pileup-cell--na" ' +
+               'title="Read extraction failed for this variant">n/a</span>' };
+    }
+    var dp = num(e.t_dp), alt = num(e.t_alt);
+    var parts = ["T " + (alt === null ? "?" : alt) + "/" + (dp === null ? "?" : dp)];
+    var hp = hpTag(e);
+    if (hp) parts.push(hp);
+    if (showNormal(e, hasNormal)) parts.push("N " + (num(e.n_alt) === null ? "?" : num(e.n_alt)) + "/" + num(e.n_dp));
+    var w = warnings(e, hasNormal), core = parts.join(" · ");
+    var html = '<span class="pileup-cell" title="' + esc(evidenceSentence(e, hasNormal)) + '">' + esc(core);
+    if (w.length) {
+      html += ' <span class="pileup-cell__warn" title="' +
+              esc(w.map(function (x) { return x[1]; }).join("; ")) + '">!</span>';
+    }
+    return { text: core + w.map(function (x) { return " · " + x[0]; }).join(""), html: html + "</span>",
+             warn: w.map(function (x) { return x[1]; }),
+             sort: dp && alt !== null ? alt / dp : -1 };
+  }
+
+  function b64ToBytes(b64) {
+    var bin = atob(String(b64).replace(/[^A-Za-z0-9+/=]/g, ""));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function canDecompress(g) {
+    g = g || (typeof window !== "undefined" ? window : globalThis);
+    return typeof g.DecompressionStream === "function" && typeof g.Response === "function" &&
+           typeof g.Blob === "function";
+  }
+  // R's memCompress(type = "gzip") writes a zlib stream, which is DecompressionStream's "deflate"
+  function inflateText(bytes, format) {
+    var s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format || "deflate"));
+    return new Response(s).text();
+  }
+
+  function eachOp(ops, fn) {
+    if (!Array.isArray(ops)) return;
+    for (var k = 0; k + 1 < ops.length; k += 2) fn(Number(ops[k]), ops[k + 1]);
+  }
+  function hpOf(rd) { var h = Number(rd[4]); return h === 1 || h === 2 ? h : 0; }
+
+  // Groups HP1 / HP2 / untagged (or one unlabelled group), each alt-first (2, 3, 1, 0) then by start
+  function groupReads(sample, opts) {
+    opts = opts || {};
+    var reads = (sample && sample.r) || [], byStart = opts.sort === "start";
+    var idx = reads.map(function (r, i) { return i; });
+    idx.sort(function (i, j) {
+      var a = reads[i], b = reads[j];
+      if (!byStart) {
+        var d = (ALLELE_RANK[a[5]] === undefined ? 4 : ALLELE_RANK[a[5]]) -
+                (ALLELE_RANK[b[5]] === undefined ? 4 : ALLELE_RANK[b[5]]);
+        if (d) return d;
+      }
+      return (a[0] - b[0]) || (i - j);
+    });
+    var sorted = idx.map(function (i) { return reads[i]; });
+    if (opts.group === false) return sorted.length ? [{ hp: -1, label: "", reads: sorted }] : [];
+    return [[1, "HP1"], [2, "HP2"], [0, "untagged"]].map(function (g) {
+      return { hp: g[0], label: g[1], reads: sorted.filter(function (rd) { return hpOf(rd) === g[0]; }) };
+    }).filter(function (g) { return g.reads.length > 0; });
+  }
+
+  // Per position over the listed reads: depth (deletions included), A/C/G/T/N = mismatching read
+  // bases, del = deleted, ins = insertions after it, ref = depth minus all of those
+  function coverage(sample, winLen) {
+    var cov = [], i;
+    for (i = 0; i < winLen; i++) cov.push({ depth: 0, A: 0, C: 0, G: 0, T: 0, N: 0, del: 0, ins: 0, ref: 0 });
+    ((sample && sample.r) || []).forEach(function (rd) {
+      var st = Math.max(0, rd[0]), en = Math.min(winLen - 1, rd[1]);
+      for (var p = st; p <= en; p++) cov[p].depth++;
+      eachOp(rd[6], function (off, val) {
+        if (typeof val === "number") {
+          for (var q = off; q < off - val; q++) if (q >= st && q <= en) cov[q].del++;
+        } else if (String(val).charAt(0) === "+") {
+          if (off >= 0 && off < winLen) cov[off].ins++;
+        } else if (off >= st && off <= en) {
+          var b = String(val).toUpperCase();
+          cov[off][BASES[b] ? b : "N"]++;
+        }
+      });
+    });
+    cov.forEach(function (c) { c.ref = Math.max(0, c.depth - c.A - c.C - c.G - c.T - c.N - c.del); });
+    return cov;
+  }
+
+  function homopolymerRun(ref, offset) {
+    ref = String(ref || "").toUpperCase();
+    if (offset < 0 || offset >= ref.length) return [offset, offset];
+    var b = ref.charAt(offset), s = offset, e = offset;
+    while (s > 0 && ref.charAt(s - 1) === b) s--;
+    while (e < ref.length - 1 && ref.charAt(e + 1) === b) e++;
+    return [s, e];
+  }
+  // An indel's offset is its anchor; the run it sits in starts at the next base, so take the longer of the two
+  function siteRun(blob) {
+    var o = blob.site[0], run = homopolymerRun(blob.r, o);
+    if (blob.site[1] === 3 || blob.site[1] === 4) {
+      var nx = homopolymerRun(blob.r, o + 1);
+      if (nx[1] - nx[0] > run[1] - run[0]) run = nx;
+    }
+    return run;
+  }
+  // Site columns in window offsets: [from, to) to shade, or a single boundary for an insertion
+  function siteSpan(site) {
+    var o = site[0], t = site[1], n = Math.max(1, Number(site[3]) || 1);
+    if (t === 4) return { line: o + 1 };
+    if (t === 3) return { from: o + 1, to: o + 1 + n };
+    return { from: o, to: o + n };
+  }
+
+  var RULER_H = 22, REF_H = 18, SAMPLE_GAP = 10, LABEL_H = 15, COV_H = 30, GROUP_GAP = 5;
+  function rowHeight(rows) { return Math.max(2, Math.min(7, Math.floor(300 / Math.max(rows, 1)))); }
+
+  // Vertical layout only (x depends on the container width): y of every block, row height per sample
+  function layoutPileup(blob, opts) {
+    var y = RULER_H + REF_H, samples = [];
+    [["t", "Tumour"], ["n", "Normal"]].forEach(function (s) {
+      var smp = blob[s[0]];
+      if (!smp) return;
+      var rows = (smp.r || []).length, h = rowHeight(rows), groups = groupReads(smp, opts);
+      var n = num(smp.n) === null ? rows : num(smp.n), m = num(smp.m) === null ? rows : num(smp.m);
+      var out = { key: s[0], label: s[1] + " — " + n + " reads", n: n, m: m, rows: rows, rowH: h,
+                  pitch: h + (h >= 4 ? 1 : 0), groups: groups, y: y + SAMPLE_GAP };
+      out.covY = out.y + LABEL_H;
+      out.covH = COV_H;
+      y = out.covY + COV_H + 4;
+      groups.forEach(function (g) { g.y = y; g.height = g.reads.length * out.pitch; y += g.height + GROUP_GAP; });
+      samples.push(out);
+    });
+    return { winLen: String(blob.r || "").length, refY: RULER_H, refH: REF_H, samples: samples, height: y + 4 };
+  }
+
+  var api = { rowKey: rowKey, indexEntry: indexEntry, fmtEvidence: fmtEvidence,
+              evidenceSentence: evidenceSentence, homopolymerNote: homopolymerNote,
+              b64ToBytes: b64ToBytes, canDecompress: canDecompress, inflateText: inflateText,
+              groupReads: groupReads, coverage: coverage, layoutPileup: layoutPileup,
+              homopolymerRun: homopolymerRun, siteRun: siteRun, siteSpan: siteSpan };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof window === "undefined") return;
+
+  function meta() { return window.PILEUP_META || {}; }
+  var memo = { idx: null, ev: {} };
+  function evidenceFor(key) {
+    var idx = window.PILEUP_INDEX;
+    if (memo.idx !== idx) { memo.idx = idx; memo.ev = {}; }
+    var k = String(key);
+    if (!memo.ev[k]) {
+      var arr = key !== null && Object.prototype.hasOwnProperty.call(idx, k) ? idx[k] : null;
+      var entry = indexEntry(arr, meta().fields);
+      memo.ev[k] = { entry: entry, fmt: fmtEvidence(entry, meta().hasNormal) };
+    }
+    return memo.ev[k];
+  }
+
+  window.pileupCell = function (row, type) {
+    var numeric = type === "sort" || type === "type";
+    try {
+      if (!window.PILEUP_INDEX) return numeric ? -1 : "";
+      var f = evidenceFor(rowKey(row, window.SNV_COLS)).fmt;
+      return type === "display" ? f.html : numeric ? f.sort : f.text;
+    } catch (err) {
+      return numeric ? -1 : "";
+    }
+  };
+  window.pileupOpen = function (key) { if (window.PILEUP_INDEX && key) open(String(key), null); };
+  if (typeof document === "undefined") return;
+
+  // --- DOM -----------------------------------------------------------------------------------
+  var GUTTER = 74;   // fits "untagged · 150" at 9 px
+  var state = { key: null, row: null, blob: null, token: 0, group: true, sort: "allele", width: 0 };
+  var dataMap = null, blobCache = {}, ui = null, resizeTimer = null;
+
+  function el(name, attrs, parent, text) {
+    var n = document.createElementNS(SVG_NS, name);
+    for (var k in attrs) if (attrs[k] !== null && attrs[k] !== undefined) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function h(tag, cls, parent, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function r1(x) { return Math.round(x * 10) / 10; }
+  function baseCls(b) { b = String(b).toUpperCase(); return "pileup-b-" + (BASES[b] ? b : "N"); }
+
+  function dtApi(node) {
+    try {
+      var $ = window.jQuery;
+      return node && $ && $.fn.dataTable && $.fn.dataTable.isDataTable(node) ? $(node).DataTable() : null;
+    } catch (err) { return null; }
+  }
+  function snvApi() {
+    var host = document.getElementById("snv-table");
+    return dtApi(window.snvTableElem ||
+                 (host && (host.querySelector(".dataTables_scrollBody table") || host.querySelector("table"))));
+  }
+
+  // Selection class and keyboard focusability, re-applied on every draw: Scroller recycles <tr>s
+  function paintRows(t) {
+    var host = document.getElementById("snv-table");
+    if (host) host.classList.add("pileup-enabled");
+    if (!t) return;
+    Array.prototype.forEach.call(t.table().body().rows, function (tr) {
+      var d = t.row(tr).data();
+      if (d) tr.tabIndex = 0;
+      tr.classList.toggle("pileup-selected", !!d && state.key !== null && rowKey(d, window.SNV_COLS) === state.key);
+    });
+  }
+
+  function findRow(key) {
+    var t = snvApi(), hit = null;
+    if (!t) return null;
+    t.rows().data().each(function (d) { if (!hit && rowKey(d, window.SNV_COLS) === key) hit = d; });
+    return hit;
+  }
+
+  function skeleton(p) {
+    if (ui) return ui;
+    ui = {};
+    p.tabIndex = -1;   // focus lands here when stepping recycles the focused row
+    var head = h("div", "pileup-panel__head", p);
+    ui.title = h("div", "pileup-panel__title", head);
+    var ctl = h("div", "pileup-panel__controls", head);
+    var lab = h("label", "pileup-ctl", ctl);
+    ui.group = h("input", null, lab);
+    ui.group.type = "checkbox";
+    ui.group.checked = state.group;
+    lab.appendChild(document.createTextNode(" Group by haplotype"));
+    var sl = h("label", "pileup-ctl", ctl, "Sort: ");
+    ui.sort = h("select", null, sl);
+    ["allele", "start"].forEach(function (v) { h("option", null, ui.sort, v).value = v; });
+    ui.prev = h("button", "pileup-btn", ctl, "‹ prev");
+    ui.next = h("button", "pileup-btn", ctl, "next ›");
+    ui.close = h("button", "pileup-btn pileup-btn--close", ctl, "close");
+    [ui.prev, ui.next, ui.close].forEach(function (b) { b.type = "button"; });
+    ui.prev.setAttribute("aria-label", "Previous variant in the table");
+    ui.next.setAttribute("aria-label", "Next variant in the table");
+    ui.close.setAttribute("aria-label", "Close the read view");
+    ui.evidence = h("p", "pileup-panel__evidence", p);
+    ui.notes = h("p", "pileup-panel__note", p);
+    ui.plot = h("div", "pileup-panel__plot", p);
+    ui.legend = h("p", "pileup-legend", p);
+    [["fwd", "forward"], ["rev", "reverse strand"], ["a", "A"], ["c", "C"], ["g", "G"], ["t", "T"],
+     ["n", "N"], ["del", "deletion"], ["ins", "insertion"], ["alt-edge", "alt-like read"]].forEach(function (s) {
+      var it = h("span", "pileup-legend__item", ui.legend);
+      h("span", "pileup-sw pileup-sw--" + s[0], it);
+      it.appendChild(document.createTextNode(s[1]));
+    });
+    h("span", "pileup-legend__item", ui.legend, "MAPQ ≥20 solid · 1–19 faded · 0 faint · dashed = supplementary");
+    ui.group.addEventListener("change", function () { state.group = ui.group.checked; redraw(); });
+    ui.sort.addEventListener("change", function () { state.sort = ui.sort.value; redraw(); });
+    ui.prev.addEventListener("click", function () { step(-1); });
+    ui.next.addEventListener("click", function () { step(1); });
+    ui.close.addEventListener("click", function () { close(true); });
+    if (window.ResizeObserver) new ResizeObserver(onResize).observe(ui.plot);
+    window.addEventListener("resize", onResize);
+    return ui;
+  }
+
+  function onResize() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (state.blob && ui && Math.floor(ui.plot.clientWidth) !== state.width) redraw();
+    }, 150);
+  }
+
+  function say(node, text) { node.textContent = text; node.hidden = !text; }
+  function reveal(p) {
+    var r = p.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) {
+      p.scrollIntoView({ block: r.height > window.innerHeight ? "start" : "nearest", behavior: "smooth" });
+    }
+  }
+
+  function open(key, row, stepping) {
+    var p = document.getElementById("pileup-panel");
+    if (!p || !window.PILEUP_INDEX) return;
+    skeleton(p);
+    var cols = window.SNV_COLS || {};
+    row = row || findRow(key);
+    state.key = key; state.row = row; state.blob = null;
+    var token = ++state.token, ev = evidenceFor(key).entry;
+    ui.title.textContent = "";
+    if (row && cols.symbol !== undefined) h("strong", null, ui.title, plain(row[cols.symbol]) || "—");
+    if (row && cols.hgvsp !== undefined && plain(row[cols.hgvsp])) h("span", "pileup-panel__hgvsp", ui.title, plain(row[cols.hgvsp]));
+    h("code", null, ui.title, key);
+    say(ui.evidence, evidenceSentence(ev, meta().hasNormal));
+    var cautions = [homopolymerNote(ev)].concat(evidenceFor(key).fmt.warn.map(function (w) { return "Caution: " + w + "."; }));
+    say(ui.notes, cautions.filter(Boolean).join(" "));
+    ui.plot.textContent = "";
+    ui.legend.hidden = true;
+    p.hidden = false;
+    paintRows(snvApi());
+    if (!stepping) reveal(p);
+    if (!ev || Number(ev.status) !== 1) return;
+    if (!dataMap) {
+      var holder = document.getElementById("pileup-data");
+      try { dataMap = holder ? JSON.parse(holder.textContent) : {}; } catch (err) { dataMap = {}; }
+    }
+    var b64 = Object.prototype.hasOwnProperty.call(dataMap, key) ? dataMap[key] : null;
+    var msg = h("p", "pileup-panel__status", ui.plot);
+    if (!Number(ev.blob) || !b64) { msg.textContent = "No read view embedded for this variant (size budget or --pileup mode)."; return; }
+    if (!canDecompress()) { msg.textContent = "Drawing the reads needs a newer browser (one with DecompressionStream); the counts above still apply."; return; }
+    msg.textContent = "Loading reads…";
+    var got = blobCache[key] ? Promise.resolve(blobCache[key])
+      : inflateText(b64ToBytes(b64), "deflate").then(function (t) { return (blobCache[key] = JSON.parse(t)); });
+    got.then(function (blob) {
+      if (token !== state.token) return;
+      state.blob = blob;
+      var notes = cautions.slice();
+      [["t", "tumour"], ["n", "normal"]].forEach(function (s) {
+        var x = blob[s[0]];
+        if (x && num(x.m) !== null && num(x.n) !== null && x.m < x.n) notes.push("Showing " + x.m + " of " + x.n + " " + s[1] + " reads.");
+      });
+      say(ui.notes, notes.filter(Boolean).join(" "));
+      redraw();
+      if (!stepping) reveal(p);   // again, now that the plot has its height
+    }).catch(function (err) {
+      if (token === state.token) msg.textContent = "Could not unpack the read view (" + err.message + ").";
+    });
+  }
+
+  function close(focusRow) {
+    var p = document.getElementById("pileup-panel"), key = state.key;
+    if (p) p.hidden = true;
+    state.key = null; state.blob = null; state.token++;
+    var t = snvApi();
+    paintRows(t);
+    if (!focusRow || !t) return;
+    Array.prototype.some.call(t.table().body().rows, function (tr) {
+      var d = t.row(tr).data();
+      if (d && rowKey(d, window.SNV_COLS) === key) { tr.focus(); return true; }
+      return false;
+    });
+  }
+
+  // Position of the open variant among the filtered, ordered rows
+  function position() {
+    var t = snvApi();
+    if (!t || state.key === null) return null;
+    var sel = t.rows({ search: "applied", order: "applied" });
+    var data = sel.data().toArray(), at = -1;
+    for (var i = 0; i < data.length && at < 0; i++) if (rowKey(data[i], window.SNV_COLS) === state.key) at = i;
+    return { t: t, data: data, idx: sel.indexes().toArray(), at: at };
+  }
+  // No disabled state at the ends: a focused button that turns disabled drops focus and keys with it
+  function step(d) {
+    var pos = position();
+    if (!pos || !pos.data.length) return;
+    var j = pos.at < 0 ? (d > 0 ? 0 : pos.data.length - 1) : pos.at + d;
+    if (j < 0 || j >= pos.data.length) return;
+    var r = pos.t.row(pos.idx[j]), node = r.node(), body = node && node.closest(".dataTables_scrollBody");
+    var visible = false;
+    if (node && body) {
+      var a = node.getBoundingClientRect(), b = body.getBoundingClientRect();
+      visible = a.top >= b.top && a.bottom <= b.bottom;
+    }
+    try { if (!visible && r.scrollTo) r.scrollTo(false); } catch (err) { /* Scroller absent */ }
+    var key = rowKey(pos.data[j], window.SNV_COLS), p = document.getElementById("pileup-panel");
+    if (!key) return;
+    open(key, pos.data[j], true);
+    if (p && !p.contains(document.activeElement)) p.focus({ preventScroll: true });
+  }
+
+  function redraw() {
+    if (!ui || !state.blob) return;
+    state.width = Math.floor(ui.plot.clientWidth);
+    ui.plot.textContent = "";
+    ui.legend.hidden = false;
+    ui.plot.appendChild(drawPileup(state.blob, layoutPileup(state.blob, { group: state.group, sort: state.sort }),
+                                   Math.max(320, state.width || 800)));
+  }
+
+  function drawPileup(blob, lay, W) {
+    var L = Math.max(lay.winLen, 1), px = (W - GUTTER) / L, H = lay.height;
+    var X = function (o) { return r1(GUTTER + o * px); };
+    var svg = el("svg", { "class": "pileup-svg", width: W, height: H, viewBox: "0 0 " + W + " " + H,
+                          role: "img", "aria-label": "Reads at " + blob.k });
+    // Ruler: chromosome, then ticks at round positions roughly every 90 px
+    var g = el("g", { "class": "pileup-ruler" }, svg);
+    el("text", { x: 2, y: 13, "class": "pileup-gutter-label" }, g, blob.c);
+    el("line", { x1: GUTTER, x2: W, y1: 18.5, y2: 18.5 }, g);
+    var raw = L / Math.max(2, Math.floor((W - GUTTER) / 90)), mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var stp = [1, 2, 5, 10].map(function (m) { return m * mag; }).filter(function (s) { return s >= raw; })[0] || 10 * mag;
+    stp = Math.max(1, Math.round(stp));
+    for (var o = (stp - (blob.s % stp)) % stp; o < L; o += stp) {
+      var tx = X(o + 0.5);
+      el("line", { x1: tx, x2: tx, y1: 15, y2: 18.5 }, g);
+      if (tx < W - 34) el("text", { x: tx, y: 12, "text-anchor": "middle" }, g, (blob.s + o).toLocaleString("en-US"));
+    }
+    // Reference: letters when they fit, colour blocks otherwise; the site's homopolymer run underlined
+    var rg = el("g", { "class": "pileup-ref" }, svg), ry = lay.refY;
+    el("text", { x: 2, y: ry + 11, "class": "pileup-gutter-label" }, rg, "Ref");
+    for (var i = 0; i < L; i++) {
+      var b = blob.r.charAt(i);
+      if (px >= 7) el("text", { x: X(i + 0.5), y: ry + 11, "text-anchor": "middle", "class": "pileup-letter " + baseCls(b) }, rg, b);
+      else el("rect", { x: X(i), y: ry + 3, width: r1(Math.max(px, 0.6)), height: 9, "class": baseCls(b) }, rg);
+    }
+    var run = siteRun(blob);
+    if (run[1] - run[0] >= 2) el("line", { x1: X(run[0]), x2: X(run[1] + 1), y1: ry + 15, y2: ry + 15, "class": "pileup-hp-run" }, rg);
+
+    lay.samples.forEach(function (s) {
+      var smp = blob[s.key], sg = el("g", { "class": "pileup-sample pileup-sample--" + s.key }, svg);
+      if (s.key !== lay.samples[0].key) el("line", { x1: 0, x2: W, y1: s.y - 4.5, y2: s.y - 4.5, "class": "pileup-sep" }, sg);
+      el("text", { x: 2, y: s.y + 11, "class": "pileup-sample-label" }, sg, s.label + (s.m < s.n ? " (" + s.m + " shown)" : ""));
+      drawCoverage(sg, coverage(smp, L), s, X, px, blob);
+      var lastLabel = -Infinity;
+      s.groups.forEach(function (gr) {
+        if (gr.label) {
+          var ly = Math.max(gr.y + 8, lastLabel + 10);
+          if (ly <= gr.y + gr.height + GROUP_GAP + 4) {
+            el("text", { x: 2, y: ly, "class": "pileup-group-label" }, sg, gr.label + " · " + gr.reads.length);
+            lastLabel = ly;
+          }
+        }
+        gr.reads.forEach(function (rd, k) { drawRead(sg, rd, X, px, gr.y + k * s.pitch, s.rowH, blob); });
+      });
+    });
+    // The site band goes on top, translucent, through every track below the ruler
+    var sp = siteSpan(blob.site);
+    if (sp.line !== undefined) {
+      var sw = Math.max(4, px * 0.6);   // translucent, so the insertion I-beams stay visible through it
+      el("rect", { x: r1(X(sp.line) - sw / 2), y: lay.refY, width: r1(sw), height: H - lay.refY, "class": "pileup-site pileup-site--ins" }, svg);
+    }
+    else el("rect", { x: X(sp.from), y: lay.refY, width: r1(Math.max((sp.to - sp.from) * px, 1.5)), height: H - lay.refY, "class": "pileup-site" }, svg);
+    return svg;
+  }
+
+  function drawCoverage(parent, cov, s, X, px, blob) {
+    var max = 0, g = el("g", { "class": "pileup-coverage" }, parent), base = s.covY + s.covH;
+    cov.forEach(function (c) { if (c.depth > max) max = c.depth; });
+    el("text", { x: 2, y: s.covY + 9, "class": "pileup-gutter-label" }, g, "[0–" + max + "]");
+    if (!max) return;
+    var w = r1(Math.max(px - (px >= 4 ? 1 : 0), 0.6));
+    cov.forEach(function (c, i) {
+      if (!c.depth) return;
+      var tip = (blob.s + i).toLocaleString("en-US") + ": depth " + c.depth + " · ref " + c.ref +
+                " · A " + c.A + " C " + c.C + " G " + c.G + " T " + c.T + (c.N ? " N " + c.N : "") + " · del " + c.del;
+      var stack = (c.depth - c.ref) / c.depth >= NONREF_STACK, bar = el("g", null, g), y = base;
+      el("title", null, bar, tip);
+      (stack ? [["ref", "pileup-cov"], ["A", "pileup-b-A"], ["C", "pileup-b-C"], ["G", "pileup-b-G"], ["T", "pileup-b-T"],
+                ["N", "pileup-b-N"], ["del", "pileup-del-fill"]] : [["depth", "pileup-cov"]]).forEach(function (k) {
+        var hh = c[k[0]] / max * s.covH;
+        if (hh <= 0) return;
+        y -= hh;
+        el("rect", { x: X(i), y: r1(y), width: w, height: r1(hh), "class": k[1] }, bar);
+      });
+    });
+  }
+
+  function readTitle(rd) {
+    var f = rd[2] | 0, hp = hpOf(rd);
+    return [(f & 1) ? "Reverse strand" : "Forward strand", "MAPQ " + rd[3], hp ? "HP" + hp : "untagged",
+            ALLELE_NAME[rd[5]] || "allele unknown"].concat(f & 2 ? ["supplementary"] : []).join(" · ");
+  }
+
+  function segPath(x0, x1, y, hh, left, right) {
+    var a = Math.min(4, hh * 0.6, (x1 - x0) / 3), m = r1(y + hh / 2), l = left ? a : 0, r = right ? a : 0;
+    return "M" + r1(x0 + l) + "," + y + "H" + r1(x1 - r) +
+           (r ? "L" + r1(x1) + "," + m + "L" + r1(x1 - r) + "," + (y + hh) : "V" + (y + hh)) +
+           "H" + r1(x0 + l) + (l ? "L" + r1(x0) + "," + m : "") + "Z";
+  }
+
+  function drawRead(parent, rd, X, px, y, hh, blob) {
+    var st = rd[0], en = rd[1], f = rd[2] | 0, mq = Number(rd[3]), rev = !!(f & 1);
+    var cls = "pileup-read pileup-read--" + (rev ? "rev" : "fwd") + (f & 2 ? " pileup-read--supp" : "") +
+              (mq >= 20 ? "" : mq >= 1 ? " pileup-mq-low" : " pileup-mq-zero") + (rd[5] === 2 ? " pileup-read--alt" : "");
+    var g = el("g", { "class": cls }, parent);
+    el("title", null, g, readTitle(rd));
+    var dels = [], marks = [];
+    eachOp(rd[6], function (off, val) {
+      if (typeof val === "number") dels.push([off, -val]); else marks.push([off, String(val)]);
+    });
+    dels.sort(function (a, b) { return a[0] - b[0]; });
+    var segs = [], cur = st;
+    dels.forEach(function (d) {
+      var a = Math.max(d[0], cur), b = Math.min(d[0] + d[1], en + 1);   // clamped to the read
+      if (b <= a) return;
+      if (a > cur) segs.push([cur, a - 1]);
+      el("line", { x1: X(a), x2: X(b), y1: r1(y + hh / 2), y2: r1(y + hh / 2), "class": "pileup-del" }, g);
+      cur = b;
+    });
+    if (cur <= en) segs.push([cur, en]);
+    segs.forEach(function (sg, k) {
+      el("path", { d: segPath(X(sg[0]), X(sg[1] + 1), y, hh, rev && !(f & 4) && k === 0,
+                              !rev && !(f & 8) && k === segs.length - 1), "class": "pileup-body" }, g);
+    });
+    var letters = hh >= 7 && px >= 7;
+    marks.forEach(function (mk) {
+      var off = mk[0], v = mk[1];
+      if (v.charAt(0) === "+") {
+        var ins = v.slice(1), n = /^\d+$/.test(ins) ? Number(ins) : ins.length, ix = X(off + 1);
+        var sf = r1(Math.min(3, Math.max(1.5, px * 0.3)));   // serif half-width
+        var p = el("path", { d: "M" + (ix - sf) + "," + y + "H" + (ix + sf) + "M" + ix + "," + y + "V" + (y + hh) +
+                                "M" + (ix - sf) + "," + (y + hh) + "H" + (ix + sf), "class": "pileup-ins" }, g);
+        el("title", null, p, (/^\d+$/.test(ins) ? "insertion" : "+" + ins) + " (" + n + " bp)");
+        return;
+      }
+      el("rect", { x: X(off), y: y, width: r1(Math.max(px, 1)), height: hh, "class": "pileup-mm " + baseCls(v) }, g);
+      if (letters) el("text", { x: X(off + 0.5), y: y + hh - 0.8, "text-anchor": "middle", "class": "pileup-mm-letter" }, g, v.toUpperCase());
+    });
+    if (rd[5] === 2) el("rect", { x: X(st), y: y, width: 2, height: hh, "class": "pileup-alt-edge" }, g);
+  }
+
+  // --- Wiring: delegated, since #snv-table may not exist yet when this script runs ------------
+  function isField(t) {
+    var tag = t && t.tagName;
+    return tag === "SELECT" || tag === "TEXTAREA" ||
+           (tag === "INPUT" && ["checkbox", "radio", "button"].indexOf(t.type) < 0);
+  }
+  function activateRow(tr) {
+    var t = dtApi(tr.closest("table")), d = t && t.row(tr).data(), key = d && rowKey(d, window.SNV_COLS);
+    if (!key) return;
+    var p = document.getElementById("pileup-panel");
+    if (key === state.key && p && !p.hidden) close(false); else open(key, d);
+  }
+  document.addEventListener("click", function (e) {
+    if (!window.PILEUP_INDEX || !e.target.closest) return;
+    var tr = e.target.closest("#snv-table tbody tr");
+    if (!tr || e.target.closest("a, button, input, select, textarea, label")) return;
+    if (window.getSelection && String(window.getSelection()).length > 0) return;   // drag-selecting text
+    activateRow(tr);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!window.PILEUP_INDEX) return;
+    var t = e.target, p = document.getElementById("pileup-panel");
+    var onRow = !!(t && t.matches && t.matches("#snv-table tbody tr"));
+    if (onRow && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); activateRow(t); return; }
+    if (!p || p.hidden || !(onRow || p.contains(t) || t === document.body)) return;
+    if (e.key === "Escape") close(true);
+    else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !isField(t) && t !== document.body) {
+      e.preventDefault();
+      step(e.key === "ArrowLeft" ? -1 : 1);
+    }
+  });
+  if (window.jQuery) {
+    // The table is identified by its host: snvTableElem is only set in initComplete, after the first draw
+    window.jQuery(document).on("draw.dt", function (e) {
+      if (window.PILEUP_INDEX && e.target.closest && e.target.closest("#snv-table")) paintRows(dtApi(e.target));
+    });
+  }
+  if (window.PILEUP_INDEX) {
+    var t0 = snvApi();
+    if (t0) { t0.rows().invalidate(); t0.draw(false); }   // drew before pileupCell existed
+    paintRows(t0);
+  }
+})();

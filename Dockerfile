@@ -81,6 +81,7 @@ RUN set +u; \
     test -x "$QUARTO_DENO"; \
     test -d "$QUARTO_SHARE_PATH"; \
     quarto --version; \
+    samtools --version | head -n 1; \
     Rscript -e 'for (p in c("optparse","quarto","yaml","data.table","dplyr","DT","htmltools","ggplot2","svglite","circlize","knitr","R.utils","base64enc")) library(p, character.only = TRUE)'; \
     test "$(render_report.R --version)" = "$(cat /opt/conda/share/lrsomatic_report/VERSION)"
 

@@ -11,6 +11,12 @@ snv_show_all  = identical(full_table$status, "embedded") &&
 if (!is.null(variant_embed) && nrow(variant_embed) > 0) {
   # VAF as a percentage
   dt_display = snv_display_table(variant_embed)
+  # Read evidence (R/pileup.R): an empty column the browser fills from window.PILEUP_INDEX by row key, so rows added by "Show all" are covered too
+  if (identical(PILEUP$status, "ok")) {
+    dt_display[, reads := NA_character_]
+    after = intersect(c("dp", "VAF%", "alt"), names(dt_display))[1]
+    setcolorder(dt_display, "reads", after = after)
+  }
   # The panel filter reads the symbol column by name, not by a hard-coded position.
   cat("<script>window.SNV_COLS = ", js_col_index_map(names(dt_display)), ";</script>\n",
       sep = "")
@@ -104,9 +110,23 @@ if (is.null(variant_table) || n_full_sv == 0) {
                        "}"))))
   }
 
+  # Read evidence per row, e.g. "T 64/88 · HP2 · N 0/68" (pileupCell() in assets/js/pileup.js); sorts on the tumour alt-like fraction
+  reads_idx = match("reads", names(dt_display)) - 1L
+  if (!is.na(reads_idx)) {
+    col_defs = c(col_defs, list(list(
+      targets    = reads_idx,
+      title      = "reads (alt/depth)",
+      searchable = FALSE,
+      render     = JS("function(d, type, row) {",
+                      "  return window.pileupCell ? window.pileupCell(row, type) : (type === 'display' ? '' : d);",
+                      "}"))))
+  }
+
   snv_dt = DT::datatable(
     dt_display,
     rownames    = FALSE,
+    # Row clicks open the read view (assets/js/pileup.js), which keeps its own selection: Scroller recycles <tr> nodes
+    selection   = "none",
     filter      = "top",
     elementId   = "snv-table",
     extensions  = c("Buttons", "Scroller"),
@@ -238,6 +258,8 @@ if (is.null(variant_table) || n_full_sv == 0) {
     )
   }
 
-  tagList(slim_note, snv_dt, footnote, ann_note)
+  tagList(slim_note, pileup_hint(PILEUP), snv_dt, pileup_panel(PILEUP), footnote, pileup_footnote(PILEUP), ann_note)
 }
 ```
+
+{{< include sections/_pileup.qmd >}}

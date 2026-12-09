@@ -11,6 +11,8 @@
 name: base
 channels:
   - conda-forge
+  # samtools only (read views, R/pileup.R)
+  - bioconda
 dependencies:
   - conda-forge::r-base=4.4.*
   - conda-forge::quarto=1.5.*
@@ -27,3 +29,4 @@ dependencies:
   - conda-forge::r-r.utils
   - conda-forge::r-svglite
   - conda-forge::r-yaml
+  - bioconda::samtools=1.21

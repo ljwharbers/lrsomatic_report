@@ -598,6 +598,11 @@ variant_key = function(chrom, pos, ref, alt, space = c("vcf", "vep")) {
 }
 
 # Classify SNV into 6 SBS mutation categories (C/T-ref normalised)
+# Identity of a small-variant row as shown in the table; the key findings' source_id and the read views (R/pileup.R, rowKey() in assets/js/pileup.js) are keyed by it
+snv_row_key = function(chrom, pos, ref, alt) {
+  paste0(chrom, ":", format(as.integer(pos), scientific = FALSE, trim = TRUE), ":", ref, ">", alt)
+}
+
 classify_mut = function(ref, alt) {
   comp = c(A = "T", T = "A", C = "G", G = "C")
   ref = toupper(ref); alt = toupper(alt)
@@ -667,6 +672,8 @@ build_variant_table = function(vep_data, vaf_data, gene_panel = NULL) {
   display_cols = display_cols[display_cols %in% names(vep_data)]
   out = vep_data[, ..display_cols]
   setattr(out, "vep_fields", vep_fields)
+  # The space pos/ref/alt are in (see variant_key()); the read views place their windows from it
+  setattr(out, "coord_space", vep_space)
   # Rows whose GT was blanked as DeepSomatic's (parse_caller_vcf()), for the provenance footnote
   setattr(out, "n_gt_deepsomatic",
           if ("vcf_caller" %in% names(vep_data)) sum(vep_data$vcf_caller %in% "deepsomatic") else 0L)

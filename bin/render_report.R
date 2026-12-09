@@ -22,6 +22,8 @@ source(file.path(repo_dir, "R/utils.R"))
 source(file.path(repo_dir, "R/references.R"))
 source(file.path(repo_dir, "R/locate_outputs.R"))
 source(file.path(repo_dir, "R/hmf.R"))
+# Only its constants are read here (option defaults); the template sources it again with its dependencies
+source(file.path(repo_dir, "R/pileup.R"))
 
 # ---- CLI argument parsing -----------------------------------------------
 option_list = list(
@@ -81,6 +83,31 @@ option_list = list(
   make_option("--hmf-actionable-bed", type = "character", default = NULL,
               help = paste("HMF ActionableCodingPanel.38.bed(.gz): flags small variants inside the",
                            "panel's coding regions (optional; absent from bundle v3).")),
+  make_option("--fasta", type = "character", default = NULL,
+              help = paste("Reference FASTA the reads were aligned to, with its .fai beside it. Turns on",
+                           "the read views: clicking a small variant shows the tumour (and normal) reads",
+                           "around it. Needs samtools on the PATH and the alignments (see --tumour-bam).")),
+  make_option("--tumour-bam", type = "character", default = NULL,
+              help = paste("Tumour BAM/CRAM for the read views, indexed (default: found under --sample-dir",
+                           "as <sample-id>_tumor.{cram,bam}, where the pipeline publishes it in bamfiles/).")),
+  make_option("--normal-bam", type = "character", default = NULL,
+              help = "Normal BAM/CRAM for the read views, indexed (default: <sample-id>_normal.{cram,bam})."),
+  make_option("--pileup", type = "character", default = "auto",
+              help = paste("Which small variants get an embedded read view: none | key | slim",
+                           "(default: slim when --fasta is given, otherwise none). slim: every variant of",
+                           "the default table; key: only the key findings (read counts still cover the",
+                           "default table). The read views embed read-level data of the patient: window",
+                           "sequence differences, strand, haplotype and mapping quality per read, but no",
+                           "read names, base qualities or methylation.")),
+  make_option("--pileup-window", type = "character", default = as.character(PILEUP_WINDOW),
+              help = "Bases shown either side of the variant in a read view, 10-500 (default: %default)."),
+  make_option("--pileup-max-reads", type = "character", default = as.character(PILEUP_MAX_READS),
+              help = "Reads drawn per sample in a read view; counts always use all reads (default: %default)."),
+  make_option("--pileup-max-variants", type = "character", default = as.character(PILEUP_MAX_VARIANTS),
+              help = "Most variants reads are extracted for, most relevant first (default: %default)."),
+  make_option("--pileup-max-mb", type = "character", default = as.character(PILEUP_MAX_MB),
+              help = paste("Size budget (MB) of the embedded read views; variants past it keep their",
+                           "read counts but no drawing (default: %default).")),
   make_option("--version",     action = "store_true", default = FALSE,
               help = "Print the tool version and exit"),
   make_option("--output",      type = "character", default = NULL,
@@ -129,6 +156,35 @@ if (!is.null(purity_spread_warn)) {
 run_mode   = opt[["run-mode"]]
 if (!is.null(run_mode) && !tolower(trimws(run_mode)) %in% names(RUN_MODES))
   abort(paste0("--run-mode must be 'paired' or 'tumour_only' (got '", run_mode, "')"))
+
+# ---- Read views: option values are checked here; missing inputs only turn the feature off, with a notice in the report, so a render at the end of a pipeline run never fails on them ----
+pileup_mode = tolower(trimws(opt[["pileup"]]))
+if (!pileup_mode %in% c("auto", PILEUP_MODES))
+  abort(paste0("--pileup must be one of none, key, slim (got '", opt[["pileup"]], "')"))
+pileup_num = function(flag, lo, hi, integer = TRUE) {
+  v = suppressWarnings(as.numeric(opt[[flag]]))
+  if (length(v) != 1 || is.na(v) || v < lo || v > hi || (integer && v != round(v)))
+    abort(sprintf("--%s must be %s between %s and %s (got '%s')", flag,
+                  if (integer) "a whole number" else "a number", lo, hi, opt[[flag]]))
+  v
+}
+pileup_path = function(flag) {
+  p = opt[[flag]]
+  if (is.null(p)) return(NULL)
+  if (!file.exists(p)) { message("WARNING: --", flag, " not found: ", p); return(p) }
+  # The directory is resolved, the file name kept: a staged symlink must not be followed away from its index
+  file.path(normalizePath(dirname(p)), basename(p))
+}
+pileup = Filter(Negate(is.null), list(
+  mode         = pileup_mode,
+  fasta        = pileup_path("fasta"),
+  tumour       = pileup_path("tumour-bam"),
+  normal       = pileup_path("normal-bam"),
+  window       = pileup_num("pileup-window", 10, 500),
+  max_reads    = pileup_num("pileup-max-reads", 10, 2000),
+  max_variants = pileup_num("pileup-max-variants", 1, 100000),
+  max_mb       = pileup_num("pileup-max-mb", 0.01, 1000, integer = FALSE)
+))
 
 output     = if (!is.null(opt[["output"]])) opt[["output"]] else
              file.path(getwd(), paste0(sample_id, "_report.html"))
@@ -297,7 +353,9 @@ quarto::quarto_render(
     embed_full_table_max_mb = embed_full_table_max_mb,
     purity_spread_warn = purity_spread_warn,
     # NULL (section off) or a named list of paths; plain strings survive the YAML round trip
-    hmf           = if (length(hmf_files) > 0) hmf_files else NULL
+    hmf           = if (length(hmf_files) > 0) hmf_files else NULL,
+    # Read views (R/pileup.R): mode, input paths and caps
+    pileup        = pileup
   ),
   quiet = FALSE
 )

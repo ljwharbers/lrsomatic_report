@@ -30,6 +30,7 @@ params:
   embed_full_table_max_mb: NULL # --embed-full-table-max-mb (NULL: FULL_TABLE_EMBED_MAX_MB)
   purity_spread_warn: NULL # --purity-spread-warn; NULL = PURITY_SPREAD_WARN (R/key_findings.R)
   hmf: NULL              # --hmf-*: named list of HMF resource paths; NULL = HMF section off
+  pileup: NULL           # --fasta / --pileup*: read-view mode, inputs and caps (R/pileup.R); NULL = off
 ---
 
 ```{r setup, include=FALSE}
@@ -61,6 +62,7 @@ for (f in section_files(file.path(repo_dir, "R/sections"))) {
 }
 source(file.path(repo_dir, "R/key_findings.R"))
 source(file.path(repo_dir, "R/hmf.R"))
+source(file.path(repo_dir, "R/pileup.R"))
 
 outputs = params$outputs
 sample_id = params$sample_id
@@ -191,6 +193,11 @@ report_counts = list(small_variants = sv_counts, n_sv = n_sv,
                      sv_caller = sv_primary_caller)
 OVERVIEW = build_overview(variant_table, SECTION_DATA, all_panels, ascat_pp, tmb_info,
                           report_counts, ctx, HMF)
+
+# Read views of the small variants (R/pileup.R): after the overview, whose key findings are extracted first. Never stops the render; PILEUP$status says whether there is anything to show
+PILEUP = if (!is.null(params$pileup))
+           build_pileups(variant_table, all_panels, OVERVIEW$findings, params$pileup, ctx) else
+           pileup_off("off", "not requested")
 
 # Genome circos, after the overview: its driver labels are the overview's tier 1-2 findings
 # (circos_driver_rows() in R/key_findings.R). Drawn to a temp SVG that sections/_circos.qmd
@@ -574,6 +581,13 @@ cat("\n</script>\n")
 # Download / show-all for the embedded full small-variant table; after facet_filter.js, whose reload hook it calls
 cat("<script>\n")
 cat(readLines(file.path(params$repo_dir, "assets/js/full_table.js")), sep = "\n")
+cat("\n</script>\n")
+```
+
+```{r pileup-js, results='asis', eval=identical(PILEUP$status, "ok")}
+# Read views: the reads column, row clicks and the drawing; reads window.PILEUP_INDEX and #pileup-data (sections/_pileup.qmd)
+cat("<script>\n")
+cat(readLines(file.path(params$repo_dir, "assets/js/pileup.js")), sep = "\n")
 cat("\n</script>\n")
 ```
 

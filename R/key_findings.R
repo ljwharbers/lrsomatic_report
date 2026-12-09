@@ -377,7 +377,7 @@ kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = 
     tier = as.integer(tier), role = role,
     panels = kf_panels_of(g, snv_sets),
     vaf = suppressWarnings(as.numeric(col("vaf", NA_real_))),
-    source_id = paste0(col("chrom"), ":", col("pos"), ":", ref, ">", alt),
+    source_id = snv_row_key(col("chrom"), col("pos"), ref, alt),
     genes = g,
     dp =suppressWarnings(as.numeric(col("dp", NA_real_))),
     callers = as.character(col("callers", "")),

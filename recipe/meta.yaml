@@ -32,6 +32,8 @@ requirements:
     - r-r.utils
     - r-circlize
     - r-base64enc
+    # Read views (R/pileup.R): region reads and reference windows; the feature turns itself off without it
+    - samtools >=1.15
 
 test:
   commands:

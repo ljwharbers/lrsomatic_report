@@ -104,6 +104,16 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --hmf-known-fusions  known_fusion_data.38.csv: known-fusion matching of the SV calls (optional).
 --hmf-hotspots    KnownHotspots.somatic.38.vcf.gz: hotspot matching of small variants (optional).
 --hmf-actionable-bed  ActionableCodingPanel.38.bed(.gz): a region flag (optional; not in bundle v3).
+--fasta           Reference FASTA the reads were aligned to (.fai beside it). Turns on the read
+                  views of the small variants. See Read views.
+--tumour-bam, --normal-bam  Indexed BAM/CRAM for the read views (default: found under
+                  --sample-dir as <sample-id>_{tumor,normal}.{cram,bam}).
+--pileup          none | key | slim  (default: slim when --fasta is given, otherwise none).
+                  Which small variants get an embedded read view. See Read views.
+--pileup-window   Bases shown either side of the variant, 10–500 (default: 50).
+--pileup-max-reads  Reads drawn per sample in a read view (default: 150).
+--pileup-max-variants  Most variants reads are extracted for (default: 1000).
+--pileup-max-mb   Size budget of the embedded read views, MB (default: 2).
 --output          Output HTML path  (default: <sample-id>_report.html in current dir).
                   The small-variant TSV is written to the same directory.
 --title           Report title
@@ -588,6 +598,65 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   cache has no variation data. A new **Annotation sources** footnote under the table
 >   names what was present and what was not.
 
+## Read views
+
+With `--fasta`, the report can show the reads behind a small variant, the way a genome
+browser would: click a row of the small-variant table and a panel under it draws the
+tumour reads (and the normal's, in a matched run) around the site.
+
+```bash
+Rscript bin/render_report.R --sample-dir $S --sample-id SAMPLE_ID --sex male \
+  --fasta /path/to/reference.fa
+```
+
+It needs three things, and is left out (with a notice in the report, never a failed
+render) when one is missing or wrong:
+
+- `samtools` on the `PATH` (in the container image; 1.15 or newer);
+- the alignments, indexed: `<sample-id>_tumor.{cram,bam}` and, for a matched run,
+  `<sample-id>_normal.{cram,bam}` anywhere under `--sample-dir` (the pipeline publishes them
+  in `bamfiles/`), or `--tumour-bam` / `--normal-bam`;
+- the FASTA those reads were aligned to, with its `.fai`. The contig lengths in the
+  alignment header are checked against it, because a FASTA of another assembly would decode
+  a BAM without error and draw false mismatches.
+
+**What is extracted.** Reads are extracted for the variants of the default (`--embed slim`)
+table — key findings first, then ClinVar pathogenic, HIGH impact, MODERATE impact in a
+gene-list gene, other MODERATE, the rest — up to `--pileup-max-variants`. Each gets a
+`reads` cell in the table, e.g. `T 64/88 · HP2 · N 0/68`: alt-like reads over depth in the
+tumour, the haplotype the alt reads sit on when they agree, and the same count in the
+normal. The cell is flagged when every alt read is on one strand or the normal carries alt
+reads. `--pileup slim` (the default) also embeds a read view for each of them, in that
+order, until `--pileup-max-mb` is used up; `--pileup key` embeds views only for the key
+findings and keeps the counts for the rest; `--pileup none` turns the feature off.
+
+**What a view shows.** `--pileup-window` bases either side of the variant: the reference,
+per-position coverage, and one row per read, grouped by haplotype (HP1, HP2, untagged) and
+sorted with alt-like reads first. Mismatches are coloured by base, deletions are gaps,
+insertions are markers that name their bases on hover, strand is the read's tint, and
+mapping quality its opacity. At most `--pileup-max-reads` reads are drawn per sample; the
+counts always use every read.
+
+**How reads are counted.** No base-quality or mapping-quality filter is applied, and
+supplementary alignments count, so the numbers can differ from the caller's VAF and depth;
+the *Read views* footnote under the table says for how many variants they differ by more
+than 25 percentage points. A read is *alt-like* when it carries the alternate base(s) at
+the site. For an indel, it must carry an insertion or deletion of the called length (within
+20% for events of 5 bp and longer) within 5 bp of the called position, or anywhere in the
+homopolymer at the site; a read with a different indel there is counted as neither
+reference nor alt. A variant whose extraction failed shows `n/a`, never zero reads.
+
+**Size and time.** A view is the window's differences from the reference, compressed: about
+1 kB per variant on ONT and 0.4 kB on HiFi at the default window, against 0.25–2.4 MB for
+the whole reads a genome-browser embed would carry. A table of 220 variants added 0.2 MB
+and about 40 s to a COLO829 ONT render.
+
+**What the HTML then contains.** Read-level data from the patient: per read its extent in
+the window, strand, mapping quality, haplotype and differences from the reference. Read
+names, base qualities, methylation tags and phase-set ids are not embedded. The flanking
+sequence can still reveal germline variants, so treat a report with read views as you would
+the alignments' region around each reported variant. `--pileup none` leaves them out.
+
 ## Gene panels
 
 A gene list ("panel") does two jobs: it filters the two variant tables, and it is the set of
@@ -767,7 +836,8 @@ packages.
 `recipe/meta.yaml` is the source of truth for runtime dependencies — it is what the
 Bioconda package is built from, and `container/environment.yml` (the image's pinned
 version of the same list) is checked against it at build time. The list below mirrors it;
-if they ever disagree, the recipe is right. v2.0 added no dependency.
+if they ever disagree, the recipe is right. The read views add `samtools` (a command-line
+tool, not an R package); without it they are simply left out.
 
 Install in your R environment if missing:
 

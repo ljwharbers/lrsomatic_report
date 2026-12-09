@@ -26,7 +26,9 @@ test_that("--help lists the flags the pipeline passes", {
                                  stdout = TRUE, stderr = TRUE))
   help = paste(out, collapse = "\n")
   for (flag in c("--sample-dir", "--sample-id", "--sex", "--reference",
-                 "--gene-panel", "--gene-lists-dir", "--output", "--embed", "--run-mode")) {
+                 "--gene-panel", "--gene-lists-dir", "--output", "--embed", "--run-mode",
+                 "--fasta", "--tumour-bam", "--normal-bam", "--pileup", "--pileup-window",
+                 "--pileup-max-reads", "--pileup-max-variants", "--pileup-max-mb")) {
     expect_true(grepl(flag, help, fixed = TRUE), info = flag)
   }
   # The help names both accepted --embed values

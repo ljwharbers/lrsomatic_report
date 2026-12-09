@@ -1,0 +1,159 @@
+// Read-view tests (assets/js/pileup.js): the R-compressed blob inflates in the browser format,
+// the `reads` evidence cell, read grouping/sorting, coverage, vertical layout, homopolymer runs.
+//
+// tests/fixtures/pileup/blob.json is a hand-written blob (window +-10, 12 tumour / 6 normal reads);
+// blob_r.b64 is that JSON through R's memCompress(type = "gzip") + base64enc, which pins the
+// cross-language format: R's "gzip" is a zlib stream, DecompressionStream("deflate").
+//
+// Plain `node`, no dependencies. Needs Node >= 18 for Blob/DecompressionStream/Response.
+//
+//   node tests/js/test-pileup.js
+
+const fs = require("fs");
+const path = require("path");
+const pu = require(path.join(__dirname, "..", "..", "assets", "js", "pileup.js"));
+
+let failed = 0;
+const pending = [];
+function check(name, got, want) {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g !== w) {
+    failed++;
+    console.error("FAIL " + name + ": got " + g + ", want " + w);
+  }
+}
+
+const fx = path.join(__dirname, "..", "fixtures", "pileup");
+const blob = JSON.parse(fs.readFileSync(path.join(fx, "blob.json"), "utf8"));
+const b64 = fs.readFileSync(path.join(fx, "blob_r.b64"), "utf8");
+
+// R's memCompress(type = "gzip") is zlib-wrapped (78 9c), i.e. "deflate", not "gzip"
+const bytes = pu.b64ToBytes(b64);
+check("zlib header", [bytes[0], bytes[1]], [0x78, 0x9c]);
+if (pu.canDecompress(globalThis)) {
+  pending.push(pu.inflateText(bytes, "deflate").then((t) => check("R blob inflates", JSON.parse(t), blob)));
+  pending.push(pu.inflateText(bytes).then((t) => check("default format is deflate", JSON.parse(t).k, blob.k)));
+} else {
+  console.log("skip: this node has no DecompressionStream");
+}
+check("canDecompress missing", pu.canDecompress({ Blob: function () {}, Response: function () {} }), false);
+
+// Row key from the row's own cells; a numeric pos prints without ".0", escaped cells are unescaped
+const cols = { symbol: 0, chrom: 1, pos: 2, ref: 3, alt: 4 };
+check("rowKey numeric", pu.rowKey(["BRAF", "chr7", 140753336.0, "A", "T"], cols), "chr7:140753336:A>T");
+check("rowKey string pos", pu.rowKey(["BRAF", "chr7", "140753336", "A", "T"], cols), "chr7:140753336:A>T");
+check("rowKey indel", pu.rowKey([null, "chr1", 1871655, "TG", "T"], cols), "chr1:1871655:TG>T");
+check("rowKey bad pos", pu.rowKey(["x", "chr1", "NA", "A", "T"], cols), null);
+check("rowKey no cols", pu.rowKey(["x", "chr1", 1, "A", "T"], { chrom: 1 }), null);
+
+// Index arrays are read through META.fields, never by position
+const fields = ["status", "t_dp", "t_ref", "t_alt", "t_alt_fwd", "t_alt_rev", "t_alt_hp1", "t_alt_hp2",
+                "t_alt_hp0", "n_dp", "n_alt", "rep", "blob"];
+const E = (arr) => pu.indexEntry(arr, fields);
+check("indexEntry", E([1, 88, 16, 64, 40, 24, 0, 56, 8, 68, 0, 1, 1]).t_alt_hp2, 56);
+check("indexEntry reordered fields", pu.indexEntry([64, 1], ["t_alt", "status"]).t_alt, 64);
+check("indexEntry not an array", pu.indexEntry(undefined, fields), null);
+
+// Matched normal, alt reads on HP2
+let ev = pu.fmtEvidence(E([1, 88, 16, 64, 40, 24, 0, 56, 8, 68, 0, 1, 1]), true);
+check("matched text", ev.text, "T 64/88 · HP2 · N 0/68");
+check("matched sort", ev.sort, 64 / 88);
+check("matched warn", ev.warn, []);
+check("matched html", ev.html.indexOf(">T 64/88 · HP2 · N 0/68<") > 0, true);
+check("sentence", pu.evidenceSentence(E([1, 88, 16, 64, 40, 24, 0, 56, 8, 68, 0, 1, 1])),
+      "Tumour: 64 of 88 reads alt-like (73%), 40 forward / 24 reverse; alt reads HP1 0 · HP2 56 · untagged 8. Normal: 0 of 68.");
+
+// Tumour-only: n_* null, no normal part; haplotypes clearly split
+ev = pu.fmtEvidence(E([1, 50, 30, 20, 11, 9, 8, 9, 3, null, null, 2, 0]), false);
+check("tumour-only text", ev.text, "T 20/50 · HP1+HP2");
+check("tumour-only sentence", pu.evidenceSentence(E([1, 50, 30, 20, 11, 9, 8, 9, 3, null, null, 2, 0])).indexOf("Normal"), -1);
+// ...and no tag when too few reads are tagged, or the split is lopsided but under 90%
+check("few tagged", pu.fmtEvidence(E([1, 40, 38, 2, 1, 1, 1, 1, 0, null, null, 1, 0])).text, "T 2/40");
+check("lopsided", pu.fmtEvidence(E([1, 40, 30, 10, 5, 5, 8, 2, 0, null, null, 1, 0])).text, "T 10/40");
+
+// Extraction failed: never "0 alt reads"
+ev = pu.fmtEvidence(E([0, 0, 0, 0, 0, 0, 0, 0, 0, null, null, 0, 0]), true);
+check("status 0 text", ev.text, "n/a");
+check("status 0 sort", ev.sort, -1);
+check("status 0 html", /pileup-cell--na/.test(ev.html) && /title="Read extraction failed/.test(ev.html), true);
+check("status 0 sentence", pu.evidenceSentence(E([0, 0, 0, 0, 0, 0, 0, 0, 0, null, null, 0, 0])),
+      "Read extraction failed for this variant.");
+
+// Strand bias: >= 5 alt reads all on one strand
+ev = pu.fmtEvidence(E([1, 30, 24, 6, 6, 0, 0, 0, 6, 25, 0, 1, 1]), true);
+check("strand text", ev.text, "T 6/30 · N 0/25 · strand bias");
+check("strand warn", ev.warn, ["All 6 alt-like reads are on the forward strand"]);
+check("strand mark", /pileup-cell__warn/.test(ev.html), true);
+check("4 alt, no strand warning", pu.fmtEvidence(E([1, 30, 26, 4, 0, 4, 0, 0, 4, null, null, 1, 0])).warn, []);
+
+// Alt reads in the matched normal
+ev = pu.fmtEvidence(E([1, 40, 30, 10, 5, 5, 0, 0, 10, 35, 3, 1, 1]), true);
+check("normal alt text", ev.text, "T 10/40 · N 3/35 · alt in normal");
+check("normal alt warn", ev.warn, ["3 alt-like reads in the matched normal"]);
+check("1 normal alt read is fine", pu.fmtEvidence(E([1, 40, 30, 10, 5, 5, 0, 0, 10, 35, 1, 1, 1])).warn, []);
+
+// Key not in the index
+ev = pu.fmtEvidence(null, true);
+check("missing text", ev.text, "");
+check("missing sort", ev.sort, -1);
+check("missing html", /pileup-cell--none/.test(ev.html) && ev.html.indexOf("–") > 0, true);
+check("missing sentence", /^No read evidence was extracted/.test(pu.evidenceSentence(null)), true);
+
+check("homopolymer note", pu.homopolymerNote(E([1, 9, 9, 0, 0, 0, 0, 0, 0, null, null, 6, 1])),
+      "Site lies in a 6-bp homopolymer — indel calls here are error-prone.");
+check("no homopolymer note", pu.homopolymerNote(E([1, 9, 9, 0, 0, 0, 0, 0, 0, null, null, 3, 1])), "");
+
+// Grouping: HP1 / HP2 / untagged, each alt (2) then other (3) then ref (1) then not covering (0), then start
+const t = blob.t.r, idx = (rd) => t.indexOf(rd) + 1;   // 1-based read numbers as in blob.json
+let groups = pu.groupReads(blob.t, { group: true, sort: "allele" });
+check("groups", groups.map((g) => [g.label, g.hp, g.reads.map(idx)]),
+      [["HP1", 1, [6, 7, 8, 9]], ["HP2", 2, [1, 2, 3, 4, 12]], ["untagged", 0, [5, 10, 11]]]);
+groups = pu.groupReads(blob.t, { group: false, sort: "start" });
+check("ungrouped by start", groups.map((g) => [g.label, g.reads.map(idx)]),
+      [["", [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 4]]]);
+groups = pu.groupReads(blob.t, { group: false, sort: "allele" });
+check("ungrouped by allele", groups[0].reads.map(idx), [1, 2, 3, 5, 4, 12, 6, 7, 8, 9, 10, 11]);
+check("default groups", pu.groupReads(blob.n).map((g) => [g.label, g.reads.length]),
+      [["HP1", 2], ["HP2", 2], ["untagged", 2]]);
+check("no reads", pu.groupReads({ n: 0, m: 0, r: [] }, { group: false }), []);
+
+// Coverage over the listed reads
+const cov = pu.coverage(blob.t, blob.r.length);
+check("coverage length", cov.length, 21);
+check("coverage site", cov[10], { depth: 11, A: 0, C: 0, G: 1, T: 5, N: 0, del: 0, ins: 0, ref: 5 });
+check("coverage deletion", [cov[5].depth, cov[5].del, cov[5].ref, cov[7].del, cov[8].del], [12, 1, 11, 1, 0]);
+check("coverage start inside window", [cov[2].depth, cov[3].depth], [11, 12]);
+check("coverage extra mismatch", [cov[15].A, cov[15].ref], [1, 10]);
+check("coverage insertion", cov[12].ins, 1);
+check("coverage normal", pu.coverage(blob.n, 21).map((c) => c.depth).slice(0, 4), [5, 5, 6, 6]);
+
+// Layout: rows per sample, clamped row height, groups stacked below the coverage track
+let lay = pu.layoutPileup(blob, { group: true, sort: "allele" });
+check("layout samples", lay.samples.map((s) => [s.key, s.label, s.rows, s.groups.length, s.rowH, s.pitch]),
+      [["t", "Tumour — 14 reads", 12, 3, 7, 8], ["n", "Normal — 6 reads", 6, 3, 7, 8]]);
+check("layout winLen", lay.winLen, 21);
+check("layout stacked", lay.samples[0].groups[0].y > lay.samples[0].covY &&
+      lay.samples[1].y > lay.samples[0].groups[2].y + lay.samples[0].groups[2].height &&
+      lay.height > lay.samples[1].groups[2].y, true);
+check("layout shown", [lay.samples[0].m, lay.samples[0].n], [12, 14]);
+lay = pu.layoutPileup(Object.assign({}, blob, { n: null }), { group: false });
+check("tumour-only layout", lay.samples.map((s) => [s.key, s.groups.length]), [["t", 1]]);
+const many = { r: blob.r, site: blob.site, t: { n: 400, m: 150, r: Array(150).fill([0, 20, 12, 60, 0, 1, []]) }, n: null };
+lay = pu.layoutPileup(many, {});
+check("150 reads", [lay.samples[0].rowH, lay.samples[0].pitch, lay.samples[0].rows], [2, 2, 150]);
+
+// Homopolymer runs; an indel's run is looked up from its anchor and the base after it
+check("run", pu.homopolymerRun(blob.r, 10), [8, 11]);
+check("run of one", pu.homopolymerRun(blob.r, 0), [0, 0]);
+check("run at end", pu.homopolymerRun("ACGTT", 4), [3, 4]);
+check("run lower case", pu.homopolymerRun("acccg", 2), [1, 3]);
+check("run out of range", pu.homopolymerRun("ACG", 7), [7, 7]);
+check("indel run after the anchor", pu.siteRun({ r: "GACCCCCT", site: [1, 3, "", 1] }), [2, 6]);
+check("snv run at the site", pu.siteRun({ r: "GACCCCCT", site: [1, 1, "T", 1] }), [1, 1]);
+check("site spans", [pu.siteSpan([10, 1, "T", 1]), pu.siteSpan([10, 3, "", 3]), pu.siteSpan([10, 4, "TT", 2])],
+      [{ from: 10, to: 11 }, { from: 11, to: 14 }, { line: 11 }]);
+
+Promise.all(pending).catch((e) => { failed++; console.error("FAIL " + e); }).then(() => {
+  if (failed) { console.error(failed + " check(s) failed"); process.exit(1); }
+  console.log("test-pileup: all checks passed (" + pending.length + " async)");
+});

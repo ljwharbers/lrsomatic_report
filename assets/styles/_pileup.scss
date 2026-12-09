@@ -1,0 +1,230 @@
+// Read views (assets/js/pileup.js): the `reads` evidence cell of the small-variant table and the
+// pileup panel under it (#pileup-panel, templates/sections/_pileup.qmd). The SVG carries classes
+// only, never colours, so every fill below comes from these tokens and a theme switch needs no
+// redraw. Light tokens on :root, dark ones through the dark-mode mixin (which scopes to html).
+// Base colours follow IGV's scheme: A green, C blue, G gold, T red, N grey.
+
+:root {
+  --pileup-fwd:      #e2cbcb;   // read body, forward strand
+  --pileup-rev:      #c8d1e3;   // read body, reverse strand
+  --pileup-a:        #1f9e3a;
+  --pileup-c:        #1f5fd1;
+  --pileup-g:        #d69200;
+  --pileup-t:        #d6262b;
+  --pileup-n:        #8c8c8c;
+  --pileup-del:      #1b1e22;   // deletion line through a read; coverage deletion stack
+  --pileup-ins:      #7b3fb0;   // insertion I-beam
+  --pileup-site:     #0d5c75;   // translucent band through the variant's columns
+  --pileup-alt-edge: #0d5c75;   // left-edge accent of alt-like reads
+  --pileup-cov:      #a9adb3;   // coverage bar, reference-matching part
+  --pileup-supp:     #4a4f57;   // dashed outline of supplementary alignments
+  --pileup-hp-run:   #a9781a;   // underline of the homopolymer run at the site
+}
+
+@include dark-mode {
+  --pileup-fwd:      #6a5050;
+  --pileup-rev:      #4b5872;
+  --pileup-a:        #4cc76a;
+  --pileup-c:        #6b98ff;
+  --pileup-g:        #e3ac2f;
+  --pileup-t:        #ff6060;
+  --pileup-n:        #8a8f96;
+  --pileup-del:      #e8e6df;
+  --pileup-ins:      #c08bf0;
+  --pileup-site:     #3fb0cc;
+  --pileup-alt-edge: #5cc7e0;
+  --pileup-cov:      #5c626b;
+  --pileup-supp:     #c9ccd1;
+  --pileup-hp-run:   #d6a23c;
+}
+
+// ── The `reads` cell ──
+.pileup-cell {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  white-space: nowrap;
+
+  &--none, &--na { color: var(--color-text-muted); }
+}
+.pileup-cell__warn {
+  display: inline-block;
+  min-width: 1.05em;
+  margin-left: 0.2em;
+  padding: 0 0.25em;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-warning) 45%, transparent);
+  cursor: help;
+}
+
+// ── Table rows: clickable only when read views exist (pileup.js adds .pileup-enabled) ──
+#snv-table.pileup-enabled table.dataTable tbody tr { cursor: pointer; }
+#snv-table.pileup-enabled table.dataTable tbody tr:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+// The ID and !important are needed to beat DT's striping and report.scss's dark cell backgrounds
+#snv-table table.dataTable tbody tr.pileup-selected td {
+  background: var(--color-primary-muted) !important;
+}
+#snv-table table.dataTable tbody tr.pileup-selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+
+// ── Panel ──
+.pileup-panel {
+  margin: 0.8rem 0 1.2rem;
+  padding: 0.7rem 0.9rem 0.6rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--card-radius);
+}
+.pileup-panel[hidden] { display: none !important; }
+.pileup-panel:focus { outline: none; }   // focused from script only (tabindex -1), when stepping
+
+.pileup-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+.pileup-panel__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  strong { font-size: 1rem; }
+  code { font-size: 0.8rem; color: var(--color-text-muted); background: none; padding: 0; }
+}
+.pileup-panel__hgvsp { font-family: var(--font-mono); font-size: 0.85rem; }
+
+.pileup-panel__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.7rem;
+  font-size: 0.82rem;
+
+  select { font-size: 0.8rem; padding: 0 0.2rem; }
+  input[type="checkbox"] { accent-color: var(--color-primary); }
+}
+.pileup-ctl { margin: 0; cursor: pointer; user-select: none; color: var(--color-text-muted); }
+.pileup-btn {
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 0.8rem;
+  cursor: pointer;
+
+  &:hover:not(:disabled) { border-color: var(--color-primary); }
+  &:disabled { opacity: 0.45; cursor: default; }
+  &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+}
+
+.pileup-panel__evidence { margin: 0.45rem 0 0.15rem; font-size: 0.86rem; }
+.pileup-panel__note { margin: 0 0 0.3rem; font-size: 0.8rem; color: var(--color-text-muted); }
+.pileup-panel__status { margin: 0.6rem 0; font-size: 0.84rem; color: var(--color-text-muted); }
+.pileup-panel__plot { width: 100%; min-height: 1rem; }
+
+// ── The plot ──
+.pileup-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 10px;
+
+  text { fill: var(--color-text-muted); }
+  .pileup-ruler line { stroke: var(--color-text-muted); stroke-width: 1; }
+  .pileup-ruler text { font-family: var(--font-mono); font-size: 9.5px; }
+  .pileup-gutter-label { font-size: 9.5px; }
+  .pileup-sample-label { fill: var(--color-text); font-weight: 600; font-size: 10.5px; }
+  .pileup-group-label { font-size: 9px; }
+  text.pileup-letter { font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
+  .pileup-mm-letter { font-family: var(--font-mono); font-size: 7px; font-weight: 700; fill: #fff; }
+
+  // Base colours: reference letters/blocks, mismatches, coverage stacks
+  .pileup-b-A { fill: var(--pileup-a); }
+  .pileup-b-C { fill: var(--pileup-c); }
+  .pileup-b-G { fill: var(--pileup-g); }
+  .pileup-b-T { fill: var(--pileup-t); }
+  .pileup-b-N { fill: var(--pileup-n); }
+  .pileup-cov { fill: var(--pileup-cov); }
+  .pileup-del-fill { fill: var(--pileup-del); }
+  .pileup-hp-run { stroke: var(--pileup-hp-run); stroke-width: 2; }
+
+  // Reads: strand tint, MAPQ as fill-opacity (inherited by the read's children), dashed supplementary
+  .pileup-read--fwd .pileup-body { fill: var(--pileup-fwd); }
+  .pileup-read--rev .pileup-body { fill: var(--pileup-rev); }
+  .pileup-mq-low  { fill-opacity: 0.55; }
+  .pileup-mq-zero { fill-opacity: 0.25; }
+  .pileup-read--supp .pileup-body { stroke: var(--pileup-supp); stroke-width: 0.8; stroke-dasharray: 3 2; }
+  .pileup-del { stroke: var(--pileup-del); stroke-width: 1; }
+  .pileup-ins { stroke: var(--pileup-ins); stroke-width: 1.6; fill: none; }
+  .pileup-alt-edge { fill: var(--pileup-alt-edge); fill-opacity: 1; }
+
+  .pileup-site {
+    fill: var(--pileup-site);
+    fill-opacity: 0.13;
+    stroke: var(--pileup-site);
+    stroke-opacity: 0.5;
+    stroke-width: 0.8;
+    pointer-events: none;
+  }
+  // Insertion: a sliver on the base boundary, no outline, so the reads' I-beams show through
+  .pileup-site--ins { fill-opacity: 0.22; stroke: none; }
+  // Hairline between the tumour and normal blocks
+  .pileup-sep { stroke: var(--color-text-muted); stroke-opacity: 0.45; stroke-width: 1; }
+}
+
+// ── Legend ──
+.pileup-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.85rem;
+  margin: 0.45rem 0 0;
+  font-size: 0.74rem;
+  color: var(--color-text-muted);
+}
+.pileup-legend__item { display: inline-flex; align-items: center; gap: 0.3rem; }
+.pileup-sw {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.6rem;
+  border-radius: 2px;
+
+  &--fwd { background: var(--pileup-fwd); }
+  &--rev { background: var(--pileup-rev); }
+  &--a { background: var(--pileup-a); }
+  &--c { background: var(--pileup-c); }
+  &--g { background: var(--pileup-g); }
+  &--t { background: var(--pileup-t); }
+  &--n { background: var(--pileup-n); }
+  &--del { height: 2px; background: var(--pileup-del); }
+  &--ins { width: 3px; height: 0.75rem; background: var(--pileup-ins); }
+  &--alt-edge { width: 3px; height: 0.75rem; background: var(--pileup-alt-edge); }
+}
+
+// ── Print: what is open on screen prints, without its controls, in colour ──
+@media print {
+  .pileup-panel {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-color: #bbb;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .pileup-panel__controls { display: none !important; }
+  .pileup-cell__warn {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

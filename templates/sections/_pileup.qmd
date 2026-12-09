@@ -1,0 +1,4 @@
+```{r pileup-data, results='asis', eval=identical(PILEUP$status, "ok")}
+# Read views (R/pileup.R): evidence counts per variant (window.PILEUP_INDEX) and one compressed read view per variant in an inert element, inflated on click by assets/js/pileup.js. The panel host, hint and footnote are placed around the table by _smallvariants.qmd
+cat(pileup_scripts(PILEUP))
+```
