@@ -111,6 +111,72 @@ test_that("roles and all-row intervals survive the execute_params YAML round tri
   expect_equal(nrow(panel_gene_intervals(rq, "all")), 0)
 })
 
+# ---- the shared role lookup (gene_roles / role_of / role_label / table_gene_roles) ----------
+
+# A panel as the setup chunk sees it: role vectors only, optionally HMF-built
+role_panel = function(genes, roles, hmf = NULL)
+  c(list(name = "p", genes = genes, role_gene = genes, role = roles), if (!is.null(hmf)) list(hmf = hmf))
+
+test_that("role_label maps codes to the printed words, and anything else to blank", {
+  expect_equal(role_label(c("oncogene", "tsg", "both", "", NA, "driver")),
+               c("oncogene", "TSG", "oncogene/TSG", "", "", ""))
+  expect_null(names(role_label(c("tsg", "both"))))
+  expect_identical(role_label(character(0)), character(0))
+  expect_equal(unname(ROLE_LABELS), c("oncogene", "TSG", "oncogene/TSG"))
+})
+
+test_that("gene_roles merges lists (disagreement -> both) and role_of reads it case-insensitively", {
+  r = gene_roles(list(a = role_panel(c("MYC", "tp53", "NOTCH1"), c("oncogene", "tsg", "oncogene")),
+                      b = role_panel(c("NOTCH1", "BCL2"), c("tsg", "oncogene")),
+                      junk = "not a panel"))
+  setkey(r, gene)
+  expect_equal(r$gene, c("BCL2", "MYC", "NOTCH1", "TP53"))
+  expect_equal(r["NOTCH1"]$role, "both")
+  expect_equal(role_of(c("myc", "TP53", "KRAS", NA), r), c("oncogene", "tsg", "", ""))
+  expect_equal(nrow(gene_roles(list())), 0)
+})
+
+test_that("table_gene_roles: curated lists win, the HMF list only fills their gaps", {
+  curated = role_panel(c("MYC", "TP53", "NOTCH1"), c("oncogene", "tsg", "oncogene"))
+  curated2 = role_panel("NOTCH1", "tsg")
+  hmf = role_panel(c("MYC", "KRAS", "NOTCH1", "APC"), c("tsg", "oncogene", "oncogene", "tsg"),
+                   hmf = TRUE)
+  r = table_gene_roles(list(lymphoid = curated, other = curated2, hmf_driver = hmf))
+  setkey(r, gene)
+  expect_equal(r["MYC"]$role, "oncogene")       # curated call stands; not blended into "both"
+  expect_equal(r["NOTCH1"]$role, "both")        # curated lists disagreeing still give "both"
+  expect_equal(r["KRAS"]$role, "oncogene")      # HMF fills a gene no curated list has
+  expect_equal(r["APC"]$role, "tsg")
+  expect_equal(anyDuplicated(r$gene), 0L)
+  # The flag survives the YAML round trip as a list element
+  rt = yaml::yaml.load(yaml::as.yaml(list(h = hmf)))$h
+  expect_true(is_hmf_panel(rt))
+  expect_false(is_hmf_panel(curated))
+  expect_false(is_hmf_panel("x"))
+  # HMF alone, or nothing at all
+  expect_equal(table_gene_roles(list(h = hmf))[order(gene)]$role, c("tsg", "oncogene", "tsg", "oncogene"))
+  expect_equal(nrow(table_gene_roles(list())), 0)
+  expect_equal(nrow(table_gene_roles(NULL)), 0)
+})
+
+test_that("the key findings keep curated-only roles under their old names", {
+  curated = role_panel(c("MYC", "TP53"), c("oncogene", "tsg"))
+  hmf = role_panel(c("MYC", "KRAS"), c("tsg", "oncogene"), hmf = TRUE)
+  ps = list(a = curated, b = hmf)
+  expect_identical(kf_gene_roles(ps), gene_roles(ps))
+  expect_identical(kf_role_of(c("MYC", "X"), gene_roles(ps)), role_of(c("MYC", "X"), gene_roles(ps)))
+  expect_true(kf_is_hmf_panel(hmf))
+  expect_false(kf_is_hmf_panel(curated))
+})
+
+test_that("js_string / js_object escape user text for an inline script", {
+  expect_equal(js_string(c("MYC", 'a"b', "a\\b", "</script>", NA)),
+               c('"MYC"', '"a\\"b"', '"a\\\\b"', '"\\u003c/script>"', "null"))
+  expect_equal(js_string("a\nb\tc\u2028"), '"a\\u000ab\\u0009c\\u2028"')
+  expect_equal(js_object(c("MYC", "TP53"), c("oncogene", "TSG")), '{"MYC":"oncogene","TP53":"TSG"}')
+  expect_equal(js_object(character(0), character(0)), "{}")
+})
+
 test_that("the bundled panels still load for both references", {
   for (ref in c("hg38", "t2t")) {
     ps = load_all_gene_panels(gene_lists_root, ref)
