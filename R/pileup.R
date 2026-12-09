@@ -41,18 +41,22 @@ pileup_locate = function(sample_dir, sample_id, tumour = NULL, normal = NULL) {
     found = list.files(sample_dir, pattern = "_(tumor|tumour|normal)\\.(bam|cram)$",
                        recursive = TRUE, full.names = TRUE)
   }
+  # Only a file named for this sample: one named for another sample would embed another person's reads (or, as the
+  # normal, give wrong normal counts) with nothing in the report to show it, so it is reported and left to --tumour-bam
+  ignored = character(0)
   pick_side = function(side_re) {
     f = found[grepl(paste0("_(", side_re, ")\\.(bam|cram)$"), basename(found))]
-    if (length(f) == 0) return(NULL)
     exact = f[sub("_[a-z]+\\.(bam|cram)$", "", basename(f)) == sample_id]
-    if (length(exact) > 0) f = exact else if (length(f) > 1) return(NULL)   # several other samples' files: no guess
+    if (length(exact) == 0) { ignored <<- c(ignored, f); return(NULL) }
     # bamfiles/ first, then CRAM before BAM (the pipeline's default format)
-    f = f[order(basename(dirname(f)) != "bamfiles", !grepl("\\.cram$", f), f)]
-    f[1]
+    exact[order(basename(dirname(exact)) != "bamfiles", !grepl("\\.cram$", exact), exact)][1]
   }
   out = list(tumour = if (!is.null(tumour)) tumour else pick_side("tumor|tumour"),
              normal = if (!is.null(normal)) normal else pick_side("normal"))
   out$problems = character(0)
+  if (length(ignored) > 0)
+    out$problems = sprintf("%s is not named for sample %s (<sample-id>_{tumor,normal}.{cram,bam}) and was not used; pass --tumour-bam / --normal-bam to use it",
+                           basename(ignored), sample_id)
   for (side in c("tumour", "normal")) {
     p = out[[side]]
     if (is.null(p)) next
@@ -66,6 +70,15 @@ pileup_locate = function(sample_dir, sample_id, tumour = NULL, normal = NULL) {
 }
 
 pileup_have_samtools = function() nzchar(Sys.which("samtools"))
+
+# mpileup output as literal strings. na.strings = NULL because a MAPQ or base string can be exactly "NA" at depth 2
+# (MAPQ 45 then 32; an N mismatch then an A mismatch), and fread's default would read it as missing and fail the chunk
+pileup_read_mpileup = function(p) {
+  if (file.size(p) == 0)
+    return(setnames(as.data.table(rep(list(character(0)), length(MPILEUP_COLS))), MPILEUP_COLS))
+  fread(p, sep = "\t", quote = "", header = FALSE, colClasses = "character", na.strings = NULL,
+        col.names = MPILEUP_COLS, fill = TRUE, showProgress = FALSE)
+}
 
 # Contig lengths of an alignment header
 pileup_bam_contigs = function(bam) {
@@ -277,12 +290,7 @@ pileup_run = function(sites, bams, fasta, tmp = tempfile("pileup_"), mods = NULL
       if (!identical(v, 0L)) { out[[nm]] = paste0("samtools view failed (", v, "): ", err("view.err")); next }
       if (!identical(m, 0L)) { out[[nm]] = paste0("samtools mpileup failed (", m, "): ", err("mp.err")); next }
       p = file.path(tmp, paste0(nm, tag, ".out"))
-      out[[nm]] = if (file.size(p) == 0) {
-        setnames(as.data.table(rep(list(character(0)), length(MPILEUP_COLS))), MPILEUP_COLS)
-      } else {
-        fread(p, sep = "\t", quote = "", header = FALSE, colClasses = "character",
-              col.names = MPILEUP_COLS, fill = TRUE, showProgress = FALSE)
-      }
+      out[[nm]] = pileup_read_mpileup(p)
     }
     list(out = out, mp_failed = mp_failed, mp_err = mp_err)
   }

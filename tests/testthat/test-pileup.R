@@ -27,6 +27,19 @@ test_that("a supplementary alignment is a different read from its primary", {
   expect_equal(p$bases$b, c(".", "*"))
 })
 
+test_that("a MAPQ or base string that is literally NA is read as text, not as missing", {
+  # MAPQ 45 then 32 is "NA"; an N mismatch then an A mismatch is "NA" too
+  f = tempfile(fileext = ".txt")
+  writeLines(paste(c("chrT", "100", "C", "2", "NA", "II", "NA", "q1,q2", "0,16", "10,20", "1,2"), collapse = "\t"), f)
+  x = pileup_read_mpileup(f)
+  expect_equal(c(x$bases, x$mq), c("NA", "NA"))
+  p = pileup_parse_mpileup(x)
+  expect_equal(p$bases$b, c("N", "A"))
+  expect_equal(p$bases$mq, c(45L, 32L))
+  file.create(f)
+  expect_equal(nrow(pileup_read_mpileup(f)), 0L)
+})
+
 test_that("a base string that disagrees with its depth is an error, not a guess", {
   expect_error(pileup_parse_mpileup(mp_table(
     c("chrT", "100", "A", "3", ".,", "II", "]]", "q1,q2", "0,0", "1,1", "*,*"))), "depth")
@@ -149,6 +162,10 @@ test_that("an indel anchors at the same base from VCF space and from either VEP 
   expect_equal(vep$key[1], "chr1:101:AG>-")
   # A deletion's window runs past its last deleted base; an SNV's is symmetric
   expect_equal(vcf$win_end[1] - vcf$site[1], PILEUP_WINDOW + 2L)
+  # A complex allele anchors like an indel: VCF ATG>AC changes the T and G after the anchor A
+  cx = pileup_sites(data.table(chrom = "chr1", pos = 100L, ref = "ATG", alt = "AC"), "vcf")
+  expect_equal(c(cx$type, cx$site, cx$span, cx$elen), c(5L, 100L, 2L, 1L))
+  expect_equal(c(cx$kref, cx$kalt, cx$mode), c("TG", "C", "del"))
   snv = pileup_sites(data.table(chrom = "chr1", pos = 500L, ref = "A", alt = "T"), "vcf")
   expect_equal(c(snv$win_start, snv$win_end), c(500L - PILEUP_WINDOW, 500L + PILEUP_WINDOW))
   expect_equal(snv$type, 1L)
@@ -402,11 +419,15 @@ test_that("alignments are found under the sample directory by sample id", {
   # Another sample's file is not picked up, and a file without an index is reported
   other = pileup_locate(d, "X")
   expect_null(other$tumour)
-  expect_match(other$problems, "no index")
-  # With no file named for the sample, a single candidate is taken and several are not guessed between
+  expect_true(any(grepl("no index", other$problems)))
+  # A file named for another sample is never taken, even as the only candidate, and is reported
   z = pileup_locate(d, "Z")
-  expect_equal(basename(z$normal), "S_normal.cram")
+  expect_null(z$normal)
   expect_null(z$tumour)
+  expect_true(any(grepl("S_normal.cram is not named for sample Z", z$problems, fixed = TRUE)))
+  expect_true(any(grepl("X_tumor.bam is not named for sample Z", z$problems, fixed = TRUE)))
+  # An explicit path still wins
+  expect_equal(basename(pileup_locate(d, "Z", normal = file.path(d, "bamfiles", "S_normal.cram"))$normal), "S_normal.cram")
 })
 
 test_that("a tumour alignment that cannot be read marks its variants failed in what is embedded", {

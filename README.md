@@ -656,9 +656,19 @@ render) when one is missing or wrong:
 table — key findings first, then ClinVar pathogenic, HIGH impact, MODERATE impact in a
 gene-list gene, other MODERATE, the rest — up to `--pileup-max-variants`. Each gets a
 `reads` cell in the table, e.g. `T 64/88 · HP2 · N 0/68`: alt-like reads over depth in the
-tumour, the haplotype the alt reads sit on when they agree, and the same count in the
-normal. The cell is flagged when every alt read is on one strand or the normal carries alt
-reads. `--pileup slim` (the default) also embeds a read view for each of them, in that
+tumour, the haplotype the alt reads sit on, and the same count in the normal. The rules
+behind the cell, all on the tumour's alt-like reads unless stated:
+
+- **Haplotype**: `HP1` or `HP2` when one haplotype holds at least 90% of the alt reads that
+  carry an HP tag, `HP1+HP2` when each holds at least 25% of them, nothing in between, and
+  nothing with fewer than 3 tagged alt reads.
+- **strand bias** flag: at least 5 alt-like reads, every one of them on the same strand.
+- **alt in normal** flag: at least 2 alt-like reads in the matched normal. A single alt read
+  in the normal is shown in the count (`N 1/68`) but not flagged.
+- The read view (not the cell) adds a note when the site lies in a homopolymer run of at
+  least 4 identical bases, where long-read indel calls are error-prone.
+
+`--pileup slim` (the default) also embeds a read view for each of them, in that
 order, until `--pileup-max-mb` is used up; `--pileup key` embeds views only for the key
 findings and keeps the counts for the rest; `--pileup none` turns the feature off.
 

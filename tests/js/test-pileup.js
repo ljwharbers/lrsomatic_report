@@ -162,8 +162,11 @@ check("run lower case", pu.homopolymerRun("acccg", 2), [1, 3]);
 check("run out of range", pu.homopolymerRun("ACG", 7), [7, 7]);
 check("indel run after the anchor", pu.siteRun({ r: "GACCCCCT", site: [1, 3, "", 1] }), [2, 6]);
 check("snv run at the site", pu.siteRun({ r: "GACCCCCT", site: [1, 1, "T", 1] }), [1, 1]);
-check("site spans", [pu.siteSpan([10, 1, "T", 1]), pu.siteSpan([10, 3, "", 3]), pu.siteSpan([10, 4, "TT", 2])],
-      [{ from: 10, to: 11 }, { from: 11, to: 14 }, { line: 11 }]);
+check("complex run after the anchor", pu.siteRun({ r: "GACCCCCT", site: [1, 5, "T", 2] }), [2, 6]);
+// Complex (type 5, e.g. VCF ATG>AC: anchor A, kref TG, kalt C, span 2): the band covers T and G, not the anchor
+check("site spans", [pu.siteSpan([10, 1, "T", 1]), pu.siteSpan([10, 3, "", 3]), pu.siteSpan([10, 4, "TT", 2]),
+                     pu.siteSpan([10, 5, "C", 2])],
+      [{ from: 10, to: 11 }, { from: 11, to: 14 }, { line: 11 }, { from: 11, to: 13 }]);
 
 // Gene models: [gene, strand, txStart, txEnd, cdsStart, cdsEnd, starts, ends, choice], 1-based inclusive
 const G = { source: "test.gtf", tx: {
@@ -198,7 +201,8 @@ check("clip reverse exon number", pu.clipModel(rev, 151, 101).exons[0].number, 3
 check("clip non-coding", pu.clipModel(pu.modelOf(G.tx["TX3.1"], "TX3.1"), 90, 30).exons, [{ from: 10, to: 30, number: 1, cds: null }]);
 // Site position: SNV at its base, deletion at its first deleted base, insertion at its anchor
 check("site position", [pu.sitePos({ s: 191, site: [10, 1, "A", 1] }), pu.sitePos({ s: 191, site: [10, 3, "", 2] }),
-                        pu.sitePos({ s: 191, site: [10, 4, "TT", 2] })], [201, 202, 201]);
+                        pu.sitePos({ s: 191, site: [10, 4, "TT", 2] }), pu.sitePos({ s: 191, site: [10, 5, "C", 2] })],
+      [201, 202, 201, 202]);
 check("caption", pu.modelCaption(fwd, { s: 191, site: [10, 1, "A", 1] }),
       "FWD · TX1.1 (MANE Select) · + strand · intron 1 of 2");
 // Layout: a strip above the ruler and one lane per model push everything down; none leaves it as it was

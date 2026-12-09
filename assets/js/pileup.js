@@ -25,6 +25,7 @@
                         "t_alt_hp2", "t_alt_hp0", "n_dp", "n_alt", "rep", "blob"];
   // Haplotype tag in the cell: one haplotype when it holds >= 90% of >= 3 tagged alt reads,
   // "HP1+HP2" when each holds >= 25% of them, nothing in between
+  // These thresholds are stated in the README ("What is extracted"): change both together
   var HP_MIN_TAGGED = 3, HP_ONE_SIDE = 0.9, HP_SPLIT = 0.25;
   var STRAND_MIN_ALT = 5, NORMAL_MIN_ALT = 2, HOMOPOLYMER_NOTE = 4, NONREF_STACK = 0.2;
   var ALLELE_RANK = { 2: 0, 3: 1, 1: 2, 0: 3 };
@@ -213,10 +214,10 @@
     while (e < ref.length - 1 && ref.charAt(e + 1) === b) e++;
     return [s, e];
   }
-  // An indel's offset is its anchor; the run it sits in starts at the next base, so take the longer of the two
+  // An indel's or complex allele's offset is its anchor; the run it sits in starts at the next base, so take the longer of the two
   function siteRun(blob) {
     var o = blob.site[0], run = homopolymerRun(blob.r, o);
-    if (blob.site[1] === 3 || blob.site[1] === 4) {
+    if (blob.site[1] >= 3) {
       var nx = homopolymerRun(blob.r, o + 1);
       if (nx[1] - nx[0] > run[1] - run[0]) run = nx;
     }
@@ -226,7 +227,8 @@
   function siteSpan(site) {
     var o = site[0], t = site[1], n = Math.max(1, Number(site[3]) || 1);
     if (t === 4) return { line: o + 1 };
-    if (t === 3) return { from: o + 1, to: o + 1 + n };
+    // Deletions and complex alleles: R places the site at the anchor (pileup_sites()), the change starts one base on
+    if (t === 3 || t === 5) return { from: o + 1, to: o + 1 + n };
     return { from: o, to: o + n };
   }
 
