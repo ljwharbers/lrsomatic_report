@@ -104,7 +104,8 @@ if (process.argv[2]) {
         ["sort", "type", "filter", "export"].forEach((t) => check(col + " " + t, fn(v, t), v));
         const d = fn(v, "display");
         if (v === null || v === "") { check(col + " blank", d, v); return; }
-        if (d === v) return;
+        // Complete but respaced ("A: X,Y" shown as "A: X, Y") is not a shortening
+        if (d === v || d.replace(/, /g, ",") === String(v).replace(/, /g, ",")) return;
         shortened++;
         // Whatever was cut, the complete value is one hover away
         check(col + " full value in title", titles(d).every((t) => t === String(v)) && titles(d).length > 0, true);
