@@ -22,6 +22,14 @@
   --pileup-gene:     #3b4a6b;   // gene track: intron line, UTR and coding exon boxes
   --pileup-gene-ink: #ffffff;   // exon number on a coding box
   --pileup-marker:   #c2410c;   // the variant on the whole-transcript strip
+  // Read bodies under "Colour reads by": pastel, so mismatch marks stay readable on top of them
+  --pileup-neutral:    #dcdee2; // no colour class (untagged, reference, methylation marks drawn)
+  --pileup-hp1:        #f3d5b5;
+  --pileup-hp2:        #c3e3dd;
+  --pileup-al-alt:     #a9d8e4;
+  --pileup-al-other:   #ecd9a6;
+  --pileup-al-off:     #eceef1; // reads that do not reach the site
+  --pileup-other-edge: #6b7280; // left-edge accent of other-allele reads
 }
 
 @include dark-mode {
@@ -42,6 +50,13 @@
   --pileup-gene:     #9db0d8;
   --pileup-gene-ink: #14181f;
   --pileup-marker:   #fb923c;
+  --pileup-neutral:    #4a4f57;
+  --pileup-hp1:        #6e5536;
+  --pileup-hp2:        #3d6660;
+  --pileup-al-alt:     #2f6f7f;
+  --pileup-al-other:   #6b5a2c;
+  --pileup-al-off:     #33373d;
+  --pileup-other-edge: #aab1bb;
 }
 
 // ── The `reads` cell ──
@@ -167,15 +182,26 @@
   .pileup-del-fill { fill: var(--pileup-del); }
   .pileup-hp-run { stroke: var(--pileup-hp-run); stroke-width: 2; }
 
-  // Reads: strand tint, MAPQ as fill-opacity (inherited by the read's children), dashed supplementary
+  // Reads: one colour class per "Colour reads by" mode (pileup.js readClass), MAPQ as fill-opacity
+  // (inherited by the read's children), dashed supplementary. The bare .pileup-body rule is the
+  // neutral default for a read with no colour class; it must stay less specific than the mode rules
+  .pileup-body { fill: var(--pileup-neutral); }
   .pileup-read--fwd .pileup-body { fill: var(--pileup-fwd); }
   .pileup-read--rev .pileup-body { fill: var(--pileup-rev); }
+  .pileup-read--hp1 .pileup-body { fill: var(--pileup-hp1); }
+  .pileup-read--hp2 .pileup-body { fill: var(--pileup-hp2); }
+  .pileup-read--hp0 .pileup-body,
+  .pileup-read--al-ref .pileup-body { fill: var(--pileup-neutral); }
+  .pileup-read--al-alt .pileup-body { fill: var(--pileup-al-alt); }
+  .pileup-read--al-other .pileup-body { fill: var(--pileup-al-other); }
+  .pileup-read--al-off .pileup-body { fill: var(--pileup-al-off); }
   .pileup-mq-low  { fill-opacity: 0.55; }
   .pileup-mq-zero { fill-opacity: 0.25; }
   .pileup-read--supp .pileup-body { stroke: var(--pileup-supp); stroke-width: 0.8; stroke-dasharray: 3 2; }
   .pileup-del { stroke: var(--pileup-del); stroke-width: 1; }
   .pileup-ins { stroke: var(--pileup-ins); stroke-width: 1.6; fill: none; }
   .pileup-alt-edge { fill: var(--pileup-alt-edge); fill-opacity: 1; }
+  .pileup-other-edge { fill: var(--pileup-other-edge); fill-opacity: 1; }
 
   .pileup-site {
     fill: var(--pileup-site);
@@ -212,6 +238,8 @@
   color: var(--color-text-muted);
 }
 .pileup-legend__item { display: inline-flex; align-items: center; gap: 0.3rem; }
+// The view's settings, for a printout (the controls are hidden there); shown only in print
+.pileup-legend__state { display: none; }
 .pileup-sw {
   display: inline-block;
   width: 0.8rem;
@@ -220,6 +248,19 @@
 
   &--fwd { background: var(--pileup-fwd); }
   &--rev { background: var(--pileup-rev); }
+  &--hp1 { background: var(--pileup-hp1); }
+  &--hp2 { background: var(--pileup-hp2); }
+  &--hp0, &--al-ref { background: var(--pileup-neutral); }
+  &--al-alt { background: var(--pileup-al-alt); }
+  &--al-other { background: var(--pileup-al-other); }
+  // Pale enough to vanish against the panel without an outline
+  &--al-off { background: var(--pileup-al-off); box-shadow: inset 0 0 0 1px var(--color-border); }
+  &--other-edge { width: 3px; height: 0.75rem; background: var(--pileup-other-edge); }
+  &--site {
+    background: color-mix(in srgb, var(--pileup-site) 13%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pileup-site) 50%, transparent);
+  }
+  &--hp-run { height: 2px; background: var(--pileup-hp-run); }
   &--a { background: var(--pileup-a); }
   &--c { background: var(--pileup-c); }
   &--g { background: var(--pileup-g); }
@@ -240,6 +281,7 @@
     print-color-adjust: exact;
   }
   .pileup-panel__controls { display: none !important; }
+  .pileup-legend__state { display: inline-flex; font-style: italic; }
   .pileup-cell__warn {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;

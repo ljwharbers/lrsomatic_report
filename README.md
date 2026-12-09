@@ -660,11 +660,41 @@ order, until `--pileup-max-mb` is used up; `--pileup key` embeds views only for 
 findings and keeps the counts for the rest; `--pileup none` turns the feature off.
 
 **What a view shows.** `--pileup-window` bases either side of the variant: the reference,
-per-position coverage, and one row per read, grouped by haplotype (HP1, HP2, untagged) and
-sorted with alt-like reads first. Mismatches are coloured by base, deletions are gaps,
-insertions are markers that name their bases on hover, strand is the read's tint, and
-mapping quality its opacity. At most `--pileup-max-reads` reads are drawn per sample; the
-counts always use every read.
+per-position coverage, and one row per read. Mismatches are coloured by base (A green, C
+blue, G gold, T red), deletions are a line through the read, insertions are markers that
+name their bases on hover, mapping quality is the read's opacity and a supplementary
+alignment has a dashed outline. A shaded band marks the variant's bases, and the
+homopolymer run at the site, when there is one of three bases or more, is underlined in the
+reference. A read's end is pointed where the read ends inside the window, in the direction
+it was read; a square end at the window's edge means it continues past it. Reads that carry
+the alternate allele have a coloured left edge, and reads with a different allele at the
+site (another base, or an indel other than the called one) a grey one. Hovering a read gives its
+strand, mapping quality, haplotype and allele.
+
+Above the plot:
+
+- **Colour reads by** — *strand* (the default: forward and reverse tints), *haplotype (HP
+  tag)* (HP1, HP2, and untagged reads, which the phasing could not assign, in grey) or
+  *allele at the site* (alt-like, reference, other allele, and reads that do not reach the
+  site). The left-edge marks stay in every mode.
+- **Group by haplotype** (on by default) — separate blocks for HP1, HP2 and untagged reads.
+  HP1 and HP2 are the phasing tags written on each read, and are comparable only within one
+  phase block.
+- **Order** — *alt-like reads first* (then other alleles, reference, and reads that do not
+  reach the site) or *by start position*.
+
+The legend under the plot follows these settings, and a printout states them, since the
+controls are not printed.
+
+**What the numbers mean.** The sentence above the plot counts every read over the site,
+e.g. "64 of 88 reads over the site are alt-like". At most `--pileup-max-reads` reads are
+drawn per sample, and each sample's caption says which: reads over the site are drawn
+first, then the others in the window, so the caption reads either "88 reads over the site,
+14 more in the window" (everything drawn), "all 88 reads over the site drawn, 62 of 142
+others", or, at very high depth, "150 of 400 reads over the site drawn (chosen by read
+name, not allele)". Reads are chosen by name so that the drawn set is not tilted towards
+either allele. The coverage track and the group counts are computed from the drawn reads;
+when that is not every read, the coverage scale says "drawn".
 
 **Where the variant sits in the gene.** Under the reference, a gene track draws the
 transcripts overlapping the window (the variant's own gene first, three at most): a line for

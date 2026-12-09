@@ -1,5 +1,6 @@
 // Read-view tests (assets/js/pileup.js): the R-compressed blob inflates in the browser format,
-// the `reads` evidence cell, read grouping/sorting, coverage, vertical layout, homopolymer runs.
+// the `reads` evidence cell, read grouping/sorting, coverage, vertical layout, homopolymer runs,
+// gene models, read classes per colour mode, sample captions and the legend.
 //
 // tests/fixtures/pileup/blob.json is a hand-written blob (window +-10, 12 tumour / 6 normal reads);
 // blob_r.b64 is that JSON through R's memCompress(type = "gzip") + base64enc, which pins the
@@ -61,7 +62,7 @@ check("matched sort", ev.sort, 64 / 88);
 check("matched warn", ev.warn, []);
 check("matched html", ev.html.indexOf(">T 64/88 · HP2 · N 0/68<") > 0, true);
 check("sentence", pu.evidenceSentence(E([1, 88, 16, 64, 40, 24, 0, 56, 8, 68, 0, 1, 1])),
-      "Tumour: 64 of 88 reads alt-like (73%), 40 forward / 24 reverse; alt reads HP1 0 · HP2 56 · untagged 8. Normal: 0 of 68.");
+      "Tumour: 64 of 88 reads over the site are alt-like (73%), 40 forward / 24 reverse; alt reads HP1 0 · HP2 56 · untagged 8. Normal: 0 of 68.");
 
 // Tumour-only: n_* null, no normal part; haplotypes clearly split
 ev = pu.fmtEvidence(E([1, 50, 30, 20, 11, 9, 8, 9, 3, null, null, 2, 0]), false);
@@ -128,9 +129,13 @@ check("coverage insertion", cov[12].ins, 1);
 check("coverage normal", pu.coverage(blob.n, 21).map((c) => c.depth).slice(0, 4), [5, 5, 6, 6]);
 
 // Layout: rows per sample, clamped row height, groups stacked below the coverage track
-let lay = pu.layoutPileup(blob, { group: true, sort: "allele" });
+// The fixture's tumour has 14 reads in the window, 12 drawn, 11 of them over the site (allele > 0)
+let lay = pu.layoutPileup(blob, { group: true, sort: "allele", dp: { t: 11, n: 6 } });
 check("layout samples", lay.samples.map((s) => [s.key, s.label, s.rows, s.groups.length, s.rowH, s.pitch]),
-      [["t", "Tumour — 14 reads", 12, 3, 7, 8], ["n", "Normal — 6 reads", 6, 3, 7, 8]]);
+      [["t", "Tumour · all 11 reads over the site drawn, 1 of 3 others", 12, 3, 7, 8],
+       ["n", "Normal · 6 reads over the site", 6, 3, 7, 8]]);
+check("layout labels without dp", pu.layoutPileup(blob, { group: true }).samples.map((s) => s.label),
+      ["Tumour · 12 of 14 reads in the window drawn", "Normal · 6 reads in the window"]);
 check("layout winLen", lay.winLen, 21);
 check("layout stacked", lay.samples[0].groups[0].y > lay.samples[0].covY &&
       lay.samples[1].y > lay.samples[0].groups[2].y + lay.samples[0].groups[2].height &&
@@ -195,6 +200,97 @@ const layG = pu.layoutPileup(blob, { group: true, genes: pu.genesFor(G, "chr1:20
 check("layout without genes", [lay0.rulerY, lay0.refY, lay0.geneY, lay0.samples[0].y], [0, 22, 40, 50]);
 check("layout with genes", [layG.stripH, layG.rulerY, layG.refY, layG.geneY, layG.samples[0].y - lay0.samples[0].y,
                             layG.height - lay0.height], [34, 34, 56, 74, 68, 68]);
+
+// Read classes: one colour class per mode; supplementary, MAPQ and the alt accent in every mode.
+// read = [st, en, flags (1 rev, 2 supp), mapq, hp, allele, ops]
+const rFwdAltHp2 = [0, 20, 12, 60, 2, 2, []], rRevRefHp1 = [0, 20, 13, 60, 1, 1, []];
+const rSuppLowOther = [0, 20, 14, 15, 0, 3, []], rZeroOff = [0, 8, 4, 0, 0, 0, []];
+// Strand mode is exactly what drawRead() built before colour modes existed
+check("readClass strand", [rFwdAltHp2, rRevRefHp1, rSuppLowOther, rZeroOff].map((r) => pu.readClass(r, "strand")),
+      ["pileup-read pileup-read--fwd pileup-read--alt",
+       "pileup-read pileup-read--rev",
+       "pileup-read pileup-read--fwd pileup-read--supp pileup-mq-low",
+       "pileup-read pileup-read--fwd pileup-mq-zero"]);
+check("readClass haplotype", [rFwdAltHp2, rRevRefHp1, rSuppLowOther, rZeroOff].map((r) => pu.readClass(r, "haplotype")),
+      ["pileup-read pileup-read--hp2 pileup-read--alt",
+       "pileup-read pileup-read--hp1",
+       "pileup-read pileup-read--hp0 pileup-read--supp pileup-mq-low",
+       "pileup-read pileup-read--hp0 pileup-mq-zero"]);
+check("readClass allele", [rFwdAltHp2, rRevRefHp1, rSuppLowOther, rZeroOff].map((r) => pu.readClass(r, "allele")),
+      ["pileup-read pileup-read--al-alt pileup-read--alt",
+       "pileup-read pileup-read--al-ref",
+       "pileup-read pileup-read--al-other pileup-read--supp pileup-mq-low",
+       "pileup-read pileup-read--al-off pileup-mq-zero"]);
+check("readClass hp other than 1/2 is untagged", pu.readClass([0, 1, 0, 60, 7, 1, []], "haplotype"),
+      "pileup-read pileup-read--hp0");
+check("readClass unknown mode falls back to strand", [pu.readClass(rRevRefHp1, "nope"), pu.readClass(rRevRefHp1)],
+      ["pileup-read pileup-read--rev", "pileup-read pileup-read--rev"]);
+check("readClass modsOn: no colour class", ["strand", "haplotype", "allele"].map((m) => pu.readClass(rFwdAltHp2, m, true))
+      .concat([pu.readClass(rSuppLowOther, "allele", true)]),
+      ["pileup-read pileup-read--alt", "pileup-read pileup-read--alt", "pileup-read pileup-read--alt",
+       "pileup-read pileup-read--supp pileup-mq-low"]);
+const colourClasses = (c) => c.split(" ").filter((x) => /^pileup-read--(fwd|rev|hp\d|al-)/.test(x)).length;
+check("exactly one colour class", ["strand", "haplotype", "allele"].map((m) =>
+  blob.t.r.map((r) => colourClasses(pu.readClass(r, m))).every((k) => k === 1)), [true, true, true]);
+
+check("readTitle", [pu.readTitle(rFwdAltHp2), pu.readTitle(rSuppLowOther), pu.readTitle([0, 1, 1, 0, 0, 0, []])],
+      ["Forward strand · MAPQ 60 · HP2 · alt-like",
+       "Forward strand · MAPQ 15 · untagged · other allele · supplementary",
+       "Reverse strand · MAPQ 0 · untagged · does not cover the site"]);
+
+// Sample captions: n reads in the window, m drawn, dp over the site (R keeps the reads over the site first)
+const smp = (n, m) => ({ n: n, m: m, r: [] });
+check("caption all drawn", pu.sampleCaption(smp(102, 102), 88, "Tumour"), "Tumour · 88 reads over the site, 14 more in the window");
+check("caption all drawn, nothing else in the window", pu.sampleCaption(smp(88, 88), 88, "Normal"), "Normal · 88 reads over the site");
+check("caption every read over the site drawn", pu.sampleCaption(smp(230, 150), 88, "Tumour"),
+      "Tumour · all 88 reads over the site drawn, 62 of 142 others");
+check("caption sampled over the site", pu.sampleCaption(smp(430, 150), 400, "Tumour"),
+      "Tumour · 150 of 400 reads over the site drawn (chosen by read name, not allele); 30 more in the window not drawn");
+check("caption sampled, nothing else in the window", pu.sampleCaption(smp(400, 150), 400, "Tumour"),
+      "Tumour · 150 of 400 reads over the site drawn (chosen by read name, not allele)");
+check("caption without dp", [pu.sampleCaption(smp(102, 102), null, "Tumour"), pu.sampleCaption(smp(430, 150), undefined, "Tumour"),
+                             pu.sampleCaption(smp(1, 1), "", "Normal")],
+      ["Tumour · 102 reads in the window", "Tumour · 150 of 430 reads in the window drawn", "Normal · 1 read in the window"]);
+check("caption no reads over the site", [pu.sampleCaption(smp(5, 5), 0, "Normal"), pu.sampleCaption(smp(300, 150), 0, "Tumour")],
+      ["Normal · no reads over the site, 5 reads in the window",
+       "Tumour · no reads over the site; 150 of 300 reads in the window drawn"]);
+check("caption n/m missing: counted from the rows", pu.sampleCaption({ r: blob.n.r }, 6, "Normal"), "Normal · 6 reads over the site");
+
+check("coverage label", [pu.coverageLabel(88, 102, 102), pu.coverageLabel(150, 150, 430), pu.coverageLabel(0, 0, 0)],
+      ["[0–88]", "[0–150] drawn", "[0–0]"]);
+
+// Legend: swatches follow the colour mode; the rest is always there, the run and gene lines only when drawn
+const legend = (st, genes, run) => pu.legendItems(st, {}, genes, run);
+const swatches = (items) => items.filter((i) => i.kind === "swatch").map((i) => i.text);
+const always = ["A", "C", "G", "T", "N", "deletion", "insertion", "alt-like read (left edge)",
+                "other allele (grey left edge)", "the variant's bases (shaded band)"];
+check("legend strand", swatches(legend({ colourBy: "strand", group: true, sort: "allele" }, false, false)),
+      ["forward", "reverse"].concat(always));
+check("legend haplotype", swatches(legend({ colourBy: "haplotype", group: true, sort: "allele" }, false, true)),
+      ["HP1", "HP2", "untagged (no HP tag)"].concat(always, ["homopolymer run at the site (underline)"]));
+check("legend allele", swatches(legend({ colourBy: "allele", group: false, sort: "start" }, true, false)),
+      ["alt-like", "reference", "other allele", "does not reach the site"].concat(always));
+check("legend swatch classes", legend({ colourBy: "allele" }, false, true).filter((i) => i.kind === "swatch")
+      .map((i) => i.cls.replace("pileup-sw pileup-sw--", "")),
+      ["al-alt", "al-ref", "al-other", "al-off", "a", "c", "g", "t", "n", "del", "ins", "alt-edge", "other-edge", "site", "hp-run"]);
+let items = legend({ colourBy: "strand", group: true, sort: "allele" }, true, false);
+const texts = (it) => it.filter((i) => i.kind === "text").map((i) => i.text);
+check("legend text grouped, with genes", texts(items),
+      ["pointed end = read ends here, in its direction; square end at the window edge = continues past it",
+       "MAPQ ≥20 solid · 1–19 faded · 0 faint · dashed = supplementary",
+       "gene: thick box = coding exon · thin = UTR / non-coding · line = intron, arrows along the strand",
+       "Groups: HP1, HP2 from the phasing tag; untagged = not phased. Group counts are reads drawn."]);
+check("legend state grouped", items.filter((i) => i.kind === "state").map((i) => i.text),
+      ["Colour: strand · order: alt-like reads first · grouped by haplotype"]);
+items = legend({ colourBy: "haplotype", group: false, sort: "start" }, false, false);
+check("legend text ungrouped, no genes", texts(items).length, 2);
+check("legend state ungrouped", items[items.length - 1],
+      { kind: "state", cls: "", text: "Colour: haplotype (HP tag) · order: by start position · not grouped" });
+check("legend defaults", legend(undefined, false, false).slice(-1)[0].text,
+      "Colour: strand · order: alt-like reads first · grouped by haplotype");
+check("run drawn from three bases", [pu.runDrawn([4, 5]), pu.runDrawn([4, 6]), pu.runDrawn(pu.siteRun(blob))], [false, true, true]);
+check("select values unchanged", [pu.COLOUR_BY.map((o) => o[0]), pu.ORDER_BY.map((o) => o[0])],
+      [["strand", "haplotype", "allele"], ["allele", "start"]]);
 
 Promise.all(pending).catch((e) => { failed++; console.error("FAIL " + e); }).then(() => {
   if (failed) { console.error(failed + " check(s) failed"); process.exit(1); }

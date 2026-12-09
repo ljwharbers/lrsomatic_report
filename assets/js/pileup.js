@@ -86,7 +86,7 @@
     var h1 = num(e.t_alt_hp1), h2 = num(e.t_alt_hp2), h0 = num(e.t_alt_hp0), out;
     if (!dp) out = "Tumour: no reads cover the site.";
     else {
-      out = "Tumour: " + (alt || 0) + " of " + dp + " reads alt-like (" + pct(alt || 0, dp) + ")";
+      out = "Tumour: " + (alt || 0) + " of " + dp + " reads over the site are alt-like (" + pct(alt || 0, dp) + ")";
       if (f !== null && r !== null) out += ", " + f + " forward / " + r + " reverse";
       if (alt && h1 !== null && h2 !== null) {
         out += "; alt reads HP1 " + h1 + " · HP2 " + h2 + " · untagged " + (h0 === null ? 0 : h0);
@@ -296,15 +296,113 @@
            (m.strand < 0 ? "− strand" : "+ strand") + (where ? " · " + where : "");
   }
 
+  // --- read colours, captions, legend ------------------------------------------------------------
+  // The two selects: [value, what the reader sees]. The values are state; groupReads() reads `sort`
+  var COLOUR_BY = [["strand", "strand"], ["haplotype", "haplotype (HP tag)"], ["allele", "allele at the site"]];
+  var ORDER_BY = [["allele", "alt-like reads first"], ["start", "by start position"]];
+  var ALLELE_CLASS = { 0: "al-off", 1: "al-ref", 2: "al-alt", 3: "al-other" };
+  function optionText(list, v) {
+    for (var i = 0; i < list.length; i++) if (list[i][0] === v) return list[i][1];
+    return list[0][1];
+  }
+  // The homopolymer run at the site is underlined only from three bases up
+  function runDrawn(run) { return !!run && run[1] - run[0] >= 2; }
+
+  // A read's classes: what drawRead() always set (strand tint, supplementary, MAPQ bin, alt accent)
+  // with the strand tint replaced by the colour mode's one class. modsOn (methylation marks drawn)
+  // leaves the body neutral, so no colour class at all. Strand stays visible in every mode through
+  // the pointed end and the hover title
+  function readColour(rd, colourBy) {
+    if (colourBy === "haplotype") return "hp" + hpOf(rd);
+    if (colourBy === "allele") return ALLELE_CLASS[rd[5]] || "al-off";
+    return (rd[2] | 0) & 1 ? "rev" : "fwd";
+  }
+  function readClass(rd, colourBy, modsOn) {
+    var f = rd[2] | 0, mq = Number(rd[3]), cls = ["pileup-read"];
+    if (!modsOn) cls.push("pileup-read--" + readColour(rd, colourBy));
+    if (f & 2) cls.push("pileup-read--supp");
+    if (!(mq >= 20)) cls.push(mq >= 1 ? "pileup-mq-low" : "pileup-mq-zero");
+    if (rd[5] === 2) cls.push("pileup-read--alt");
+    return cls.join(" ");
+  }
+
+  function readTitle(rd) {
+    var f = rd[2] | 0, hp = hpOf(rd);
+    return [(f & 1) ? "Reverse strand" : "Forward strand", "MAPQ " + rd[3], hp ? "HP" + hp : "untagged",
+            ALLELE_NAME[rd[5]] || "allele unknown"].concat(f & 2 ? ["supplementary"] : []).join(" · ");
+  }
+
+  function nReads(k) { return k + (k === 1 ? " read" : " reads"); }
+  // A sample's caption. n = reads in the window, m = reads drawn, dp = reads over the site (the
+  // index's t_dp / n_dp, counted before downsampling). R keeps the reads over the site first and
+  // then fills up with the others by read name, so when m < n either every read over the site is
+  // drawn, or only reads over the site are. Without dp the caption speaks of the window only
+  function sampleCaption(smp, dp, label) {
+    var rows = ((smp && smp.r) || []).length;
+    var n = num(smp && smp.n) === null ? rows : num(smp.n), m = num(smp && smp.m) === null ? rows : num(smp.m);
+    var head = label + " · ";
+    dp = num(dp);
+    if (dp === null) return head + (m < n ? m + " of " + nReads(n) + " in the window drawn" : nReads(n) + " in the window");
+    dp = Math.min(dp, n);
+    var others = n - dp;
+    if (m >= n) {
+      if (!dp) return head + "no reads over the site, " + nReads(n) + " in the window";
+      return head + nReads(dp) + " over the site" + (others ? ", " + others + " more in the window" : "");
+    }
+    if (!dp) return head + "no reads over the site; " + m + " of " + nReads(n) + " in the window drawn";
+    if (dp <= m) return head + "all " + nReads(dp) + " over the site drawn, " + (m - dp) + " of " + others + " others";
+    return head + m + " of " + nReads(dp) + " over the site drawn (chosen by read name, not allele)" +
+           (others ? "; " + others + " more in the window not drawn" : "");
+  }
+
+  // The coverage track's scale, in the gutter: it counts the reads drawn, which says so when that is not all
+  function coverageLabel(max, m, n) {
+    return "[0–" + max + "]" + (num(m) !== null && num(n) !== null && m < n ? " drawn" : "");
+  }
+
+  // The legend of one drawn view, as data: {kind: "swatch" | "text" | "state", cls, text}. "state"
+  // is printed only (the controls it repeats are hidden in print). `meta` is PILEUP_META, unused
+  // until methylation adds its own keys
+  function legendItems(state, meta, hasGenes, siteRunDrawn) {
+    state = state || {};
+    var colourBy = state.colourBy || "strand", out = [];
+    var sw = function (c, t) { out.push({ kind: "swatch", cls: "pileup-sw pileup-sw--" + c, text: t }); };
+    var tx = function (t) { out.push({ kind: "text", cls: "", text: t }); };
+    if (colourBy === "haplotype") {
+      sw("hp1", "HP1"); sw("hp2", "HP2"); sw("hp0", "untagged (no HP tag)");
+    } else if (colourBy === "allele") {
+      sw("al-alt", "alt-like"); sw("al-ref", "reference"); sw("al-other", "other allele");
+      sw("al-off", "does not reach the site");
+    } else {
+      sw("fwd", "forward"); sw("rev", "reverse");
+    }
+    ["A", "C", "G", "T", "N"].forEach(function (b) { sw(b.toLowerCase(), b); });
+    sw("del", "deletion");
+    sw("ins", "insertion");
+    sw("alt-edge", "alt-like read (left edge)");
+    sw("other-edge", "other allele (grey left edge)");
+    sw("site", "the variant's bases (shaded band)");
+    if (siteRunDrawn) sw("hp-run", "homopolymer run at the site (underline)");
+    tx("pointed end = read ends here, in its direction; square end at the window edge = continues past it");
+    tx("MAPQ ≥20 solid · 1–19 faded · 0 faint · dashed = supplementary");
+    if (hasGenes) tx("gene: thick box = coding exon · thin = UTR / non-coding · line = intron, arrows along the strand");
+    var grouped = state.group !== false;
+    if (grouped) tx("Groups: HP1, HP2 from the phasing tag; untagged = not phased. Group counts are reads drawn.");
+    out.push({ kind: "state", cls: "", text: "Colour: " + optionText(COLOUR_BY, colourBy) + " · order: " +
+               optionText(ORDER_BY, state.sort) + " · " + (grouped ? "grouped by haplotype" : "not grouped") });
+    return out;
+  }
+
   var RULER_H = 22, REF_H = 18, SAMPLE_GAP = 10, LABEL_H = 15, COV_H = 30, GROUP_GAP = 5;
   var STRIP_H = 34, GENE_LANE_H = 17;
   function rowHeight(rows) { return Math.max(2, Math.min(7, Math.floor(300 / Math.max(rows, 1)))); }
 
-  // Vertical layout only (x depends on the container width): y of every block, row height per sample
+  // Vertical layout only (x depends on the container width): y of every block, row height per sample.
+  // opts: group, sort (groupReads), genes, dp = {t, n} reads over the site for the captions
   function layoutPileup(blob, opts) {
     // With gene models: a whole-transcript strip above the ruler (the first model, the variant's own
     // gene when it has one) and one lane per model under the reference. Without, the layout is unchanged
-    var genes = (opts && opts.genes) || [];
+    var genes = (opts && opts.genes) || [], dps = (opts && opts.dp) || {};
     var stripH = genes.length ? STRIP_H : 0, geneY = stripH + RULER_H + REF_H;
     var y = geneY + genes.length * GENE_LANE_H, samples = [];
     [["t", "Tumour"], ["n", "Normal"]].forEach(function (s) {
@@ -312,7 +410,7 @@
       if (!smp) return;
       var rows = (smp.r || []).length, h = rowHeight(rows), groups = groupReads(smp, opts);
       var n = num(smp.n) === null ? rows : num(smp.n), m = num(smp.m) === null ? rows : num(smp.m);
-      var out = { key: s[0], label: s[1] + " — " + n + " reads", n: n, m: m, rows: rows, rowH: h,
+      var out = { key: s[0], label: sampleCaption(smp, dps[s[0]], s[1]), n: n, m: m, rows: rows, rowH: h,
                   pitch: h + (h >= 4 ? 1 : 0), groups: groups, y: y + SAMPLE_GAP };
       out.covY = out.y + LABEL_H;
       out.covH = COV_H;
@@ -331,7 +429,9 @@
               groupReads: groupReads, coverage: coverage, layoutPileup: layoutPileup,
               homopolymerRun: homopolymerRun, siteRun: siteRun, siteSpan: siteSpan,
               modelOf: modelOf, genesFor: genesFor, clipModel: clipModel, locateInModel: locateInModel,
-              sitePos: sitePos, modelCaption: modelCaption };
+              sitePos: sitePos, modelCaption: modelCaption, readClass: readClass, readTitle: readTitle,
+              sampleCaption: sampleCaption, coverageLabel: coverageLabel, legendItems: legendItems,
+              runDrawn: runDrawn, COLOUR_BY: COLOUR_BY, ORDER_BY: ORDER_BY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -364,7 +464,7 @@
 
   // --- DOM -----------------------------------------------------------------------------------
   var GUTTER = 74;   // fits "untagged · 150" at 9 px
-  var state = { key: null, row: null, blob: null, token: 0, group: true, sort: "allele", width: 0 };
+  var state = { key: null, row: null, blob: null, token: 0, colourBy: "strand", group: true, sort: "allele", width: 0 };
   var dataMap = null, blobCache = {}, ui = null, resizeTimer = null;
 
   function el(name, attrs, parent, text) {
@@ -422,14 +522,20 @@
     var head = h("div", "pileup-panel__head", p);
     ui.title = h("div", "pileup-panel__title", head);
     var ctl = h("div", "pileup-panel__controls", head);
+    var select = function (label, opts, value) {
+      var l = h("label", "pileup-ctl", ctl, label + " "), s = h("select", null, l);
+      opts.forEach(function (o) { h("option", null, s, o[1]).value = o[0]; });
+      s.value = value;
+      return s;
+    };
+    ui.colour = select("Colour reads by:", COLOUR_BY, state.colourBy);
     var lab = h("label", "pileup-ctl", ctl);
+    lab.title = "HP1 and HP2 are the phasing tags on each read; untagged reads could not be phased";
     ui.group = h("input", null, lab);
     ui.group.type = "checkbox";
     ui.group.checked = state.group;
     lab.appendChild(document.createTextNode(" Group by haplotype"));
-    var sl = h("label", "pileup-ctl", ctl, "Sort: ");
-    ui.sort = h("select", null, sl);
-    ["allele", "start"].forEach(function (v) { h("option", null, ui.sort, v).value = v; });
+    ui.sort = select("Order:", ORDER_BY, state.sort);
     ui.prev = h("button", "pileup-btn", ctl, "‹ prev");
     ui.next = h("button", "pileup-btn", ctl, "next ›");
     ui.close = h("button", "pileup-btn pileup-btn--close", ctl, "close");
@@ -440,15 +546,8 @@
     ui.evidence = h("p", "pileup-panel__evidence", p);
     ui.notes = h("p", "pileup-panel__note", p);
     ui.plot = h("div", "pileup-panel__plot", p);
-    ui.legend = h("p", "pileup-legend", p);
-    [["fwd", "forward"], ["rev", "reverse strand"], ["a", "A"], ["c", "C"], ["g", "G"], ["t", "T"],
-     ["n", "N"], ["del", "deletion"], ["ins", "insertion"], ["alt-edge", "alt-like read"]].forEach(function (s) {
-      var it = h("span", "pileup-legend__item", ui.legend);
-      h("span", "pileup-sw pileup-sw--" + s[0], it);
-      it.appendChild(document.createTextNode(s[1]));
-    });
-    h("span", "pileup-legend__item", ui.legend, "MAPQ ≥20 solid · 1–19 faded · 0 faint · dashed = supplementary");
-    if (window.PILEUP_GENES) h("span", "pileup-legend__item", ui.legend, "gene: thick box = coding exon · thin = UTR / non-coding · line = intron, arrows along the strand");
+    ui.legend = h("p", "pileup-legend", p);   // filled per redraw (legendItems)
+    ui.colour.addEventListener("change", function () { state.colourBy = ui.colour.value; redraw(); });
     ui.group.addEventListener("change", function () { state.group = ui.group.checked; redraw(); });
     ui.sort.addEventListener("change", function () { state.sort = ui.sort.value; redraw(); });
     ui.prev.addEventListener("click", function () { step(-1); });
@@ -511,13 +610,7 @@
     got.then(function (blob) {
       if (token !== state.token) return;
       state.blob = blob;
-      var notes = cautions.slice();
-      [["t", "tumour"], ["n", "normal"]].forEach(function (s) {
-        var x = blob[s[0]];
-        if (x && num(x.m) !== null && num(x.n) !== null && x.m < x.n) notes.push("Showing " + x.m + " of " + x.n + " " + s[1] + " reads.");
-      });
-      say(ui.notes, notes.filter(Boolean).join(" "));
-      redraw();
+      redraw();   // how many reads are drawn is in each sample's caption
       if (!stepping) reveal(p);   // again, now that the plot has its height
     }).catch(function (err) {
       if (token === state.token) msg.textContent = "Could not unpack the read view (" + err.message + ").";
@@ -570,10 +663,22 @@
     if (!ui || !state.blob) return;
     state.width = Math.floor(ui.plot.clientWidth);
     ui.plot.textContent = "";
+    var ev = evidenceFor(state.key).entry || {};
+    var lay = layoutPileup(state.blob, { group: state.group, sort: state.sort,
+                                         genes: genesFor(window.PILEUP_GENES, state.key),
+                                         dp: { t: ev.t_dp, n: ev.n_dp } });
+    ui.plot.appendChild(drawPileup(state.blob, lay, Math.max(320, state.width || 800)));
+    drawLegend(legendItems(state, meta(), lay.genes.length > 0, runDrawn(siteRun(state.blob))));
+  }
+
+  function drawLegend(items) {
+    ui.legend.textContent = "";
+    items.forEach(function (it) {
+      var n = h("span", "pileup-legend__item" + (it.kind === "state" ? " pileup-legend__state" : ""), ui.legend);
+      if (it.kind === "swatch") h("span", it.cls, n);
+      n.appendChild(document.createTextNode(it.text));
+    });
     ui.legend.hidden = false;
-    ui.plot.appendChild(drawPileup(state.blob, layoutPileup(state.blob, { group: state.group, sort: state.sort,
-                                                                         genes: genesFor(window.PILEUP_GENES, state.key) }),
-                                   Math.max(320, state.width || 800)));
   }
 
   function drawPileup(blob, lay, W) {
@@ -603,14 +708,14 @@
       else el("rect", { x: X(i), y: ry + 3, width: r1(Math.max(px, 0.6)), height: 9, "class": baseCls(b) }, rg);
     }
     var run = siteRun(blob);
-    if (run[1] - run[0] >= 2) el("line", { x1: X(run[0]), x2: X(run[1] + 1), y1: ry + 15, y2: ry + 15, "class": "pileup-hp-run" }, rg);
+    if (runDrawn(run)) el("line", { x1: X(run[0]), x2: X(run[1] + 1), y1: ry + 15, y2: ry + 15, "class": "pileup-hp-run" }, rg);
 
     (lay.genes || []).forEach(function (m, k) { drawGene(svg, m, blob, lay.geneY + k * lay.geneLaneH, L, X, px, W); });
 
     lay.samples.forEach(function (s) {
       var smp = blob[s.key], sg = el("g", { "class": "pileup-sample pileup-sample--" + s.key }, svg);
       if (s.key !== lay.samples[0].key) el("line", { x1: 0, x2: W, y1: s.y - 4.5, y2: s.y - 4.5, "class": "pileup-sep" }, sg);
-      el("text", { x: 2, y: s.y + 11, "class": "pileup-sample-label" }, sg, s.label + (s.m < s.n ? " (" + s.m + " shown)" : ""));
+      el("text", { x: 2, y: s.y + 11, "class": "pileup-sample-label" }, sg, s.label);
       drawCoverage(sg, coverage(smp, L), s, X, px, blob);
       var lastLabel = -Infinity;
       s.groups.forEach(function (gr) {
@@ -684,12 +789,12 @@
   function drawCoverage(parent, cov, s, X, px, blob) {
     var max = 0, g = el("g", { "class": "pileup-coverage" }, parent), base = s.covY + s.covH;
     cov.forEach(function (c) { if (c.depth > max) max = c.depth; });
-    el("text", { x: 2, y: s.covY + 9, "class": "pileup-gutter-label" }, g, "[0–" + max + "]");
+    el("text", { x: 2, y: s.covY + 9, "class": "pileup-gutter-label" }, g, coverageLabel(max, s.m, s.n));
     if (!max) return;
-    var w = r1(Math.max(px - (px >= 4 ? 1 : 0), 0.6));
+    var w = r1(Math.max(px - (px >= 4 ? 1 : 0), 0.6)), pre = s.m < s.n ? "drawn reads: " : "";
     cov.forEach(function (c, i) {
       if (!c.depth) return;
-      var tip = (blob.s + i).toLocaleString("en-US") + ": depth " + c.depth + " · ref " + c.ref +
+      var tip = pre + (blob.s + i).toLocaleString("en-US") + ": depth " + c.depth + " · ref " + c.ref +
                 " · A " + c.A + " C " + c.C + " G " + c.G + " T " + c.T + (c.N ? " N " + c.N : "") + " · del " + c.del;
       var stack = (c.depth - c.ref) / c.depth >= NONREF_STACK, bar = el("g", null, g), y = base;
       el("title", null, bar, tip);
@@ -703,12 +808,6 @@
     });
   }
 
-  function readTitle(rd) {
-    var f = rd[2] | 0, hp = hpOf(rd);
-    return [(f & 1) ? "Reverse strand" : "Forward strand", "MAPQ " + rd[3], hp ? "HP" + hp : "untagged",
-            ALLELE_NAME[rd[5]] || "allele unknown"].concat(f & 2 ? ["supplementary"] : []).join(" · ");
-  }
-
   function segPath(x0, x1, y, hh, left, right) {
     var a = Math.min(4, hh * 0.6, (x1 - x0) / 3), m = r1(y + hh / 2), l = left ? a : 0, r = right ? a : 0;
     return "M" + r1(x0 + l) + "," + y + "H" + r1(x1 - r) +
@@ -717,10 +816,8 @@
   }
 
   function drawRead(parent, rd, X, px, y, hh, blob) {
-    var st = rd[0], en = rd[1], f = rd[2] | 0, mq = Number(rd[3]), rev = !!(f & 1);
-    var cls = "pileup-read pileup-read--" + (rev ? "rev" : "fwd") + (f & 2 ? " pileup-read--supp" : "") +
-              (mq >= 20 ? "" : mq >= 1 ? " pileup-mq-low" : " pileup-mq-zero") + (rd[5] === 2 ? " pileup-read--alt" : "");
-    var g = el("g", { "class": cls }, parent);
+    var st = rd[0], en = rd[1], f = rd[2] | 0, rev = !!(f & 1);
+    var g = el("g", { "class": readClass(rd, state.colourBy, false) }, parent);
     el("title", null, g, readTitle(rd));
     var dels = [], marks = [];
     eachOp(rd[6], function (off, val) {
@@ -754,7 +851,9 @@
       el("rect", { x: X(off), y: y, width: r1(Math.max(px, 1)), height: hh, "class": "pileup-mm " + baseCls(v) }, g);
       if (letters) el("text", { x: X(off + 0.5), y: y + hh - 0.8, "text-anchor": "middle", "class": "pileup-mm-letter" }, g, v.toUpperCase());
     });
+    // Left-edge accents in every colour mode: alt-like in the site colour, other allele in grey
     if (rd[5] === 2) el("rect", { x: X(st), y: y, width: 2, height: hh, "class": "pileup-alt-edge" }, g);
+    else if (rd[5] === 3) el("rect", { x: X(st), y: y, width: 2, height: hh, "class": "pileup-other-edge" }, g);
   }
 
   // --- Wiring: delegated, since #snv-table may not exist yet when this script runs ------------
