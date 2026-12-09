@@ -110,6 +110,9 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
                   --sample-dir as <sample-id>_{tumor,normal}.{cram,bam}).
 --pileup          none | key | slim  (default: slim when --fasta is given, otherwise none).
                   Which small variants get an embedded read view. See Read views.
+--pileup-mods     auto | none | a comma list of 5mC, 5hmC, 6mA  (default: auto). Per-read
+                  methylation calls (MM/ML tags) in the read views: auto embeds every one of
+                  the three the alignments carry, a list only those, none leaves them out.
 --pileup-window   Bases shown either side of the variant, 10–500 (default: 50).
 --pileup-max-reads  Reads drawn per sample in a read view (default: 150).
 --pileup-max-variants  Most variants reads are extracted for (default: 1000).
@@ -711,6 +714,49 @@ is matched by position, not by transcript id, so it **need not be the transcript
 c./p. notation is on** (on CHM13, VEP and the RefSeq models do not share ids at all): the
 caption names the transcript drawn, the table's `transcript` column the one annotated.
 
+**Methylation.** When the alignments carry base-modification tags (`MM`/`ML`, written by
+the basecaller: typically 5mC and 5hmC on ONT, 5mC and Fiber-seq 6mA on PacBio), each
+read's calls of **5mC, 5hmC and 6mA** in the window are embedded with it
+(`--pileup-mods auto`, the default). Whether an alignment carries them is decided by reading its first 200 reads over
+the windows of the first 5 variants: if none has an `MM` tag, that alignment is read
+exactly as without this feature, so an alignment whose tags only start further along is
+treated as untagged; if the check itself fails, the calls are looked for anyway.
+`--pileup-mods 5mC,6mA` (any of the three names, any case) keeps only those codes;
+`--pileup-mods none` embeds none. Other modification codes are counted in the footnote and
+not drawn.
+
+Above the plot a **Methylation** tick appears for each code that has calls somewhere in the
+report; all are off when the report opens. While one is ticked:
+
+- every call of that code is a small mark on its read, on the base it was called on — a
+  CpG call on a reverse-strand read sits on the CpG's G, not its C;
+- magenta = modified (probability ≥ 50 %), cyan = unmodified (the probability left after
+  every modification of that base is ≥ 50 %), a grey outline = uncertain, or a different
+  modification of the same base dominates (5mC ticked on a base called 5hmC is not shown as
+  unmethylated). Paler marks are less certain (steps at 50, 60 and 80 %). The probability
+  is stored in ten bins of 10 %;
+- with 5mC and 5hmC both ticked, a mark is split: 5mC in the upper half, 5hmC in the lower;
+  rows too thin to split show the likelier one;
+- the read bodies turn grey and *Colour reads by* is disabled, so the marks stand out;
+  grouping, the alt-like edge and mapping-quality shading stay;
+- the legend says what an unmarked base means. The basecaller writes each code in one of
+  two modes: `?` — a base without a mark was **not called** — or `.` — a base without a
+  mark was **called unmodified** (Fiber-seq 6mA is usually written this way). The legend
+  follows the tumour's tags (the normal's when the tumour has none); a code written both
+  ways, or whose mode could not be read, counts as `?`.
+
+A view whose methylation could not be embedded says so under the plot, and never draws as
+unmethylated: *"Methylation left out of this view (size budget)"*, or *"Methylation could
+not be read for this view"*. The second happens when samtools rejects a read's `ML` tag:
+samtools then stops on the whole run, so the reads of that batch of up to 50 variants are
+extracted again without methylation, and every view in it says so. A sample whose
+alignment carries no tags, and a window without calls of a ticked code, are noted too. The
+*Read views* footnote states which codes are embedded, on how many views and at what size,
+or why none are. Reading the calls needs a samtools whose `mpileup` has `--output-mods`
+and `--no-output-ins-mods` (`--output-mods` arrived in 1.14; the container ships 1.21);
+with an older one the reads are drawn as before and the footnote says methylation could
+not be read.
+
 **How reads are counted.** No base-quality or mapping-quality filter is applied, and
 supplementary alignments count, so the numbers can differ from the caller's VAF and depth;
 the *Read views* footnote under the table says for how many variants they differ by more
@@ -725,11 +771,21 @@ reference nor alt. A variant whose extraction failed shows `n/a`, never zero rea
 the whole reads a genome-browser embed would carry. A table of 652 variants added 0.75 MB
 (5.3 to 6.1 MB) and about 20 s to a COLO829 ONT render.
 
+Methylation adds to both. Measured on one batch of 50 variants of COLO829-ONT (one chunk,
+not a full render): the samtools step took 13 % longer (2.45 s to 2.78 s) and the embedded
+views 46 % more, about 0.2 kB per view; a view over a CpG-dense window can carry up to
+~2 kB of calls. Within `--pileup-max-mb`, methylation gives way first: a view that does
+not fit with its calls is embedded without them (and says so), and only when it does not
+fit even then does it keep its counts alone.
+
 **What the HTML then contains.** Read-level data from the patient: per read its extent in
-the window, strand, mapping quality, haplotype and differences from the reference. Read
-names, base qualities, methylation tags and phase-set ids are not embedded. The flanking
-sequence can still reveal germline variants, so treat a report with read views as you would
-the alignments' region around each reported variant. `--pileup none` leaves them out.
+the window, strand, mapping quality, haplotype, differences from the reference and, where
+the alignments carry them, its methylation calls (unless `--pileup-mods none`). Read names,
+base qualities and phase-set ids are not embedded, and when samtools rejects a read's
+methylation tags the read name in its error is removed before the footnote quotes it. The
+flanking sequence can still reveal germline variants, so treat a report with read views as
+you would the alignments' region around each reported variant. `--pileup none` leaves them
+out.
 
 ## Gene panels
 
@@ -861,9 +917,11 @@ may be a *merged* multi-caller VCF carrying germline calls (DeepVariant, Clair3)
 somatic ones, tagged in `INFO/CALLER`; the report then keeps only `PASS` records from a
 somatic caller (ClairS, ClairS-TO, DeepSomatic). Both formats are detected automatically.
 
-### Not covered: methylation
+### Not covered: a methylation section
 
-There is no methylation section. The only methylation output the pipeline publishes is
+Per-read methylation calls around each small variant are shown in the
+[read views](#read-views), read from the alignments' `MM`/`ML` tags. There is no
+genome-wide methylation section. The only methylation output the pipeline publishes is
 `methylation/<type>/modkit_pileup/<id>.bed.gz` — measured at 38–42 GB gzipped per sample,
 unfiltered and with no tabix index, which cannot be read at render time.
 
@@ -968,4 +1026,4 @@ lrsomatic_report/
 ## Roadmap
 
 - Cohort report (oncoprint, recurrence tables across multiple samples)
-- Methylation, once the pipeline publishes an indexed pileup (see above)
+- A genome-wide methylation section, once the pipeline publishes an indexed pileup (see above)
