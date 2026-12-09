@@ -57,11 +57,11 @@ if (!is.null(HMF$failed$small)) {
     r = sm[i]
     tags$tr(
       tags$td(class = "cna-genes__gene", r$gene),
+      tags$td(role_label(r$role)),
       tags$td(class = "cna-genes__locus", paste0(r$chrom, ":", hmf_bp(r$pos), " ", r$ref, ">", r$alt)),
       tags$td(if (is.na(r$hgvsp)) "" else r$hgvsp),
       tags$td(if (is.na(r$effect)) gsub(",", ", ", r$consequence, fixed = TRUE) else r$effect),
       tags$td(if (nzchar(r$hotspot)) r$hotspot else ""),
-      tags$td(if (is.na(r$role)) "" else r$role),
       tags$td(class = "cna-genes__num", hmf_fmt(r$vaf, 2)),
       tags$td(if (isTRUE(r$in_panel_region)) "yes" else ""),
       tags$td(hmf_status(r$reported), tags$span(class = "cna-genes__span-from", r$reason))
@@ -70,7 +70,7 @@ if (!is.null(HMF$failed$small)) {
   tagList(
     tags$p(class = "hmf-count", paste0(n_rep, " reportable of ", nrow(sm), " candidate variant",
                                        if (nrow(sm) == 1) "" else "s", ".")),
-    hmf_table(c("Gene", "Variant", "Protein", "HMF effect", "Hotspot", "Role", "VAF",
+    hmf_table(c("Gene", "Role", "Variant", "Protein", "HMF effect", "Hotspot", "VAF",
                 "Panel region", "Status"), trs)
   )
 }
@@ -96,16 +96,16 @@ if (!is.null(HMF$failed$cn)) {
     tags$tr(
       `data-gene` = toupper(r$gene), `data-source` = r$source,
       tags$td(class = "cna-genes__gene", r$gene),
+      tags$td(role_label(r$role)),
       tags$td(class = "cna-genes__locus", paste0(r$chrom, ":", hmf_bp(r$start), "–", hmf_bp(r$end))),
       tags$td(tags$span(class = paste0("cna-call cna-call--", if (r$call == "DEL") "homozygous-deletion" else "amplification"), r$call)),
       tags$td(class = "cna-genes__source", r$source),
       tags$td(class = "cna-genes__num", if (is.na(r$min_cn)) "–" else if (r$min_cn == r$max_cn) hmf_fmt(r$min_cn) else paste0(hmf_fmt(r$min_cn), "–", hmf_fmt(r$max_cn))),
       tags$td(class = "cna-genes__num", hmf_fmt(r$threshold)),
-      tags$td(if (is.na(r$role)) "" else r$role),
       tags$td(class = "cna-genes__source", r$note)
     )
   })
-  hmf_filtered(hmf_table(c("Gene", "Exons", "Call", "Source", "Total CN", "AMP threshold", "Role", "Note"), trs),
+  hmf_filtered(hmf_table(c("Gene", "Role", "Exons", "Call", "Source", "Total CN", "AMP threshold", "Note"), trs),
                cn$source)
 }
 ```
