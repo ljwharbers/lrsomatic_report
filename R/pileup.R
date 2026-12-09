@@ -941,7 +941,7 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
                     n_blobs = length(blobs), n_over_budget = n_over, bytes = bytes, seconds = secs,
                     n_compared = sum(cmp), n_disagree = n_disagree, failures = unique(failures),
                     n_mods_dropped = mods$n_dropped, bytes_mods = mods$bytes),
-       bams = bams, fasta = fasta)
+       bams = bams, fasta = fasta, locate_problems = loc$problems)
 }
 
 # What PILEUP_META.mods and the footnote say about methylation. `pre` is the off/unsupported verdict reached before extraction, `flag` which alignments were read with the flags, `M` what was embedded. ok needs at least one embedded call; flags on, nothing embedded and a read that failed is "failed"; flags on, nothing embedded and nothing failed is "absent" with a reason saying why (the alignments may well carry calls), absent without a reason only when no alignment carries MM tags
@@ -1093,6 +1093,9 @@ pileup_footnote = function(P) {
                         n(s$n_over_budget), format(m$max_mb)) else ""),
       pileup_gene_note(P$genes),
       pileup_mods_note(P$mods),
+      # e.g. a normal named for another sample, ignored: the views are then tumour-only, and the reader must know why
+      if (length(P$locate_problems) > 0) tags$span(class = "table-footnote__warn",
+        paste0("Alignments not used: ", paste(P$locate_problems, collapse = "; "), ".")),
       if (s$n_failed > 0) tags$span(class = "table-footnote__warn",
         sprintf("Extraction failed for %s variants (%s); they show no read evidence, which is not the same as no alt reads.",
                 n(s$n_failed), paste(s$failures, collapse = "; "))),

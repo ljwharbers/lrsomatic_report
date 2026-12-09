@@ -430,6 +430,18 @@ test_that("alignments are found under the sample directory by sample id", {
   expect_equal(basename(pileup_locate(d, "Z", normal = file.path(d, "bamfiles", "S_normal.cram"))$normal), "S_normal.cram")
 })
 
+test_that("a normal named for another sample is not read, and the footnote says so", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })())
+  fx$write_aln(fx$tum, "S_tumor")
+  fx$write_aln(fx$nor, "Q_normal")
+  P = suppressMessages(build_pileups(fx$vt, list(), NULL, list(fasta = fx$fa),
+                                     list(sample_dir = fx$dir, sample_id = "S")))
+  expect_equal(P$status, "ok")
+  expect_equal(names(P$bams), "tumour")
+  expect_match(as.character(pileup_footnote(P)), "Alignments not used: Q_normal.bam is not named for sample S", fixed = TRUE)
+})
+
 test_that("a tumour alignment that cannot be read marks its variants failed in what is embedded", {
   skip_if(!pileup_have_samtools(), "samtools not on the PATH")
   fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })())

@@ -647,7 +647,9 @@ render) when one is missing or wrong:
 - `samtools` on the `PATH` (in the container image; 1.15 or newer);
 - the alignments, indexed: `<sample-id>_tumor.{cram,bam}` and, for a matched run,
   `<sample-id>_normal.{cram,bam}` anywhere under `--sample-dir` (the pipeline publishes them
-  in `bamfiles/`), or `--tumour-bam` / `--normal-bam`;
+  in `bamfiles/`), or `--tumour-bam` / `--normal-bam`. A file named for another sample is
+  never used, even when it is the only one there: it is named in the footnote instead, since
+  it would embed another person's reads or give wrong normal counts;
 - the FASTA those reads were aligned to, with its `.fai`. The contig lengths in the
   alignment header are checked against it, because a FASTA of another assembly would decode
   a BAM without error and draw false mismatches.
