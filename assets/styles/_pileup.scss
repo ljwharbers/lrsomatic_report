@@ -30,6 +30,10 @@
   --pileup-al-other:   #ecd9a6;
   --pileup-al-off:     #eceef1; // reads that do not reach the site
   --pileup-other-edge: #6b7280; // left-edge accent of other-allele reads
+  // Methylation marks: magenta / cyan keep clear of the A/C/G/T colours, grey outline = ambiguous
+  --pileup-mod-hi:     #b8127f; // modified (P >= 0.5 for the ticked code)
+  --pileup-mod-lo:     #1596ad; // unmodified
+  --pileup-mod-amb:    #7b818a; // uncertain, or another modification of the same base
 }
 
 @include dark-mode {
@@ -57,6 +61,10 @@
   --pileup-al-other:   #6b5a2c;
   --pileup-al-off:     #33373d;
   --pileup-other-edge: #aab1bb;
+  --pileup-mod-hi:     #ff6ad5;
+  // Not #4fd0e4: that sat 6 ΔE from the dark alt-edge accent (#5cc7e0)
+  --pileup-mod-lo:     #5af0d8;
+  --pileup-mod-amb:    #aab1bb;
 }
 
 // ── The `reads` cell ──
@@ -136,6 +144,17 @@
   input[type="checkbox"] { accent-color: var(--color-primary); }
 }
 .pileup-ctl { margin: 0; cursor: pointer; user-select: none; color: var(--color-text-muted); }
+.pileup-ctl__hint { font-style: italic; }
+.pileup-ctl select:disabled { opacity: 0.55; cursor: default; }
+// "Methylation:" and its ticks, one group so they wrap together
+.pileup-mods {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.55rem;
+  cursor: default;
+}
+.pileup-mods__opt { margin: 0; cursor: pointer; }
 .pileup-btn {
   padding: 0.05rem 0.55rem;
   border: 1px solid var(--color-border);
@@ -203,6 +222,26 @@
   .pileup-alt-edge { fill: var(--pileup-alt-edge); fill-opacity: 1; }
   .pileup-other-edge { fill: var(--pileup-other-edge); fill-opacity: 1; }
 
+  // Methylation (pileup.js drawMods): bodies neutral while any code is ticked (readClass already
+  // drops the colour class; this keeps it so whatever else is on the read), marks by class only.
+  // A mark's own fill-opacity replaces the read's inherited MAPQ fade, so the fade is multiplied in
+  &.pileup-svg--mods .pileup-body { fill: var(--pileup-neutral); }
+  .pileup-mod--hi { fill: var(--pileup-mod-hi); }
+  .pileup-mod--lo { fill: var(--pileup-mod-lo); }
+  .pileup-mod--c3 { fill-opacity: 1; }
+  .pileup-mod--c2 { fill-opacity: 0.7; }
+  .pileup-mod--c1 { fill-opacity: 0.45; }
+  .pileup-mq-low .pileup-mod--c3  { fill-opacity: 0.55; }
+  .pileup-mq-low .pileup-mod--c2  { fill-opacity: 0.385; }
+  .pileup-mq-low .pileup-mod--c1  { fill-opacity: 0.25; }
+  .pileup-mq-zero .pileup-mod--c3 { fill-opacity: 0.25; }
+  .pileup-mq-zero .pileup-mod--c2 { fill-opacity: 0.175; }
+  .pileup-mq-zero .pileup-mod--c1 { fill-opacity: 0.11; }
+  // Hollow whatever confidence class it carries
+  .pileup-mod--amb { fill: none; stroke: var(--pileup-mod-amb); stroke-width: 0.7; }
+  .pileup-mq-low .pileup-mod--amb  { stroke-opacity: 0.55; }
+  .pileup-mq-zero .pileup-mod--amb { stroke-opacity: 0.25; }
+
   .pileup-site {
     fill: var(--pileup-site);
     fill-opacity: 0.13;
@@ -269,6 +308,12 @@
   &--del { height: 2px; background: var(--pileup-del); }
   &--ins { width: 3px; height: 0.75rem; background: var(--pileup-ins); }
   &--alt-edge { width: 3px; height: 0.75rem; background: var(--pileup-alt-edge); }
+  &--neutral { background: var(--pileup-neutral); }
+  // Narrower than a base swatch, like the inset marks they stand for
+  &--mod-hi, &--mod-lo, &--mod-amb { width: 0.5rem; height: 0.5rem; border-radius: 1px; }
+  &--mod-hi { background: var(--pileup-mod-hi); }
+  &--mod-lo { background: var(--pileup-mod-lo); }
+  &--mod-amb { background: none; box-shadow: inset 0 0 0 1px var(--pileup-mod-amb); }
 }
 
 // ── Print: what is open on screen prints, without its controls, in colour ──

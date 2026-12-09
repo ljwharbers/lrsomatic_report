@@ -5,9 +5,15 @@
 //   window.PILEUP_INDEX  {"chr7:140753336:A>T": [counts named by META.fields], ...}
 //   #pileup-data         inert JSON {key: base64 of zlib-deflated blob JSON}, parsed on first use
 //   #pileup-panel        the host <section> under #snv-table, filled here
-// A blob is {v, k, c, s, r, site: [offset, type, alt, len], t: {n, m, r: [read]}, n: same | null};
-// read = [st, en, flags (1 rev, 2 supp, 4 continues left, 8 continues right), mapq, hp, allele, ops],
+// A blob is {v, k, c, s, r, site: [offset, type, alt, len], t: {n, m, mods?, r: [read]}, n: same | null};
+// read = [st, en, flags (1 rev, 2 supp, 4 continues left, 8 continues right), mapq, hp, allele, ops, mods?],
 // ops a flat [off, val, ...] list: "A" mismatch, -3 deletion starting at off, "+TT"/"+12" insertion after off.
+// Methylation (blob v 2, blobSupported()): a sample's `mods` is absent (not extracted), the code lists
+// per base family ({"C": ["m", "h"], "A": ["a"]}; {} = none in this window), or "budget" / "error".
+// A read with calls has an 8th element, one group per family: [family, off, q..., off, q..., ...], one
+// q per code in the sample's order for that family: 0-9 probability bin (q >= 5 <=> P >= 0.5), -1 =
+// that code was not printed there. Calls sit on their own base (a reverse read's CpG call is on the G).
+// PILEUP_META.mods = {status: ok | absent | unsupported | off | failed, samples, calls, views, reason}.
 // Allele classes are decided in R and never re-derived here. Everything is a no-op without
 // window.PILEUP_INDEX, since reports without read views inline the same script. Pure helpers are
 // exported for tests/js/test-pileup.js; the DOM half only runs when a document exists.
@@ -326,10 +332,115 @@
     return cls.join(" ");
   }
 
-  function readTitle(rd) {
+  // --- methylation (blob v 2) ----------------------------------------------------------------------
+  var MOD_ORDER = ["m", "h", "a"];
+  var MOD_LABEL = { m: "5mC", h: "5hmC", a: "6mA" };
+  var MOD_BASE = { m: "C", h: "C", a: "A" };
+  var MOD_MODE_TEXT = { "?": "no mark = no call", ".": "no mark = called unmodified by the caller" };
+  function modLabel(c) { return MOD_LABEL[c] || c; }
+
+  // v 1: no methylation; v 2: methylation keys. Anything newer is drawn by nothing here
+  function blobSupported(blob) { return !!blob && typeof blob === "object" && (blob.v === 1 || blob.v === 2); }
+  function isLayout(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
+  function modsMeta(meta) { return meta && isLayout(meta.mods) ? meta.mods : null; }
+
+  // The codes a reader can tick: m, h, a in that order, only those with calls somewhere in the report
+  function modCodes(meta) {
+    var mm = modsMeta(meta);
+    if (!mm || mm.status !== "ok" || !isLayout(mm.calls)) return [];
+    return MOD_ORDER.filter(function (c) { return Number(mm.calls[c]) > 0; });
+  }
+  // Ticked, by value (unticking leaves a false entry), in modCodes() order
+  function tickedCodes(state, meta) {
+    var on = (state && state.mods) || {};
+    return modCodes(meta).filter(function (c) { return on[c] === true; });
+  }
+  // The panel's one line when methylation was looked for and could not be read; nothing for off/absent
+  function modStatusNote(meta) {
+    var mm = modsMeta(meta);
+    if (!mm || (mm.status !== "unsupported" && mm.status !== "failed")) return null;
+    var why = mm.reason ? String(mm.reason).trim().replace(/\.+$/, "") : "";
+    return "Methylation calls could not be read" + (why ? " (" + why + ")" : "") +
+           " — this is not the same as unmethylated.";
+  }
+
+  // The family a code travels in, and its place among that family's codes
+  function modFamily(layout, code) {
+    if (!isLayout(layout)) return null;
+    for (var f in layout) {
+      if (!Object.prototype.hasOwnProperty.call(layout, f) || !Array.isArray(layout[f])) continue;
+      var at = layout[f].indexOf(code);
+      if (at >= 0) return { base: f, codes: layout[f], at: at };
+    }
+    return null;
+  }
+  // One read's calls for one code: [{off, q, other, canon}]. q is -1 where only a sibling code of the
+  // family was printed. Probabilities are bin midpoints, (q + 0.5) / 10, summed in twentieths so that
+  // 1 - 0.95 is 0.05 and not 0.050000000000000044: other = the siblings', canon = what is left unmodified
+  function readMods(rd, layout, code) {
+    var fam = modFamily(layout, code), out = [];
+    if (!fam || !rd || !Array.isArray(rd[7])) return out;
+    var k = fam.codes.length;
+    rd[7].forEach(function (grp) {
+      if (!Array.isArray(grp) || grp[0] !== fam.base) return;
+      for (var i = 1; i + k < grp.length; i += k + 1) {
+        var all = 0, sib = 0, printed = false;
+        for (var j = 0; j < k; j++) {
+          var q = Number(grp[i + 1 + j]);
+          if (!(q >= 0)) continue;
+          printed = true;
+          all += 2 * q + 1;
+          if (j !== fam.at) sib += 2 * q + 1;
+        }
+        if (!printed) continue;
+        var own = Number(grp[i + 1 + fam.at]);
+        out.push({ off: Number(grp[i]), q: own >= 0 ? own : -1, other: sib / 20, canon: Math.max(0, 20 - all) / 20 });
+      }
+    });
+    return out;
+  }
+  // hi: the code itself at P >= 0.5; lo: unmodified at >= 0.5; amb: neither, or the code was not printed
+  // here (only a sibling was), or a sibling dominates (5mC ticked on a 5hmC base is not "unmethylated").
+  // conf bins the deciding probability: 3 >= 0.8, 2 >= 0.6, 1 >= 0.5; amb draws as an outline, conf 1
+  function modClass(e) {
+    var q = e ? Number(e.q) : -1;
+    if (q >= 5) return { kind: "hi", conf: q >= 8 ? 3 : q >= 6 ? 2 : 1 };
+    var c = q >= 0 ? Math.round(Number(e.canon) * 20) : -1;
+    if (c >= 10) return { kind: "lo", conf: c >= 16 ? 3 : c >= 12 ? 2 : 1 };
+    return { kind: "amb", conf: 1 };
+  }
+  // One sample's note while codes are ticked, or null. label is "Tumour" / "Normal"
+  function modNote(sample, label, ticked, meta) {
+    if (!sample || !ticked || !ticked.length) return null;
+    var lay = sample.mods, who = String(label || "").toLowerCase();
+    if (lay === "budget") return "Methylation left out of this view (size budget).";
+    if (lay === "error") return "Methylation could not be read for this view.";
+    if (lay === undefined || lay === null) {
+      var mm = modsMeta(meta);
+      return mm && mm.status === "ok" ? "The " + who + " alignment carries no methylation calls." : null;
+    }
+    if (!isLayout(lay)) return null;
+    var missing = ticked.filter(function (c) { return !modFamily(lay, c); });
+    return missing.length ? "No " + missing.map(modLabel).join(" or ") + " calls on the " + who +
+                            " reads in this window." : null;
+  }
+  // "5mC: 6 calls, 5 ≥ 50%" per ticked code, for the read's hover title
+  function modSummary(rd, layout, codes) {
+    if (!isLayout(layout)) return [];
+    return (codes || []).map(function (c) {
+      var calls = readMods(rd, layout, c).filter(function (e) { return e.q >= 0; });
+      var hi = calls.filter(function (e) { return e.q >= 5; }).length;
+      return modLabel(c) + ": " + (calls.length ? calls.length + (calls.length === 1 ? " call, " : " calls, ") +
+                                   hi + " ≥ 50%" : "no calls");
+    });
+  }
+
+  // layout / codes only while methylation is ticked: the sample's `mods` and tickedCodes()
+  function readTitle(rd, layout, codes) {
     var f = rd[2] | 0, hp = hpOf(rd);
     return [(f & 1) ? "Reverse strand" : "Forward strand", "MAPQ " + rd[3], hp ? "HP" + hp : "untagged",
-            ALLELE_NAME[rd[5]] || "allele unknown"].concat(f & 2 ? ["supplementary"] : []).join(" · ");
+            ALLELE_NAME[rd[5]] || "allele unknown"].concat(f & 2 ? ["supplementary"] : [],
+                                                         modSummary(rd, layout, codes)).join(" · ");
   }
 
   function nReads(k) { return k + (k === 1 ? " read" : " reads"); }
@@ -360,15 +471,48 @@
     return "[0–" + max + "]" + (num(m) !== null && num(n) !== null && m < n ? " drawn" : "");
   }
 
+  // How a code's unmarked positions read, from the tumour's MM mode, else the normal's ("?" or ".")
+  function modMode(meta, code) {
+    var s = (modsMeta(meta) || {}).samples || {};
+    var t = s.t && s.t[code], n = s.n && s.n[code];
+    return MOD_MODE_TEXT[t] ? t : MOD_MODE_TEXT[n] ? n : null;
+  }
+  // The methylation part of the legend, for the ticked codes
+  function modLegend(codes, meta, sw, tx) {
+    codes.forEach(function (c) { sw("mod-hi", modLabel(c) + " modified"); sw("mod-lo", modLabel(c) + " unmodified"); });
+    sw("mod-amb", "uncertain or another modification (grey outline)");
+    tx("paler = less certain");
+    var byBase = {};
+    codes.forEach(function (c) { (byBase[MOD_BASE[c]] = byBase[MOD_BASE[c]] || []).push(c); });
+    Object.keys(byBase).forEach(function (b) {
+      var cs = byBase[b];
+      if (cs.length > 1) {
+        tx(cs.map(modLabel).join(" upper, ") + " lower half of a mark; thin rows show the likelier one");
+      }
+    });
+    var byMode = {}, modes = [];
+    codes.forEach(function (c) {
+      var m = modMode(meta, c);
+      if (!m) return;
+      if (!byMode[m]) { byMode[m] = []; modes.push(m); }
+      byMode[m].push(modLabel(c));
+    });
+    modes.forEach(function (m) { tx(byMode[m].join(", ") + ": " + MOD_MODE_TEXT[m]); });
+    if (byBase.C) tx("on reverse-strand reads a CpG's call sits on its G");
+  }
+
   // The legend of one drawn view, as data: {kind: "swatch" | "text" | "state", cls, text}. "state"
-  // is printed only (the controls it repeats are hidden in print). `meta` is PILEUP_META, unused
-  // until methylation adds its own keys
+  // is printed only (the controls it repeats are hidden in print). `meta` is PILEUP_META; the
+  // ticked methylation codes come from state.mods. While any is ticked the read bodies are neutral,
+  // so the colour mode's swatches give way to one neutral swatch
   function legendItems(state, meta, hasGenes, siteRunDrawn) {
     state = state || {};
-    var colourBy = state.colourBy || "strand", out = [];
+    var colourBy = state.colourBy || "strand", out = [], codes = tickedCodes(state, meta);
     var sw = function (c, t) { out.push({ kind: "swatch", cls: "pileup-sw pileup-sw--" + c, text: t }); };
     var tx = function (t) { out.push({ kind: "text", cls: "", text: t }); };
-    if (colourBy === "haplotype") {
+    if (codes.length) {
+      sw("neutral", "read (grey while methylation is shown)");
+    } else if (colourBy === "haplotype") {
       sw("hp1", "HP1"); sw("hp2", "HP2"); sw("hp0", "untagged (no HP tag)");
     } else if (colourBy === "allele") {
       sw("al-alt", "alt-like"); sw("al-ref", "reference"); sw("al-other", "other allele");
@@ -383,13 +527,15 @@
     sw("other-edge", "other allele (grey left edge)");
     sw("site", "the variant's bases (shaded band)");
     if (siteRunDrawn) sw("hp-run", "homopolymer run at the site (underline)");
+    if (codes.length) modLegend(codes, meta, sw, tx);
     tx("pointed end = read ends here, in its direction; square end at the window edge = continues past it");
     tx("MAPQ ≥20 solid · 1–19 faded · 0 faint · dashed = supplementary");
     if (hasGenes) tx("gene: thick box = coding exon · thin = UTR / non-coding · line = intron, arrows along the strand");
     var grouped = state.group !== false;
     if (grouped) tx("Groups: HP1, HP2 from the phasing tag; untagged = not phased. Group counts are reads drawn.");
-    out.push({ kind: "state", cls: "", text: "Colour: " + optionText(COLOUR_BY, colourBy) + " · order: " +
-               optionText(ORDER_BY, state.sort) + " · " + (grouped ? "grouped by haplotype" : "not grouped") });
+    out.push({ kind: "state", cls: "", text: (codes.length ? "Methylation shown: " + codes.map(modLabel).join(", ")
+                                                           : "Colour: " + optionText(COLOUR_BY, colourBy)) +
+               " · order: " + optionText(ORDER_BY, state.sort) + " · " + (grouped ? "grouped by haplotype" : "not grouped") });
     return out;
   }
 
@@ -431,7 +577,10 @@
               modelOf: modelOf, genesFor: genesFor, clipModel: clipModel, locateInModel: locateInModel,
               sitePos: sitePos, modelCaption: modelCaption, readClass: readClass, readTitle: readTitle,
               sampleCaption: sampleCaption, coverageLabel: coverageLabel, legendItems: legendItems,
-              runDrawn: runDrawn, COLOUR_BY: COLOUR_BY, ORDER_BY: ORDER_BY };
+              runDrawn: runDrawn, COLOUR_BY: COLOUR_BY, ORDER_BY: ORDER_BY,
+              blobSupported: blobSupported, modCodes: modCodes, tickedCodes: tickedCodes,
+              modStatusNote: modStatusNote, readMods: readMods, modClass: modClass, modNote: modNote,
+              MOD_LABEL: MOD_LABEL };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -464,7 +613,9 @@
 
   // --- DOM -----------------------------------------------------------------------------------
   var GUTTER = 74;   // fits "untagged · 150" at 9 px
-  var state = { key: null, row: null, blob: null, token: 0, colourBy: "strand", group: true, sort: "allele", width: 0 };
+  // mods: methylation code -> ticked. Like the other controls it lasts across variants, not across visits
+  var state = { key: null, row: null, blob: null, token: 0, colourBy: "strand", group: true, sort: "allele",
+                mods: {}, width: 0 };
   var dataMap = null, blobCache = {}, ui = null, resizeTimer = null;
 
   function el(name, attrs, parent, text) {
@@ -529,6 +680,8 @@
       return s;
     };
     ui.colour = select("Colour reads by:", COLOUR_BY, state.colourBy);
+    ui.colourHint = h("span", "pileup-ctl__hint", ui.colour.parentNode, " (reads grey while methylation is shown)");
+    ui.colourHint.hidden = true;
     var lab = h("label", "pileup-ctl", ctl);
     lab.title = "HP1 and HP2 are the phasing tags on each read; untagged reads could not be phased";
     ui.group = h("input", null, lab);
@@ -536,6 +689,22 @@
     ui.group.checked = state.group;
     lab.appendChild(document.createTextNode(" Group by haplotype"));
     ui.sort = select("Order:", ORDER_BY, state.sort);
+    // Methylation: one tick per code the report carries calls for, all off until the reader asks
+    ui.mods = {};
+    var codes = modCodes(meta());
+    if (codes.length) {
+      var mg = h("span", "pileup-ctl pileup-mods", ctl, "Methylation:");
+      mg.setAttribute("role", "group");
+      mg.title = "Per-read modification calls from the MM/ML tags, drawn on their own base";
+      codes.forEach(function (c) {
+        var ml = h("label", "pileup-mods__opt", mg), cb = h("input", null, ml);
+        cb.type = "checkbox";
+        cb.checked = state.mods[c] === true;
+        ml.appendChild(document.createTextNode(" " + modLabel(c)));
+        cb.addEventListener("change", function () { state.mods[c] = cb.checked; syncMods(); redraw(); });
+        ui.mods[c] = cb;
+      });
+    }
     ui.prev = h("button", "pileup-btn", ctl, "‹ prev");
     ui.next = h("button", "pileup-btn", ctl, "next ›");
     ui.close = h("button", "pileup-btn pileup-btn--close", ctl, "close");
@@ -545,6 +714,9 @@
     ui.close.setAttribute("aria-label", "Close the read view");
     ui.evidence = h("p", "pileup-panel__evidence", p);
     ui.notes = h("p", "pileup-panel__note", p);
+    ui.modNotes = h("p", "pileup-panel__note", p);   // per view, filled in redraw() (needs the blob)
+    ui.modStatus = h("p", "pileup-panel__note", p);
+    say(ui.modStatus, modStatusNote(meta()) || "");
     ui.plot = h("div", "pileup-panel__plot", p);
     ui.legend = h("p", "pileup-legend", p);   // filled per redraw (legendItems)
     ui.colour.addEventListener("change", function () { state.colourBy = ui.colour.value; redraw(); });
@@ -555,7 +727,16 @@
     ui.close.addEventListener("click", function () { close(true); });
     if (window.ResizeObserver) new ResizeObserver(onResize).observe(ui.plot);
     window.addEventListener("resize", onResize);
+    syncMods();
     return ui;
+  }
+
+  // While methylation is shown the read bodies are neutral, so the colour select has nothing to
+  // do; state.colourBy is left alone and comes back when the last tick is cleared
+  function syncMods() {
+    var on = tickedCodes(state, meta()).length > 0;
+    ui.colour.disabled = on;
+    ui.colourHint.hidden = !on;
   }
 
   function onResize() {
@@ -590,6 +771,7 @@
     say(ui.evidence, evidenceSentence(ev, meta().hasNormal));
     var cautions = [homopolymerNote(ev)].concat(evidenceFor(key).fmt.warn.map(function (w) { return "Caution: " + w + "."; }));
     say(ui.notes, cautions.filter(Boolean).join(" "));
+    say(ui.modNotes, "");
     ui.plot.textContent = "";
     ui.legend.hidden = true;
     p.hidden = false;
@@ -609,6 +791,10 @@
       : inflateText(b64ToBytes(b64), "deflate").then(function (t) { return (blobCache[key] = JSON.parse(t)); });
     got.then(function (blob) {
       if (token !== state.token) return;
+      if (!blobSupported(blob)) {
+        msg.textContent = "This read view was written by a newer version of the report and cannot be drawn here.";
+        return;
+      }
       state.blob = blob;
       redraw();   // how many reads are drawn is in each sample's caption
       if (!stepping) reveal(p);   // again, now that the plot has its height
@@ -663,12 +849,19 @@
     if (!ui || !state.blob) return;
     state.width = Math.floor(ui.plot.clientWidth);
     ui.plot.textContent = "";
-    var ev = evidenceFor(state.key).entry || {};
+    var ev = evidenceFor(state.key).entry || {}, ticked = tickedCodes(state, meta());
     var lay = layoutPileup(state.blob, { group: state.group, sort: state.sort,
                                          genes: genesFor(window.PILEUP_GENES, state.key),
                                          dp: { t: ev.t_dp, n: ev.n_dp } });
-    ui.plot.appendChild(drawPileup(state.blob, lay, Math.max(320, state.width || 800)));
+    ui.plot.appendChild(drawPileup(state.blob, lay, Math.max(320, state.width || 800), ticked));
     drawLegend(legendItems(state, meta(), lay.genes.length > 0, runDrawn(siteRun(state.blob))));
+    // A view-wide "budget" is written to both samples: say it once
+    var notes = [];
+    [["t", "Tumour"], ["n", "Normal"]].forEach(function (s) {
+      var n = modNote(state.blob[s[0]], s[1], ticked, meta());
+      if (n && notes.indexOf(n) < 0) notes.push(n);
+    });
+    say(ui.modNotes, notes.join(" "));
   }
 
   function drawLegend(items) {
@@ -681,10 +874,12 @@
     ui.legend.hidden = false;
   }
 
-  function drawPileup(blob, lay, W) {
+  function drawPileup(blob, lay, W, ticked) {
     var L = Math.max(lay.winLen, 1), px = (W - GUTTER) / L, H = lay.height;
     var X = function (o) { return r1(GUTTER + o * px); };
-    var svg = el("svg", { "class": "pileup-svg", width: W, height: H, viewBox: "0 0 " + W + " " + H,
+    ticked = ticked || [];
+    var svg = el("svg", { "class": "pileup-svg" + (ticked.length ? " pileup-svg--mods" : ""), width: W, height: H,
+                          viewBox: "0 0 " + W + " " + H,
                           role: "img", "aria-label": "Reads at " + blob.k });
     if (lay.genes && lay.genes.length) drawStrip(svg, lay.genes[0], blob, lay, W);
     // Ruler: chromosome, then ticks at round positions roughly every 90 px
@@ -714,6 +909,7 @@
 
     lay.samples.forEach(function (s) {
       var smp = blob[s.key], sg = el("g", { "class": "pileup-sample pileup-sample--" + s.key }, svg);
+      var mk = ticked.length ? { codes: ticked, layout: smp.mods } : null;   // a string layout draws no marks
       if (s.key !== lay.samples[0].key) el("line", { x1: 0, x2: W, y1: s.y - 4.5, y2: s.y - 4.5, "class": "pileup-sep" }, sg);
       el("text", { x: 2, y: s.y + 11, "class": "pileup-sample-label" }, sg, s.label);
       drawCoverage(sg, coverage(smp, L), s, X, px, blob);
@@ -726,7 +922,7 @@
             lastLabel = ly;
           }
         }
-        gr.reads.forEach(function (rd, k) { drawRead(sg, rd, X, px, gr.y + k * s.pitch, s.rowH, blob); });
+        gr.reads.forEach(function (rd, k) { drawRead(sg, rd, X, px, gr.y + k * s.pitch, s.rowH, blob, mk); });
       });
     });
     // The site band goes on top, translucent, through every track below the ruler
@@ -815,10 +1011,12 @@
            "H" + r1(x0 + l) + (l ? "L" + r1(x0) + "," + m : "") + "Z";
   }
 
-  function drawRead(parent, rd, X, px, y, hh, blob) {
+  // mk = {codes, layout} while methylation is ticked: the body goes neutral and the marks are drawn
+  // over the mismatches, under the insertion I-beams and the left-edge accents
+  function drawRead(parent, rd, X, px, y, hh, blob, mk) {
     var st = rd[0], en = rd[1], f = rd[2] | 0, rev = !!(f & 1);
-    var g = el("g", { "class": readClass(rd, state.colourBy, false) }, parent);
-    el("title", null, g, readTitle(rd));
+    var g = el("g", { "class": readClass(rd, state.colourBy, !!mk) }, parent);
+    el("title", null, g, mk ? readTitle(rd, mk.layout, mk.codes) : readTitle(rd));
     var dels = [], marks = [];
     eachOp(rd[6], function (off, val) {
       if (typeof val === "number") dels.push([off, -val]); else marks.push([off, String(val)]);
@@ -838,22 +1036,62 @@
                               !rev && !(f & 8) && k === segs.length - 1), "class": "pileup-body" }, g);
     });
     var letters = hh >= 7 && px >= 7;
-    marks.forEach(function (mk) {
-      var off = mk[0], v = mk[1];
-      if (v.charAt(0) === "+") {
-        var ins = v.slice(1), n = /^\d+$/.test(ins) ? Number(ins) : ins.length, ix = X(off + 1);
-        var sf = r1(Math.min(3, Math.max(1.5, px * 0.3)));   // serif half-width
-        var p = el("path", { d: "M" + (ix - sf) + "," + y + "H" + (ix + sf) + "M" + ix + "," + y + "V" + (y + hh) +
-                                "M" + (ix - sf) + "," + (y + hh) + "H" + (ix + sf), "class": "pileup-ins" }, g);
-        el("title", null, p, (/^\d+$/.test(ins) ? "insertion" : "+" + ins) + " (" + n + " bp)");
-        return;
-      }
+    marks.forEach(function (m) {
+      var off = m[0], v = m[1];
+      if (v.charAt(0) === "+") return;
       el("rect", { x: X(off), y: y, width: r1(Math.max(px, 1)), height: hh, "class": "pileup-mm " + baseCls(v) }, g);
       if (letters) el("text", { x: X(off + 0.5), y: y + hh - 0.8, "text-anchor": "middle", "class": "pileup-mm-letter" }, g, v.toUpperCase());
+    });
+    if (mk) drawMods(g, rd, mk, X, px, y, hh, String(blob.r || "").length);
+    marks.forEach(function (m) {
+      var off = m[0], v = m[1];
+      if (v.charAt(0) !== "+") return;
+      var ins = v.slice(1), n = /^\d+$/.test(ins) ? Number(ins) : ins.length, ix = X(off + 1);
+      var sf = r1(Math.min(3, Math.max(1.5, px * 0.3)));   // serif half-width
+      var p = el("path", { d: "M" + (ix - sf) + "," + y + "H" + (ix + sf) + "M" + ix + "," + y + "V" + (y + hh) +
+                              "M" + (ix - sf) + "," + (y + hh) + "H" + (ix + sf), "class": "pileup-ins" }, g);
+      el("title", null, p, (/^\d+$/.test(ins) ? "insertion" : "+" + ins) + " (" + n + " bp)");
     });
     // Left-edge accents in every colour mode: alt-like in the site colour, other allele in grey
     if (rd[5] === 2) el("rect", { x: X(st), y: y, width: 2, height: hh, "class": "pileup-alt-edge" }, g);
     else if (rd[5] === 3) el("rect", { x: X(st), y: y, width: 2, height: hh, "class": "pileup-other-edge" }, g);
+  }
+
+  // One rect per call per ticked code, classes only. From row height 4 a mark is inset (70% of the
+  // row, centred, narrower than the base) so it never reads as a full-height mismatch box; thinner
+  // rows get the full height. Two ticked codes of one family (5mC + 5hmC) split the mark, first code
+  // on top; on thin rows only the likelier code of the two is drawn (the first on a tie)
+  function drawMods(g, rd, mk, X, px, y, hh, L) {
+    if (!isLayout(mk.layout) || !Array.isArray(rd[7])) return;
+    var thin = hh < 4, w = Math.max(px * 0.7, 1.2), mh = thin ? hh : hh * 0.7, y0 = thin ? y : y + (hh - mh) / 2;
+    var mark = function (e, yy, hk) {
+      if (!(e.off >= 0 && e.off < L)) return;
+      var c = modClass(e);
+      el("rect", { x: r1(X(e.off) + (px - w) / 2), y: r1(yy), width: r1(w), height: r1(hk),
+                   "class": "pileup-mod pileup-mod--" + c.kind + " pileup-mod--c" + c.conf }, g);
+    };
+    var fams = {}, order = [];
+    mk.codes.forEach(function (c) {
+      var fam = modFamily(mk.layout, c);
+      if (!fam) return;
+      if (!fams[fam.base]) { fams[fam.base] = []; order.push(fam.base); }
+      fams[fam.base].push(c);
+    });
+    order.forEach(function (b) {
+      var cs = fams[b], per = cs.map(function (c) { return readMods(rd, mk.layout, c); });
+      if (cs.length > 1 && thin) {
+        var best = {}, offs = [];
+        per.forEach(function (list) {
+          list.forEach(function (e) {
+            if (!best[e.off]) { best[e.off] = e; offs.push(e.off); } else if (e.q > best[e.off].q) best[e.off] = e;
+          });
+        });
+        offs.forEach(function (o) { mark(best[o], y0, mh); });
+        return;
+      }
+      var hk = mh / cs.length;
+      per.forEach(function (list, k) { list.forEach(function (e) { mark(e, y0 + k * hk, hk); }); });
+    });
   }
 
   // --- Wiring: delegated, since #snv-table may not exist yet when this script runs ------------

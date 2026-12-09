@@ -1,10 +1,17 @@
 // Read-view tests (assets/js/pileup.js): the R-compressed blob inflates in the browser format,
 // the `reads` evidence cell, read grouping/sorting, coverage, vertical layout, homopolymer runs,
-// gene models, read classes per colour mode, sample captions and the legend.
+// gene models, read classes per colour mode, sample captions, the legend, and methylation
+// (blob v 2: supported versions, offered codes, per-read calls, mark classes, notes, titles, legend).
 //
 // tests/fixtures/pileup/blob.json is a hand-written blob (window +-10, 12 tumour / 6 normal reads);
 // blob_r.b64 is that JSON through R's memCompress(type = "gzip") + base64enc, which pins the
 // cross-language format: R's "gzip" is a zlib stream, DecompressionStream("deflate").
+// blob_mods.json is a hand-written v 2 blob (CpGs at offsets 1/2, 5/6, 9/10, 13/14, 17/18; 6 tumour
+// reads with 5mC + 5hmC and 6mA calls, one of them reverse, one without calls; the normal's methylation
+// left out for the size budget); blob_mods_r.b64 was made the same way, from the file's own text:
+//
+//   Rscript -e 'f = "tests/fixtures/pileup/blob_mods.json"; cat(base64enc::base64encode(memCompress(
+//     charToRaw(readChar(f, file.size(f), useBytes = TRUE)), "gzip")), file = "tests/fixtures/pileup/blob_mods_r.b64")'
 //
 // Plain `node`, no dependencies. Needs Node >= 18 for Blob/DecompressionStream/Response.
 //
@@ -291,6 +298,151 @@ check("legend defaults", legend(undefined, false, false).slice(-1)[0].text,
 check("run drawn from three bases", [pu.runDrawn([4, 5]), pu.runDrawn([4, 6]), pu.runDrawn(pu.siteRun(blob))], [false, true, true]);
 check("select values unchanged", [pu.COLOUR_BY.map((o) => o[0]), pu.ORDER_BY.map((o) => o[0])],
       [["strand", "haplotype", "allele"], ["allele", "start"]]);
+
+// --- Methylation (blob v 2) -------------------------------------------------------------------
+const mblob = JSON.parse(fs.readFileSync(path.join(fx, "blob_mods.json"), "utf8"));
+const mbytes = pu.b64ToBytes(fs.readFileSync(path.join(fx, "blob_mods_r.b64"), "utf8"));
+check("mods zlib header", [mbytes[0], mbytes[1]], [0x78, 0x9c]);
+if (pu.canDecompress(globalThis)) {
+  pending.push(pu.inflateText(mbytes, "deflate").then((t) => check("R mods blob inflates", JSON.parse(t), mblob)));
+}
+
+check("blobSupported", [pu.blobSupported(blob), pu.blobSupported(mblob), pu.blobSupported({ v: 3 }),
+                        pu.blobSupported({ v: "2" }), pu.blobSupported({}), pu.blobSupported(null)],
+      [true, true, false, false, false, false]);
+
+// Offered codes: status ok and calls > 0, always in the order m, h, a
+const metaOk = { mods: { status: "ok", samples: { t: { m: "?", h: "?" }, n: { m: "?" } },
+                         calls: { m: 183402, h: 183402 }, views: 640 } };
+const metaFiber = { mods: { status: "ok", samples: { t: { m: "?", a: "." } }, calls: { a: 900, m: 12 }, views: 20 } };
+check("modCodes ok", [pu.modCodes(metaOk), pu.modCodes(metaFiber)], [["m", "h"], ["m", "a"]]);
+check("modCodes zero calls", pu.modCodes({ mods: { status: "ok", calls: { m: 0, h: 5, a: 0 } } }), ["h"]);
+check("modCodes not ok", ["absent", "unsupported", "off", "failed"].map((s) =>
+  pu.modCodes({ mods: { status: s, reason: "x", calls: { m: 5 } } })), [[], [], [], []]);
+check("modCodes old report / no calls", [pu.modCodes(undefined), pu.modCodes({}), pu.modCodes({ mods: { status: "ok" } })],
+      [[], [], []]);
+check("tickedCodes by value, in order", [pu.tickedCodes({ mods: { h: true, m: true } }, metaOk),
+                                         pu.tickedCodes({ mods: { m: false, h: true } }, metaOk),
+                                         pu.tickedCodes({ mods: { a: true } }, metaOk), pu.tickedCodes({}, metaOk),
+                                         pu.tickedCodes({ mods: { m: true } }, undefined)],
+      [["m", "h"], ["h"], [], [], []]);
+check("modStatusNote", [pu.modStatusNote({ mods: { status: "unsupported", reason: "samtools 1.13 has no --output-mods." } }),
+                        pu.modStatusNote({ mods: { status: "failed" } }),
+                        pu.modStatusNote({ mods: { status: "off", reason: "--pileup-mods none" } }),
+                        pu.modStatusNote({ mods: { status: "absent" } }), pu.modStatusNote(metaOk), pu.modStatusNote(undefined)],
+      ["Methylation calls could not be read (samtools 1.13 has no --output-mods) — this is not the same as unmethylated.",
+       "Methylation calls could not be read — this is not the same as unmethylated.", null, null, null, null]);
+
+// The data contract's example read: m=0,h=9 at 27; m=9,h=0 at 41; m absent,h=8 at 59; a=9 at 33
+const LAY = { C: ["m", "h"], A: ["a"] };
+const ex = [0, 100, 12, 60, 2, 2, [50, "T"], [["C", 27, 0, 9, 41, 9, 0, 59, -1, 8], ["A", 33, 9]]];
+check("readMods 5mC", pu.readMods(ex, LAY, "m"),
+      [{ off: 27, q: 0, other: 0.95, canon: 0 }, { off: 41, q: 9, other: 0.05, canon: 0 },
+       { off: 59, q: -1, other: 0.85, canon: 0.15 }]);
+check("readMods 5hmC", pu.readMods(ex, LAY, "h"),
+      [{ off: 27, q: 9, other: 0.05, canon: 0 }, { off: 41, q: 0, other: 0.95, canon: 0 },
+       { off: 59, q: 8, other: 0, canon: 0.15 }]);
+check("readMods 6mA", pu.readMods(ex, LAY, "a"), [{ off: 33, q: 9, other: 0, canon: 0.05 }]);
+check("readMods nothing to read", [pu.readMods(ex, LAY, "x"), pu.readMods(ex, "budget", "m"), pu.readMods(ex, "error", "m"),
+                                   pu.readMods(ex, undefined, "m"), pu.readMods(ex, ["C"], "m"), pu.readMods(ex, {}, "m"),
+                                   pu.readMods(ex, { A: ["a"] }, "m"), pu.readMods(blob.t.r[0], LAY, "m"), pu.readMods(null, LAY, "m")],
+      [[], [], [], [], [], [], [], [], []]);
+// The code order is the sample's: listed h first, the same group reads the other way round
+check("readMods follows the layout's order", pu.readMods([0, 9, 0, 60, 0, 1, [], [["C", 3, 9, 0]]], { C: ["h", "m"] }, "m"),
+      [{ off: 3, q: 0, other: 0.95, canon: 0 }]);
+check("readMods: a position with no code printed is no call", pu.readMods([0, 9, 0, 60, 0, 1, [], [["C", 3, -1, -1, 4, 2, -1]]], LAY, "h"),
+      [{ off: 4, q: -1, other: 0.25, canon: 0.75 }]);
+
+const cls = (e) => { const c = pu.modClass(e); return c.kind + c.conf; };
+check("modClass hi bins", [5, 6, 7, 8, 9].map((q) => cls({ q: q, other: 0, canon: 1 - (q + 0.5) / 10 })),
+      ["hi1", "hi2", "hi2", "hi3", "hi3"]);
+check("modClass lo bins", [0, 1, 2, 3, 4].map((q) => cls(pu.readMods([0, 9, 0, 60, 0, 1, [], [["C", 1, q]]], { C: ["m"] }, "m")[0])),
+      ["lo3", "lo3", "lo2", "lo2", "lo1"]);
+check("modClass: 5mC ticked on a 5hmC base is not unmethylated", pu.readMods(ex, LAY, "m").map(cls), ["amb1", "hi3", "amb1"]);
+check("modClass 5hmC", pu.readMods(ex, LAY, "h").map(cls), ["hi3", "amb1", "hi3"]);
+check("modClass boundaries", [cls({ q: 4, other: 0, canon: 0.55 }), cls({ q: 4, other: 0.05, canon: 0.5 }),
+                              cls({ q: 4, other: 0.45, canon: 0 }), cls({ q: 0, other: 0.05, canon: 0.9 }),
+                              cls({ q: 1, other: 0.05, canon: 0.8 }), cls({ q: 3, other: 0.05, canon: 0.6 }),
+                              cls({ q: -1, other: 0.05, canon: 0.95 }), cls(null)],
+      ["lo1", "lo1", "amb1", "lo3", "lo3", "lo2", "amb1", "amb1"]);
+
+// The fixture: per read and code, as drawn
+const mt = mblob.t, ML = mt.mods;
+check("fixture 5mC marks", mt.r.map((rd) => pu.readMods(rd, ML, "m").map((e) => e.off + ":" + cls(e))),
+      [["1:hi3", "5:amb1", "13:lo3", "17:amb1"], ["2:hi2", "6:lo2", "10:hi3", "14:hi1"], [], ["5:hi2", "13:lo2"], [],
+       ["2:lo1", "6:lo3"]]);
+check("fixture 5hmC marks", mt.r.map((rd) => pu.readMods(rd, ML, "h").map((e) => e.off + ":" + cls(e))),
+      [["1:amb1", "5:hi3", "13:lo3", "17:hi3"], ["2:amb1", "6:lo2", "10:amb1", "14:amb1"], [], ["5:amb1", "13:amb1"], [],
+       ["2:lo1", "6:lo3"]]);
+check("fixture 6mA marks", mt.r.map((rd) => pu.readMods(rd, ML, "a").map((e) => e.off + ":" + cls(e))),
+      [["7:hi3", "12:lo3"], [], [], [], ["12:hi3", "16:lo3"], []]);
+// Calls stay on their own base: C for forward reads, the CpG's G for the reverse ones
+check("fixture calls on their own base", mt.r.map((rd) => pu.readMods(rd, ML, "m")
+  .map((e) => mblob.r.charAt(e.off)).join("")), ["CCCC", "GGGG", "", "CC", "", "GG"]);
+
+check("modNote", [pu.modNote(mblob.n, "Normal", ["m"], metaOk), pu.modNote({ mods: "error", r: [] }, "Tumour", ["m"], metaOk),
+                  pu.modNote({ n: 2, m: 2, r: [] }, "Normal", ["m"], metaOk), pu.modNote(mt, "Tumour", ["m", "h", "a"], metaOk),
+                  pu.modNote({ mods: { C: ["m"] }, r: [] }, "Tumour", ["h", "a"], metaOk),
+                  pu.modNote({ mods: {}, r: [] }, "Tumour", ["m"], metaOk)],
+      ["Methylation left out of this view (size budget).", "Methylation could not be read for this view.",
+       "The normal alignment carries no methylation calls.", null,
+       "No 5hmC or 6mA calls on the tumour reads in this window.", "No 5mC calls on the tumour reads in this window."]);
+check("modNote: nothing ticked, no sample, nothing looked for",
+      [pu.modNote(mblob.n, "Normal", [], metaOk), pu.modNote(null, "Normal", ["m"], metaOk),
+       pu.modNote({ r: [] }, "Normal", ["m"], { mods: { status: "off" } }), pu.modNote({ r: [] }, "Normal", ["m"], undefined)],
+      [null, null, null, null]);
+
+check("readTitle with methylation", [pu.readTitle(mt.r[0], ML, ["m", "h"]), pu.readTitle(mt.r[2], ML, ["m"]),
+                                     pu.readTitle(mt.r[4], ML, ["a"]), pu.readTitle(mt.r[3], ML, ["h"]),
+                                     pu.readTitle([0, 9, 0, 60, 0, 1, [], [["C", 1, 7]]], { C: ["m"] }, ["m"])],
+      ["Forward strand · MAPQ 60 · HP1 · alt-like · 5mC: 3 calls, 1 ≥ 50% · 5hmC: 4 calls, 2 ≥ 50%",
+       "Forward strand · MAPQ 60 · untagged · reference · 5mC: no calls",
+       "Forward strand · MAPQ 60 · untagged · reference · supplementary · 6mA: 2 calls, 1 ≥ 50%",
+       "Forward strand · MAPQ 15 · HP2 · alt-like · 5hmC: no calls",
+       "Forward strand · MAPQ 60 · untagged · reference · 5mC: 1 call, 1 ≥ 50%"]);
+check("readTitle: a string layout has no summary", pu.readTitle(mblob.n.r[0], mblob.n.mods, ["m"]),
+      pu.readTitle(mblob.n.r[0]));
+
+// Legend while methylation is shown: neutral bodies replace the colour swatches, then the marks
+const modsSt = (mods, extra) => Object.assign({ colourBy: "haplotype", group: true, sort: "allele", mods: mods }, extra || {});
+items = pu.legendItems(modsSt({ m: true, h: true }), metaOk, false, false);
+check("legend mods ? swatches", swatches(items),
+      ["read (grey while methylation is shown)"].concat(always, ["5mC modified", "5mC unmodified", "5hmC modified",
+       "5hmC unmodified", "uncertain or another modification (grey outline)"]));
+check("legend mods swatch classes", items.filter((i) => i.kind === "swatch").map((i) => i.cls.replace("pileup-sw pileup-sw--", ""))
+      .filter((c) => /neutral|mod-/.test(c)), ["neutral", "mod-hi", "mod-lo", "mod-hi", "mod-lo", "mod-amb"]);
+check("legend mods ? text", texts(items).slice(0, 4),
+      ["paler = less certain", "5mC upper, 5hmC lower half of a mark; thin rows show the likelier one",
+       "5mC, 5hmC: no mark = no call", "on reverse-strand reads a CpG's call sits on its G"]);
+check("legend mods state", items[items.length - 1].text,
+      "Methylation shown: 5mC, 5hmC · order: alt-like reads first · grouped by haplotype");
+items = pu.legendItems(modsSt({ a: true }), metaFiber, false, false);
+check("legend mods . (6mA only)", [swatches(items).filter((t) => /6mA|uncertain/.test(t)), texts(items).slice(0, 2),
+                                   items[items.length - 1].text],
+      [["6mA modified", "6mA unmodified", "uncertain or another modification (grey outline)"],
+       ["paler = less certain", "6mA: no mark = called unmodified by the caller"],
+       "Methylation shown: 6mA · order: alt-like reads first · grouped by haplotype"]);
+items = pu.legendItems(modsSt({ m: true, a: true }), metaFiber, false, false);
+check("legend mods mixed modes", texts(items).slice(0, 4),
+      ["paler = less certain", "5mC: no mark = no call", "6mA: no mark = called unmodified by the caller",
+       "on reverse-strand reads a CpG's call sits on its G"]);
+// The normal's mode stands in when the tumour has none for the code
+check("legend mode from the normal", texts(pu.legendItems(modsSt({ m: true }),
+  { mods: { status: "ok", samples: { t: {}, n: { m: "." } }, calls: { m: 3 } } }, false, false))[1],
+      "5mC: no mark = called unmodified by the caller");
+
+// A v1 blob, or nothing ticked, draws exactly as before through the pure paths
+const base = { colourBy: "haplotype", group: true, sort: "allele" };
+check("legend unticked = no methylation", [pu.legendItems(modsSt({ m: false, h: false }), metaOk, true, true),
+                                           pu.legendItems(modsSt({ a: true }), metaOk, true, true),
+                                           pu.legendItems(base, undefined, true, true)],
+      [pu.legendItems(base, {}, true, true), pu.legendItems(base, {}, true, true), pu.legendItems(base, {}, true, true)]);
+check("v1 titles unchanged", blob.t.r.map((rd) => pu.readTitle(rd, blob.t.mods, ["m"])), blob.t.r.map((rd) => pu.readTitle(rd)));
+check("v1 titles, nothing ticked", blob.t.r.map((rd) => pu.readTitle(rd, LAY, [])), blob.t.r.map((rd) => pu.readTitle(rd)));
+check("v1 reads carry no calls", blob.t.r.map((rd) => pu.readMods(rd, LAY, "m").length).every((n) => n === 0), true);
+check("v1 notes", [pu.modNote(blob.t, "Tumour", [], metaOk), pu.modNote(blob.t, "Tumour", ["m"], {})], [null, null]);
+check("v2 layout as v1", pu.layoutPileup(mblob, { group: true, dp: { t: 5, n: 3 } }).samples.map((s) => [s.key, s.rows, s.label]),
+      [["t", 6, "Tumour · all 5 reads over the site drawn, 1 of 2 others"], ["n", 3, "Normal · 3 reads over the site"]]);
 
 Promise.all(pending).catch((e) => { failed++; console.error("FAIL " + e); }).then(() => {
   if (failed) { console.error(failed + " check(s) failed"); process.exit(1); }
