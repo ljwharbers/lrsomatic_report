@@ -377,9 +377,40 @@ function snvPanelHit(symbolCell) {
   });
 }
 
+function svEscapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// Role of the gene(s) one svPanelHits() label names, from window.GENE_ROLES: "oncogene" for a
+// one-gene label, "MYC: oncogene, PVT1: TSG" for a symbol-only label naming several; "" when none.
+// The gene part ends at " (" — the same rule rowGenes() in _sv.qmd parses the label with
+function svPanelHitRole(label) {
+  const roles = window.GENE_ROLES || {};
+  const genes = String(label).split(" (")[0].split(",")
+    .map(function (g) { return g.trim().toUpperCase(); })
+    .filter(function (g) { return g.length > 0; });
+  const has = genes.filter(function (g) { return Object.prototype.hasOwnProperty.call(roles, g); });
+  if (!has.length) return "";
+  if (genes.length === 1) return roles[has[0]];
+  return has.map(function (g) { return g + ": " + roles[g]; }).join(", ");
+}
+
+// The panel_hit cell as shown: each label escaped, its role appended as a muted .cell-pill. For the
+// DataTables 'display' render only; sort, filter, export, the row filter, rowGenes() and the
+// breakend circos all read the bare labels of svPanelHits() / svPanelHitLabel()
+function svPanelHitHtml(row, cols) {
+  return svPanelHits(row, cols).map(function (lab) {
+    const role = svPanelHitRole(lab);
+    return svEscapeHtml(lab) + (role ? ' <span class="cell-pill">' + svEscapeHtml(role) + "</span>" : "");
+  }).join(", ");
+}
+
 window.activePanelDefs = activePanelDefs;
 window.svPanelHits     = svPanelHits;
 window.svPanelHitLabel = function (row, cols) { return svPanelHits(row, cols).join(", "); };
+window.svPanelHitRole  = svPanelHitRole;
+window.svPanelHitHtml  = svPanelHitHtml;
 window.snvPanelHit     = snvPanelHit;
 
 // Panel listeners: anything outside the two tables that follows the panel chips (the
