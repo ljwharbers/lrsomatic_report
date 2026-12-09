@@ -9,7 +9,6 @@ ov = OVERVIEW
 kf = if (!is.null(ov$findings)) ov$findings else empty_findings()
 ov_panels = if (length(all_panels) > 0) names(all_panels) else character(0)
 ov_label = function(p) panel_label(p, all_panels)
-ov_role = c(oncogene = "oncogene", tsg = "TSG", both = "oncogene/TSG")
 ov_type = c(`small variant` = "Small variant", SV = "SV", CNA = "Copy number")
 ov_num = function(x, digits = 2) ifelse(is.na(x), "", formatC(as.numeric(x), format = "f", digits = digits))
 ```
@@ -37,7 +36,9 @@ kf_groups = unique(kf$gene)
 kf_n_rescued = sum(kf$rescued %in% TRUE)
 kf_row = function(i, group_loh) {
   r = kf[i]
-  role = if (!is.na(r$role) && nzchar(r$role)) ov_role[[r$role]] else NULL
+  # role_label() (R/utils.R): the same words the variant tables use
+  role = role_label(r$role)
+  if (!nzchar(role)) role = NULL
   lists = strsplit(r$panels, ",", fixed = TRUE)[[1]]
   lists = lists[nzchar(lists)]
   vaf = ov_num(r$vaf)

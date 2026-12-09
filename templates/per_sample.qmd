@@ -70,6 +70,11 @@ sample_dir = params$sample_dir
 embed = if (!is.null(params$embed)) as.character(params$embed) else "slim"
 all_panels = if (!is.null(params$all_panels) && length(params$all_panels) > 0)
                params$all_panels else list()
+# Gene roles for the table columns: data.table(gene (upper), role code), curated lists first,
+# the HMF list filling the rest (table_gene_roles(), R/utils.R). Zero rows when no embedded
+# list has a `role` column, which is what leaves the tables without a role column. The
+# overview builds its own, curated-only roles (build_findings()), so tiers do not move
+GENE_ROLES = table_gene_roles(all_panels)
 
 # Load reference data (before the sections, so ctx can carry it)
 cytobands    = load_cytobands(params$reference, file.path(repo_dir, "assets"))
@@ -263,6 +268,10 @@ cat("const DEFAULT_PANELS = ", js_vec(default_panels), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_BND = ",   format(SV_PANEL_WINDOW_BND,   scientific = FALSE), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_OTHER = ", format(SV_PANEL_WINDOW_OTHER, scientific = FALSE), ";\n", sep = "")
 cat("const BND_SVTYPES = [", paste(js_quote(BND_SVTYPES), collapse = ","), "];\n", sep = "")
+# Upper-case symbol -> role label ("oncogene" | "TSG" | "oncogene/TSG"), from GENE_ROLES (the
+# R table keeps the codes); {} when no list carries roles. Read with hasOwnProperty: it is a
+# plain object. js_object(): symbols come from users' TSVs, so they are escaped properly
+cat("window.GENE_ROLES = ", js_object(GENE_ROLES$gene, role_label(GENE_ROLES$role)), ";\n", sep = "")
 cat(r"----(
 // Checked panels, shared by the filter hook, row counter, panel_hit renderer and SV footnote; column maps come from R (window.*_COLS). Empty `panels` is the unfiltered state
 window.svPanelState = { panels: DEFAULT_PANELS.slice(), customGenes: new Set() };
