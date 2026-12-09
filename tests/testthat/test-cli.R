@@ -26,7 +26,9 @@ test_that("--help lists the flags the pipeline passes", {
                                  stdout = TRUE, stderr = TRUE))
   help = paste(out, collapse = "\n")
   for (flag in c("--sample-dir", "--sample-id", "--sex", "--reference",
-                 "--gene-panel", "--gene-lists-dir", "--output", "--embed", "--run-mode")) {
+                 "--gene-panel", "--gene-lists-dir", "--output", "--embed", "--run-mode",
+                 "--fasta", "--tumour-bam", "--normal-bam", "--pileup", "--pileup-window",
+                 "--pileup-max-reads", "--pileup-max-variants", "--pileup-max-mb", "--pileup-mods")) {
     expect_true(grepl(flag, help, fixed = TRUE), info = flag)
   }
   # The help names both accepted --embed values
@@ -42,6 +44,24 @@ test_that("--embed rejects anything but slim or full, before any rendering", {
   expect_equal(attr(out, "status"), 1L)
   expect_true(any(grepl("--embed must be 'slim' or 'full'", out, fixed = TRUE)))
   expect_false(dir.exists(file.path(getwd(), "._render")))
+})
+
+test_that("--pileup-mods rejects anything but auto, none or a list of 5mC, 5hmC, 6mA, before any rendering", {
+  d = tempfile("sample")
+  dir.create(d)
+  out = suppressWarnings(system2("Rscript",
+    c(render_report, "--sample-dir", d, "--sex", "male", "--pileup-mods", "bogus"),
+    stdout = TRUE, stderr = TRUE))
+  expect_equal(attr(out, "status"), 1L)
+  expect_true(any(grepl("--pileup-mods must be auto, none or a list of 5mC, 5hmC, 6mA", out, fixed = TRUE)))
+  expect_false(dir.exists(file.path(getwd(), "._render")))
+  # The values it accepts, in any case and order, as the codes build_pileups() reads
+  expect_equal(pileup_mods_parse("AUTO"), "auto")
+  expect_equal(pileup_mods_parse(" none "), "none")
+  expect_equal(pileup_mods_parse("6ma,5MC"), c("m", "a"))
+  expect_equal(pileup_mods_parse("5hmC"), "h")
+  expect_null(pileup_mods_parse("5mC,auto"))
+  expect_null(pileup_mods_parse(","))
 })
 
 test_that("--embed-full-table is documented and rejects anything but yes or no", {

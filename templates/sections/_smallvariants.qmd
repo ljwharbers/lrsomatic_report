@@ -11,6 +11,12 @@ snv_show_all  = identical(full_table$status, "embedded") &&
 if (!is.null(variant_embed) && nrow(variant_embed) > 0) {
   # VAF as a percentage
   dt_display = snv_display_table(variant_embed)
+  # Read evidence (R/pileup.R): an empty column the browser fills from window.PILEUP_INDEX by row key, so rows added by "Show all" are covered too
+  if (identical(PILEUP$status, "ok")) {
+    dt_display[, reads := NA_character_]
+    after = intersect(c("dp", "VAF%", "alt"), names(dt_display))[1]
+    setcolorder(dt_display, "reads", after = after)
+  }
   # The panel filter reads the symbol column by name, not by a hard-coded position.
   cat("<script>window.SNV_COLS = ", js_col_index_map(names(dt_display)), ";</script>\n",
       sep = "")
@@ -72,7 +78,14 @@ if (is.null(variant_table) || n_full_sv == 0) {
   equal_cols = setdiff(class_cols, "clinvar")
   score_cols = intersect(setdiff(VEP_SCORE_COLUMNS, "cadd"), names(dt_display))
 
-  col_defs = list(list(className = "dt-left", targets = "_all"))
+  # c./p. notation: clipped to the column with the full string as the cell's title. Listed before the "_all" entry, which would otherwise win the className
+  hgvs_idx = match(c("hgvsc", "hgvsp"), names(dt_display)) - 1L
+  hgvs_idx = hgvs_idx[!is.na(hgvs_idx)]
+  col_defs = c(
+    if (length(hgvs_idx) > 0) list(list(
+      targets = as.list(hgvs_idx), className = "dt-left snv-hgvs",
+      createdCell = JS("function(td) { if (td.textContent) td.title = td.textContent; }"))),
+    list(list(className = "dt-left", targets = "_all")))
 
   # ClinVar variation IDs link out, one link per id ("&"-joined ids are rewritten to "," by add_vep_annotations()); display only, so sorting, filtering and the CSV keep the bare ids
   clinvar_idx = match("clinvar_id", names(dt_display)) - 1L
@@ -104,9 +117,23 @@ if (is.null(variant_table) || n_full_sv == 0) {
                        "}"))))
   }
 
+  # Read evidence per row, e.g. "T 64/88 · HP2 · N 0/68" (pileupCell() in assets/js/pileup.js); sorts on the tumour alt-like fraction
+  reads_idx = match("reads", names(dt_display)) - 1L
+  if (!is.na(reads_idx)) {
+    col_defs = c(col_defs, list(list(
+      targets    = reads_idx,
+      title      = "reads (alt/depth)",
+      searchable = FALSE,
+      render     = JS("function(d, type, row) {",
+                      "  return window.pileupCell ? window.pileupCell(row, type) : (type === 'display' ? '' : d);",
+                      "}"))))
+  }
+
   snv_dt = DT::datatable(
     dt_display,
     rownames    = FALSE,
+    # Row clicks open the read view (assets/js/pileup.js), which keeps its own selection: Scroller recycles <tr> nodes
+    selection   = "none",
     filter      = "top",
     elementId   = "snv-table",
     extensions  = c("Buttons", "Scroller"),
@@ -213,6 +240,12 @@ if (is.null(variant_table) || n_full_sv == 0) {
       tags$p(
         "Prediction and database columns appear only for the annotations this VEP run carried;",
         "the CSQ field read for each is in brackets.",
+        tags$br(),
+        "Each row is one variant in one gene, annotated on one transcript: the highest-impact",
+        "consequence, and among equals the MANE Select transcript, then the canonical one.",
+        "The", tags$code("hgvsc"), "(c.) and", tags$code("hgvsp"), "(p.) notation,",
+        tags$code("exon"), "and", tags$code("consequence"), "are all on the transcript named in",
+        tags$code("transcript"), "; c. notation and exon numbers appear only when the VEP run wrote them.",
         if (nrow(present) > 0) tagList(
           tags$br(), "Present: ",
           lapply(seq_len(nrow(present)), function(i) tagList(
@@ -238,6 +271,8 @@ if (is.null(variant_table) || n_full_sv == 0) {
     )
   }
 
-  tagList(slim_note, snv_dt, footnote, ann_note)
+  tagList(slim_note, pileup_hint(PILEUP), snv_dt, pileup_panel(PILEUP), footnote, pileup_footnote(PILEUP), ann_note)
 }
 ```
+
+{{< include sections/_pileup.qmd >}}

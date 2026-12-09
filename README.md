@@ -104,6 +104,19 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --hmf-known-fusions  known_fusion_data.38.csv: known-fusion matching of the SV calls (optional).
 --hmf-hotspots    KnownHotspots.somatic.38.vcf.gz: hotspot matching of small variants (optional).
 --hmf-actionable-bed  ActionableCodingPanel.38.bed(.gz): a region flag (optional; not in bundle v3).
+--fasta           Reference FASTA the reads were aligned to (.fai beside it). Turns on the read
+                  views of the small variants. See Read views.
+--tumour-bam, --normal-bam  Indexed BAM/CRAM for the read views (default: found under
+                  --sample-dir as <sample-id>_{tumor,normal}.{cram,bam}).
+--pileup          none | key | slim  (default: slim when --fasta is given, otherwise none).
+                  Which small variants get an embedded read view. See Read views.
+--pileup-mods     auto | none | a comma list of 5mC, 5hmC, 6mA  (default: auto). Per-read
+                  methylation calls (MM/ML tags) in the read views: auto embeds every one of
+                  the three the alignments carry, a list only those, none leaves them out.
+--pileup-window   Bases shown either side of the variant, 10–500 (default: 50).
+--pileup-max-reads  Reads drawn per sample in a read view (default: 150).
+--pileup-max-variants  Most variants reads are extracted for (default: 1000).
+--pileup-max-mb   Size budget of the embedded read views, MB (default: 2).
 --output          Output HTML path  (default: <sample-id>_report.html in current dir).
                   The small-variant TSV is written to the same directory.
 --title           Report title
@@ -588,6 +601,206 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   cache has no variation data. A new **Annotation sources** footnote under the table
 >   names what was present and what was not.
 
+## Small-variant table
+
+Each row is one variant in one gene, annotated on **one transcript**: the annotation with the
+highest VEP impact and, among equals, the MANE Select transcript, then the canonical one, then
+VEP's own order. The columns read left to right in five groups; a column appears only when
+the VEP run carried its source, and the *Annotation sources* footnote under the table names
+what was absent.
+
+| Group | Columns |
+|---|---|
+| What changed | `symbol`, `chrom`, `pos`, `ref`, `alt` |
+| Effect on the transcript | `consequence`, `impact`, `hgvsc` (c. notation), `hgvsp` (p. notation), `transcript`, `exon` (`exon 5/11` or `intron 9/62`) |
+| Evidence | `VAF%`, `dp`, `reads` (with read views), `gt`, `ps`, `callers` |
+| Known variant | `clinvar`, `clinvar_id`, `cosmic`, `dbsnp` |
+| Predictors | `am_class`, `am_score`, `sift`, `sift_score`, `polyphen`, `polyphen_score`, `cadd`, `revel`, `eve_class`, `eve_score` |
+
+`hgvsc` and `hgvsp` are shown without their `ENST…:` / `ENSP…:` prefix, because the
+transcript has a column of its own, and with VEP's `%3D` written as `=`. `hgvsc` needs VEP's
+`--hgvs`, `exon` its `--numbers`, and the MANE tie-break its `--mane` (all on in the
+pipeline's GRCh38 runs; a CHM13 cache has no MANE, so the canonical flag decides there). The
+sidecar `<sample-id>_small_variants.tsv.gz` has the same columns in the same order, with
+`vaf` as a fraction.
+
+> **Changed:** the tie-break is new. Before it, a variant with several equal-impact
+> annotations in one gene showed whichever transcript VEP listed first, so the `consequence`
+> and `hgvsp` of some rows now come from a different (the MANE or canonical) transcript, and a
+> key finding's evidence text can change with them. `hgvsp` no longer carries its `ENSP…:`
+> prefix in the table or the sidecar.
+
+## Read views
+
+With `--fasta`, the report can show the reads behind a small variant, the way a genome
+browser would: click a row of the small-variant table and a panel under it draws the
+tumour reads (and the normal's, in a matched run) around the site.
+
+```bash
+Rscript bin/render_report.R --sample-dir $S --sample-id SAMPLE_ID --sex male \
+  --fasta /path/to/reference.fa
+```
+
+It needs three things, and is left out (with a notice in the report, never a failed
+render) when one is missing or wrong:
+
+- `samtools` on the `PATH` (in the container image; 1.15 or newer);
+- the alignments, indexed: `<sample-id>_tumor.{cram,bam}` and, for a matched run,
+  `<sample-id>_normal.{cram,bam}` anywhere under `--sample-dir` (the pipeline publishes them
+  in `bamfiles/`), or `--tumour-bam` / `--normal-bam`. A file named for another sample is
+  never used, even when it is the only one there: it is named in the footnote instead, since
+  it would embed another person's reads or give wrong normal counts;
+- the FASTA those reads were aligned to, with its `.fai`. The contig lengths in the
+  alignment header are checked against it, because a FASTA of another assembly would decode
+  a BAM without error and draw false mismatches.
+
+**What is extracted.** Reads are extracted for the variants of the default (`--embed slim`)
+table — key findings first, then ClinVar pathogenic, HIGH impact, MODERATE impact in a
+gene-list gene, other MODERATE, the rest — up to `--pileup-max-variants`. Each gets a
+`reads` cell in the table, e.g. `T 64/88 · HP2 · N 0/68`: alt-like reads over depth in the
+tumour, the haplotype the alt reads sit on, and the same count in the normal. The rules
+behind the cell, all on the tumour's alt-like reads unless stated:
+
+- **Haplotype**: `HP1` or `HP2` when one haplotype holds at least 90% of the alt reads that
+  carry an HP tag, `HP1+HP2` when each holds at least 25% of them, nothing in between, and
+  nothing with fewer than 3 tagged alt reads.
+- **strand bias** flag: at least 5 alt-like reads, every one of them on the same strand.
+- **alt in normal** flag: at least 2 alt-like reads in the matched normal. A single alt read
+  in the normal is shown in the count (`N 1/68`) but not flagged.
+- The read view (not the cell) adds a note when the site lies in a homopolymer run of at
+  least 4 identical bases, where long-read indel calls are error-prone.
+
+`--pileup slim` (the default) also embeds a read view for each of them, in that
+order, until `--pileup-max-mb` is used up; `--pileup key` embeds views only for the key
+findings and keeps the counts for the rest; `--pileup none` turns the feature off.
+
+**What a view shows.** `--pileup-window` bases either side of the variant: the reference,
+per-position coverage, and one row per read. Mismatches are coloured by base (A green, C
+blue, G gold, T red), deletions are a line through the read, insertions are markers that
+name their bases on hover, mapping quality is the read's opacity and a supplementary
+alignment has a dashed outline. A shaded band marks the variant's bases, and the
+homopolymer run at the site, when there is one of three bases or more, is underlined in the
+reference. A read's end is pointed where the read ends inside the window, in the direction
+it was read; a square end at the window's edge means it continues past it. Reads that carry
+the alternate allele have a coloured left edge, and reads with a different allele at the
+site (another base, or an indel other than the called one) a grey one. Hovering a read gives its
+strand, mapping quality, haplotype and allele.
+
+Above the plot:
+
+- **Colour reads by** — *haplotype (HP tag)* (the default: HP1, HP2, and untagged reads,
+  which the phasing could not assign, in grey), *strand* (forward and reverse tints) or
+  *allele at the site* (alt-like, reference, other allele, and reads that do not reach the
+  site). The left-edge marks stay in every mode.
+- **Group by haplotype** (on by default) — separate blocks for HP1, HP2 and untagged reads.
+  HP1 and HP2 are the phasing tags written on each read, and are comparable only within one
+  phase block.
+- **Order** — *alt-like reads first* (then other alleles, reference, and reads that do not
+  reach the site) or *by start position*.
+
+The legend under the plot follows these settings, and a printout states them, since the
+controls are not printed.
+
+**What the numbers mean.** The sentence above the plot counts every read over the site,
+e.g. "64 of 88 reads over the site are alt-like". At most `--pileup-max-reads` reads are
+drawn per sample, and each sample's caption says which: reads over the site are drawn
+first, then the others in the window, so the caption reads either "88 reads over the site,
+14 more in the window" (everything drawn), "all 88 reads over the site drawn, 62 of 142
+others", or, at very high depth, "150 of 400 reads over the site drawn (chosen by read
+name, not allele)". Reads are chosen by name so that the drawn set is not tilted towards
+either allele. The coverage track and the group counts are computed from the drawn reads;
+when that is not every read, the coverage scale says "drawn".
+
+**Where the variant sits in the gene.** Under the reference, a gene track draws the
+transcripts overlapping the window (the variant's own gene first, three at most): a line for
+introns with arrows along the strand, a thin box for UTR and non-coding exons, a thick box
+for coding sequence, and the exon number where it fits. Because a window of ±50 bp is
+usually one box or one line, a strip above the ruler shows the whole transcript of the first
+gene with every exon, a marker at the variant, and a caption such as
+`BRAF · ENST00000646891.2 (MANE Select) · − strand · exon 15 of 18`. The models are bundled
+(`assets/references/<reference>/transcripts.tsv.gz`, one transcript per gene: MANE Select,
+else Ensembl canonical, else the longest coding one; GENCODE v46 basic for GRCh38, the
+CHM13v2.0 RefSeq Liftoff v5.1 annotation for CHM13, rebuilt with
+`assets/references/build_transcripts.R`), so nothing is downloaded at render time. The track
+is matched by position, not by transcript id, so it **need not be the transcript the table's
+c./p. notation is on** (on CHM13, VEP and the RefSeq models do not share ids at all): the
+caption names the transcript drawn, the table's `transcript` column the one annotated.
+
+**Methylation.** When the alignments carry base-modification tags (`MM`/`ML`, written by
+the basecaller: typically 5mC and 5hmC on ONT, 5mC and Fiber-seq 6mA on PacBio), each
+read's calls of **5mC, 5hmC and 6mA** in the window are embedded with it
+(`--pileup-mods auto`, the default). Whether an alignment carries them is decided by reading its first 200 reads over
+the windows of the first 5 variants: if none has an `MM` tag, that alignment is read
+exactly as without this feature, so an alignment whose tags only start further along is
+treated as untagged; if the check itself fails, the calls are looked for anyway.
+`--pileup-mods 5mC,6mA` (any of the three names, any case) keeps only those codes;
+`--pileup-mods none` embeds none. Other modification codes are counted in the footnote and
+not drawn.
+
+Above the plot a **Methylation** tick appears for each code that has calls somewhere in the
+report; all are off when the report opens. While one is ticked:
+
+- every call of that code is a small mark on its read, on the base it was called on — a
+  CpG call on a reverse-strand read sits on the CpG's G, not its C;
+- magenta = modified (probability ≥ 50 %), cyan = unmodified (the probability left after
+  every modification of that base is ≥ 50 %), a grey outline = uncertain, or a different
+  modification of the same base dominates (5mC ticked on a base called 5hmC is not shown as
+  unmethylated). Paler marks are less certain (steps at 50, 60 and 80 %). The probability
+  is stored in ten bins of 10 %;
+- with 5mC and 5hmC both ticked, a mark is split: 5mC in the upper half, 5hmC in the lower;
+  rows too thin to split show the likelier one;
+- the read bodies turn grey and *Colour reads by* is disabled, so the marks stand out;
+  grouping, the alt-like edge and mapping-quality shading stay;
+- the legend says what an unmarked base means. The basecaller writes each code in one of
+  two modes: `?` — a base without a mark was **not called** — or `.` — a base without a
+  mark was **called unmodified** (Fiber-seq 6mA is usually written this way). The legend
+  follows the tumour's tags (the normal's when the tumour has none); a code written both
+  ways, or whose mode could not be read, counts as `?`.
+
+A view whose methylation could not be embedded says so under the plot, and never draws as
+unmethylated: *"Methylation left out of this view (size budget)"*, or *"Methylation could
+not be read for this view"*. The second happens when samtools rejects a read's `ML` tag:
+samtools then stops on the whole run, so the reads of that batch of up to 50 variants are
+extracted again without methylation, and every view in it says so. A sample whose
+alignment carries no tags, and a window without calls of a ticked code, are noted too. The
+*Read views* footnote states which codes are embedded, on how many views and at what size,
+or why none are. Reading the calls needs a samtools whose `mpileup` has `--output-mods`
+and `--no-output-ins-mods` (`--output-mods` arrived in 1.14; the container ships 1.21);
+with an older one the reads are drawn as before and the footnote says methylation could
+not be read.
+
+**How reads are counted.** No base-quality or mapping-quality filter is applied, and
+supplementary alignments count, so the numbers can differ from the caller's VAF and depth;
+the *Read views* footnote under the table says for how many variants they differ by more
+than 25 percentage points. A read is *alt-like* when it carries the alternate base(s) at
+the site. For an indel, it must carry an insertion or deletion of the called length (within
+20% for events of 5 bp and longer) within 5 bp of the called position, or anywhere in the
+homopolymer at the site; a read with a different indel there is counted as neither
+reference nor alt. A variant whose extraction failed shows `n/a`, never zero reads.
+
+**Size and time.** A view is the window's differences from the reference, compressed: about
+1 kB per variant on ONT and 0.4 kB on HiFi at the default window, against 0.25–2.4 MB for
+the whole reads a genome-browser embed would carry. A table of 652 variants added 0.75 MB
+(5.3 to 6.1 MB) and about 20 s to a COLO829 ONT render.
+
+Methylation adds to both. On full renders it added 187 kB to COLO829-ONT (652 views, 615
+of them with calls; 5mC and 5hmC) and 225 kB to CCS15-PB (254 views; 5mC and Fiber-seq
+6mA), well inside the default 2 MB budget, and the render time did not change measurably
+(the samtools step alone took 13 % longer on one batch of 50 variants). A view over a
+CpG-dense window can carry up to ~2 kB of calls. The footnote's view count is the views
+that hold at least one call. Within `--pileup-max-mb`, methylation gives way first: a view that does
+not fit with its calls is embedded without them (and says so), and only when it does not
+fit even then does it keep its counts alone.
+
+**What the HTML then contains.** Read-level data from the patient: per read its extent in
+the window, strand, mapping quality, haplotype, differences from the reference and, where
+the alignments carry them, its methylation calls (unless `--pileup-mods none`). Read names,
+base qualities and phase-set ids are not embedded, and when samtools rejects a read's
+methylation tags the read name in its error is removed before the footnote quotes it. The
+flanking sequence can still reveal germline variants, so treat a report with read views as
+you would the alignments' region around each reported variant. `--pileup none` leaves them
+out.
+
 ## Gene panels
 
 A gene list ("panel") does two jobs: it filters the two variant tables, and it is the set of
@@ -718,9 +931,11 @@ may be a *merged* multi-caller VCF carrying germline calls (DeepVariant, Clair3)
 somatic ones, tagged in `INFO/CALLER`; the report then keeps only `PASS` records from a
 somatic caller (ClairS, ClairS-TO, DeepSomatic). Both formats are detected automatically.
 
-### Not covered: methylation
+### Not covered: a methylation section
 
-There is no methylation section. The only methylation output the pipeline publishes is
+Per-read methylation calls around each small variant are shown in the
+[read views](#read-views), read from the alignments' `MM`/`ML` tags. There is no
+genome-wide methylation section. The only methylation output the pipeline publishes is
 `methylation/<type>/modkit_pileup/<id>.bed.gz` — measured at 38–42 GB gzipped per sample,
 unfiltered and with no tabix index, which cannot be read at render time.
 
@@ -767,7 +982,8 @@ packages.
 `recipe/meta.yaml` is the source of truth for runtime dependencies — it is what the
 Bioconda package is built from, and `container/environment.yml` (the image's pinned
 version of the same list) is checked against it at build time. The list below mirrors it;
-if they ever disagree, the recipe is right. v2.0 added no dependency.
+if they ever disagree, the recipe is right. The read views add `samtools` (a command-line
+tool, not an R package); without it they are simply left out.
 
 Install in your R environment if missing:
 
@@ -805,7 +1021,8 @@ lrsomatic_report/
 │   └── key_findings.R           Clinical overview: key findings and biomarkers
 ├── templates/                   per_sample.qmd + sections/_*.qmd (Quarto)
 ├── assets/
-│   ├── references/{t2t,hg38}/  Cytobands + chrom lengths (bundled, no network needed)
+│   ├── references/{t2t,hg38}/  Cytobands, chrom lengths and one-transcript-per-gene exon
+│   │                           models for the read views (bundled, no network needed)
 │   ├── gene_lists/             lymphoid / sarcoma per reference + README (override with
 │   │                           --gene-lists-dir)
 │   ├── signatures/             COSMIC aetiology lookup
@@ -823,4 +1040,4 @@ lrsomatic_report/
 ## Roadmap
 
 - Cohort report (oncoprint, recurrence tables across multiple samples)
-- Methylation, once the pipeline publishes an indexed pileup (see above)
+- A genome-wide methylation section, once the pipeline publishes an indexed pileup (see above)
