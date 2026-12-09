@@ -18,7 +18,7 @@ echo "== help lists the flags the pipeline passes =="
 docker run --rm "$image" render_report.R --help > help.txt 2>&1
 for flag in --sample-dir --sample-id --sex --reference --gene-panel --gene-lists-dir --output --embed \
             --hmf-driver-panel --hmf-ensembl-data-dir --hmf-known-fusions --hmf-hotspots --hmf-actionable-bed \
-            --fasta --tumour-bam --normal-bam --pileup; do
+            --fasta --tumour-bam --normal-bam --pileup --pileup-mods; do
     grep -q -- "$flag" help.txt || { echo "missing flag: $flag"; exit 1; }
 done
 

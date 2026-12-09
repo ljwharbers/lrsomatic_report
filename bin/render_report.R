@@ -97,8 +97,13 @@ option_list = list(
                            "(default: slim when --fasta is given, otherwise none). slim: every variant of",
                            "the default table; key: only the key findings (read counts still cover the",
                            "default table). The read views embed read-level data of the patient: window",
-                           "sequence differences, strand, haplotype and mapping quality per read, but no",
-                           "read names, base qualities or methylation.")),
+                           "sequence differences, strand, haplotype and mapping quality per read, and the",
+                           "methylation calls the alignments carry (see --pileup-mods), but no read names",
+                           "or base qualities.")),
+  make_option("--pileup-mods", type = "character", default = "auto",
+              help = paste("Per-read methylation calls (MM/ML tags) in the read views: auto | none | a",
+                           "comma list of 5mC, 5hmC, 6mA (default: %default, every one of those the",
+                           "alignments carry).")),
   make_option("--pileup-window", type = "character", default = as.character(PILEUP_WINDOW),
               help = "Bases shown either side of the variant in a read view, 10-500 (default: %default)."),
   make_option("--pileup-max-reads", type = "character", default = as.character(PILEUP_MAX_READS),
@@ -161,6 +166,10 @@ if (!is.null(run_mode) && !tolower(trimws(run_mode)) %in% names(RUN_MODES))
 pileup_mode = tolower(trimws(opt[["pileup"]]))
 if (!pileup_mode %in% c("auto", PILEUP_MODES))
   abort(paste0("--pileup must be one of none, key, slim (got '", opt[["pileup"]], "')"))
+# "auto", "none" or the codes (c("m", "a")); a vector comes back from Quarto's YAML as a list, so build_pileups() reads it with unlist()
+pileup_mods = pileup_mods_parse(opt[["pileup-mods"]])
+if (is.null(pileup_mods))
+  abort(paste0("--pileup-mods must be auto, none or a list of 5mC, 5hmC, 6mA (got '", opt[["pileup-mods"]], "')"))
 pileup_num = function(flag, lo, hi, integer = TRUE) {
   v = suppressWarnings(as.numeric(opt[[flag]]))
   if (length(v) != 1 || is.na(v) || v < lo || v > hi || (integer && v != round(v)))
@@ -177,6 +186,7 @@ pileup_path = function(flag) {
 }
 pileup = Filter(Negate(is.null), list(
   mode         = pileup_mode,
+  mods         = pileup_mods,
   fasta        = pileup_path("fasta"),
   tumour       = pileup_path("tumour-bam"),
   normal       = pileup_path("normal-bam"),

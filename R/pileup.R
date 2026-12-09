@@ -1,4 +1,4 @@
-# Read views: window-clipped pileups of the tumour (and normal) alignments around selected small variants, extracted with samtools at render time and drawn in the browser by assets/js/pileup.js. Only what the drawing needs is embedded (see pileup_serialise()): no read names, base qualities, methylation tags or phase sets. Called from the setup chunk like build_hmf(), not a section module, because it selects on variant_table and the key findings, which exist only after the section loop
+# Read views: window-clipped pileups of the tumour (and normal) alignments around selected small variants, extracted with samtools at render time and drawn in the browser by assets/js/pileup.js. Only what the drawing needs is embedded (see pileup_serialise()): no read names, base qualities or phase sets. Per-read methylation calls (5mC, 5hmC, 6mA from the MM/ML tags, as samtools mpileup --output-mods prints them) are embedded when the alignments carry them, unless --pileup-mods none. Called from the setup chunk like build_hmf(), not a section module, because it selects on variant_table and the key findings, which exist only after the section loop
 
 PILEUP_WINDOW        = 50L    # bp shown either side of the site
 PILEUP_MAX_READS     = 150L   # reads listed per sample per variant
@@ -16,6 +16,8 @@ PILEUP_MAX_GENE_LANES = 3L    # transcript models drawn under one view
 PILEUP_MOD_CODES     = c("5mC" = "m", "5hmC" = "h", "6mA" = "a")
 PILEUP_MOD_CHEBI     = c("27551" = "m", "76792" = "h", "28871" = "a")
 PILEUP_MOD_FAMILY    = c(m = "C", h = "C", a = "A")
+PILEUP_MOD_PROBE_READS = 200L # reads read per alignment to see whether it carries MM tags, and in which mode
+PILEUP_MOD_PROBE_SITES = 5L   # from the windows of the first this many sites
 PILEUP_DATA_ID       = "pileup-data"
 PILEUP_MODES         = c("none", "key", "slim")
 PILEUP_INDEX_FIELDS  = c("status", "t_dp", "t_ref", "t_alt", "t_alt_fwd", "t_alt_rev",
@@ -158,8 +160,79 @@ pileup_select = function(vt_slim, findings, all_panels, mode = "slim", max_varia
 
 MPILEUP_COLS = c("chrom", "pos", "ref", "depth", "bases", "quals", "mq", "qname", "flag", "rpos", "hp")
 
-# One `samtools view | samtools mpileup` per alignment over all windows of a chunk, the alignments in parallel. view -M -L seeks through the index; mpileup -l on the indexed file itself would scan the whole genome. /bin/sh has no pipefail, so each stage's exit status is written to its own file. Returns per sample the mpileup table, or a string saying why it failed
-pileup_run = function(sites, bams, fasta, tmp = tempfile("pileup_")) {
+# htslib must never go looking for a reference on the network (CRAM without one embedded): an unset REF_PATH/REF_CACHE points into the run's own temporary directory
+pileup_ref_guard = function(tmp) {
+  sprintf(': "${REF_PATH:=%s}"; : "${REF_CACHE:=%s}"; export REF_PATH REF_CACHE',
+          file.path(tmp, "hts-ref/%2s/%2s/%s"), file.path(tmp, "hts-ref/%2s/%2s/%s"))
+}
+
+# samtools stderr made fit for the report: htslib names the offending read in base-modification errors ("[E::bam_parse_basemod2] <qname>: Insufficient ..."), and no read name may reach the HTML
+pileup_clean_err = function(e) {
+  e = gsub("\\[[EW]::[A-Za-z0-9_]*basemod[A-Za-z0-9_]*\\] [^ ]+: ", "", e)
+  trimws(gsub("[\\\\<>\r\n\t]+", " ", e))
+}
+
+# --pileup-mods: "auto", "none", or a comma list of names(PILEUP_MOD_CODES) (any case) as their codes, in PILEUP_MOD_CODES order. NULL when the value is none of these
+pileup_mods_parse = function(x) {
+  v = tolower(trimws(unlist(strsplit(paste(x, collapse = ","), ",", fixed = TRUE))))
+  v = v[nzchar(v)]
+  if (length(v) == 1 && v %in% c("auto", "none")) return(v)
+  hit = match(v, tolower(names(PILEUP_MOD_CODES)))
+  if (length(v) == 0 || anyNA(hit)) return(NULL)
+  unname(PILEUP_MOD_CODES[sort(unique(hit))])
+}
+
+# Whether this samtools prints base modifications in mpileup: its usage (stderr, exit 1) must name both flags pileup_run() passes. `help` is the usage text, for tests
+pileup_mods_supported = function(help = NULL) {
+  if (is.null(help))
+    help = tryCatch(suppressWarnings(system2("samtools", "mpileup", stdout = TRUE, stderr = TRUE)),
+                    error = function(e) character(0))
+  h = paste(help, collapse = "\n")
+  grepl("--output-mods", h, fixed = TRUE) && grepl("--no-output-ins-mods", h, fixed = TRUE)
+}
+
+# The drawn codes named in MM tag values ("C+h?,0,3;C+m?,0,3;") with their mode: "?" when the bases left out of the list were not called, "." (or no mark) when they were called unmodified. mpileup prints the calls but drops the mode, and the legend needs it. A combined "C+mh?" is two codes; a ChEBI number names its code through PILEUP_MOD_CHEBI. Reads that disagree give "?". Returns a named character vector in PILEUP_MOD_CODES order
+pileup_mm_modes = function(mm) {
+  none = setNames(character(0), character(0))
+  e = unlist(strsplit(mm[!is.na(mm)], ";", fixed = TRUE), use.names = FALSE)
+  m = regmatches(e, regexec("^([ACGTUN])([+-])([a-z]+|[0-9]+)([.?]?)", sub(",.*$", "", e)))
+  m = m[lengths(m) == 5L]
+  if (length(m) == 0) return(none)
+  codes = lapply(m, function(x) if (grepl("^[0-9]+$", x[4])) x[4] else strsplit(x[4], "", fixed = TRUE)[[1]])
+  d = data.table(code = unlist(codes), mode = rep(vapply(m, function(x) if (x[5] == "?") "?" else ".", ""), lengths(codes)))
+  num = grepl("^[0-9]+$", d$code)
+  d[num, code := unname(PILEUP_MOD_CHEBI[code])]
+  d = d[code %in% PILEUP_MOD_CODES, .(mode = if (any(mode == "?")) "?" else "."), by = code]
+  if (nrow(d) == 0) return(none)
+  d = d[order(match(code, PILEUP_MOD_CODES))]
+  setNames(d$mode, d$code)
+}
+
+# Does an alignment carry MM tags, and in which mode per code: the first PILEUP_MOD_PROBE_READS reads over the first few windows. has is NA when that could not be told (an error, or no reads there): the flags are then passed anyway, because a broken probe must never read as "no methylation". `head` closes the pipe early, so view ending on SIGPIPE is not an error
+pileup_mods_probe = function(aln, sites, fasta, n_reads = PILEUP_MOD_PROBE_READS, tmp = tempfile("pileup_probe_")) {
+  none = setNames(character(0), character(0))
+  tryCatch({
+    dir.create(tmp, showWarnings = FALSE, recursive = TRUE)
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    s = utils::head(sites, PILEUP_MOD_PROBE_SITES)
+    reg = paste(shQuote(sprintf("%s:%d-%d", s$chrom, s$win_start, s$win_end)), collapse = " ")
+    rc = file.path(tmp, "view.rc")
+    script = file.path(tmp, "probe.sh")
+    writeLines(c(pileup_ref_guard(tmp),
+                 sprintf("( samtools view %s %s %s 2> /dev/null; echo $? > %s ) | head -n %d",
+                         if (grepl("\\.cram$", aln)) paste("-T", shQuote(fasta)) else "",
+                         shQuote(aln), reg, shQuote(rc), as.integer(n_reads))), script)
+    lines = suppressWarnings(system2("/bin/sh", shQuote(script), stdout = TRUE, stderr = FALSE))
+    code = if (file.exists(rc)) suppressWarnings(as.integer(readLines(rc, n = 1, warn = FALSE))) else NA_integer_
+    if (length(lines) < n_reads && !identical(code, 0L)) stop("samtools view exited with ", code)
+    mm = sub("^\tM[Mm]:Z:", "", regmatches(lines, regexpr("\tM[Mm]:Z:[^\t]*", lines)))
+    list(has = if (length(lines) == 0) NA else any(nzchar(mm)), mode = pileup_mm_modes(mm), n_reads = length(lines))
+  }, error = function(e) list(has = NA, mode = none, n_reads = 0L, error = conditionMessage(e)))
+}
+
+# One `samtools view | samtools mpileup` per alignment over all windows of a chunk, the alignments in parallel. view -M -L seeks through the index; mpileup -l on the indexed file itself would scan the whole genome. /bin/sh has no pipefail, so each stage's exit status is written to its own file. Returns per sample the mpileup table, or a string saying why it failed.
+# `mods` (named logical per alignment) adds --output-mods --no-output-ins-mods to that alignment's mpileup only, so an alignment without MM tags runs exactly the command it always did. samtools stops the whole run on one read with a malformed ML, so an alignment whose mpileup fails with the flags is run again without them: if that works its table comes back with attr "mods" = "error" and the reason in "mods_reason"; otherwise the second run's failure is the result. A table run with the flags has attr "mods" = "ok"; without them, no attribute
+pileup_run = function(sites, bams, fasta, tmp = tempfile("pileup_"), mods = NULL) {
   dir.create(tmp, showWarnings = FALSE, recursive = TRUE)
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
   bed = file.path(tmp, "win.bed")
@@ -167,41 +240,66 @@ pileup_run = function(sites, bams, fasta, tmp = tempfile("pileup_")) {
   setorder(w, chrom, start)
   fwrite(w, bed, sep = "\t", col.names = FALSE, scipen = 50)
   q = shQuote
-  lines = c(
-    # htslib must never go looking for a reference on the network (CRAM without one embedded)
-    sprintf(': "${REF_PATH:=%s}"; : "${REF_CACHE:=%s}"; export REF_PATH REF_CACHE',
-            file.path(tmp, "hts-ref/%2s/%2s/%s"), file.path(tmp, "hts-ref/%2s/%2s/%s")))
-  for (nm in names(bams)) {
-    f = function(x) q(file.path(tmp, paste0(nm, ".", x)))
-    lines = c(lines, sprintf(
-      "( ( samtools view -u -M -L %s %s %s 2> %s; echo $? > %s ) | samtools mpileup -f %s -l %s -B -Q0 -q0 -d %d --no-output-ends --no-output-del --no-output-del --output-QNAME --output-MQ --output-extra FLAG,POS,HP - > %s 2> %s; echo $? > %s ) &",
-      q(bed), if (grepl("\\.cram$", bams[[nm]])) paste("-T", q(fasta)) else "", q(bams[[nm]]),
-      f("view.err"), f("view.rc"), q(fasta), q(bed), PILEUP_MAX_DEPTH, f("out"), f("mp.err"), f("mp.rc")))
+  flags = setNames(rep(FALSE, length(bams)), names(bams))
+  if (!is.null(mods)) {
+    nm = intersect(names(mods), names(bams))
+    flags[nm] = !is.na(mods[nm]) & as.logical(mods[nm])
   }
-  script = file.path(tmp, "run.sh")
-  writeLines(c(lines, "wait"), script)
-  system2("/bin/sh", shQuote(script))
-  out = list()
-  for (nm in names(bams)) {
-    rc = function(x) {
-      p = file.path(tmp, paste0(nm, ".", x))
-      if (file.exists(p)) suppressWarnings(as.integer(readLines(p, n = 1, warn = FALSE))) else NA_integer_
+  run = function(nms, with_mods, tag) {
+    lines = pileup_ref_guard(tmp)
+    for (nm in nms) {
+      f = function(x) q(file.path(tmp, paste0(nm, tag, ".", x)))
+      lines = c(lines, sprintf(
+        "( ( samtools view -u -M -L %s %s %s 2> %s; echo $? > %s ) | samtools mpileup -f %s -l %s -B -Q0 -q0 -d %d --no-output-ends --no-output-del --no-output-del --output-QNAME --output-MQ --output-extra FLAG,POS,HP%s - > %s 2> %s; echo $? > %s ) &",
+        q(bed), if (grepl("\\.cram$", bams[[nm]])) paste("-T", q(fasta)) else "", q(bams[[nm]]),
+        f("view.err"), f("view.rc"), q(fasta), q(bed), PILEUP_MAX_DEPTH,
+        if (isTRUE(with_mods[[nm]])) " --output-mods --no-output-ins-mods" else "",
+        f("out"), f("mp.err"), f("mp.rc")))
     }
-    err = function(x) {
-      p = file.path(tmp, paste0(nm, ".", x))
-      e = if (file.exists(p)) readLines(p, warn = FALSE) else character(0)
-      e = e[!grepl("^\\[mpileup\\] [0-9]+ samples in", e)]
-      paste(utils::head(e, 2), collapse = " | ")
+    script = file.path(tmp, paste0("run", tag, ".sh"))
+    writeLines(c(lines, "wait"), script)
+    system2("/bin/sh", shQuote(script))
+    out = list(); mp_failed = setNames(logical(length(nms)), nms); mp_err = setNames(character(length(nms)), nms)
+    for (nm in nms) {
+      rc = function(x) {
+        p = file.path(tmp, paste0(nm, tag, ".", x))
+        if (file.exists(p)) suppressWarnings(as.integer(readLines(p, n = 1, warn = FALSE))) else NA_integer_
+      }
+      err = function(x) {
+        p = file.path(tmp, paste0(nm, tag, ".", x))
+        e = if (file.exists(p)) readLines(p, warn = FALSE) else character(0)
+        e = e[!grepl("^\\[mpileup\\] [0-9]+ samples in", e)]
+        paste(utils::head(e, 2), collapse = " | ")
+      }
+      v = rc("view.rc"); m = rc("mp.rc")
+      mp_failed[[nm]] = !identical(m, 0L)
+      if (mp_failed[[nm]]) mp_err[[nm]] = err("mp.err")
+      if (!identical(v, 0L)) { out[[nm]] = paste0("samtools view failed (", v, "): ", err("view.err")); next }
+      if (!identical(m, 0L)) { out[[nm]] = paste0("samtools mpileup failed (", m, "): ", err("mp.err")); next }
+      p = file.path(tmp, paste0(nm, tag, ".out"))
+      out[[nm]] = if (file.size(p) == 0) {
+        setnames(as.data.table(rep(list(character(0)), length(MPILEUP_COLS))), MPILEUP_COLS)
+      } else {
+        fread(p, sep = "\t", quote = "", header = FALSE, colClasses = "character",
+              col.names = MPILEUP_COLS, fill = TRUE, showProgress = FALSE)
+      }
     }
-    v = rc("view.rc"); m = rc("mp.rc")
-    if (!identical(v, 0L)) { out[[nm]] = paste0("samtools view failed (", v, "): ", err("view.err")); next }
-    if (!identical(m, 0L)) { out[[nm]] = paste0("samtools mpileup failed (", m, "): ", err("mp.err")); next }
-    p = file.path(tmp, paste0(nm, ".out"))
-    out[[nm]] = if (file.size(p) == 0) {
-      setnames(as.data.table(rep(list(character(0)), length(MPILEUP_COLS))), MPILEUP_COLS)
-    } else {
-      fread(p, sep = "\t", quote = "", header = FALSE, colClasses = "character",
-            col.names = MPILEUP_COLS, fill = TRUE, showProgress = FALSE)
+    list(out = out, mp_failed = mp_failed, mp_err = mp_err)
+  }
+  first = run(names(bams), flags, "")
+  out = first$out
+  for (nm in names(bams)[flags]) if (!is.character(out[[nm]])) setattr(out[[nm]], "mods", "ok")
+  # A failed mpileup under the flags (view then usually ends on SIGPIPE): once more without them
+  redo = names(bams)[flags & first$mp_failed[names(bams)]]
+  if (length(redo) > 0) {
+    again = run(redo, setNames(rep(FALSE, length(redo)), redo), ".plain")
+    for (nm in redo) {
+      r = again$out[[nm]]
+      if (!is.character(r)) {
+        setattr(r, "mods", "error")
+        setattr(r, "mods_reason", pileup_clean_err(paste0("samtools mpileup --output-mods failed: ", first$mp_err[[nm]])))
+      }
+      out[[nm]] = r
     }
   }
   out
@@ -366,12 +464,15 @@ pileup_homopolymer = function(ref, o) {
   }, integer(1))
 }
 
-# Reads of one sample over the sites of a chunk: per read its extent, flags and allele class, and the differences from the reference inside the window. `sites` needs sid, chrom, site, mode, elen, kalt, win_start, win_end, slop
-pileup_reads = function(parsed, sites) {
+# Reads of one sample over the sites of a chunk: per read its extent, flags and allele class, and the differences from the reference inside the window. `sites` needs sid, chrom, site, mode, elen, kalt, win_start, win_end, slop.
+# mods: the base-modification calls in the windows, one row per (sid, read, offset, code) with q = pileup_mod_q(ML), only `codes` when given; NULL when the calls could not be parsed (parsed$mods is NULL). Nothing else here reads them: no count depends on methylation
+pileup_reads = function(parsed, sites, codes = NULL) {
   b = parsed$bases
+  mods_none = data.table(sid = integer(), rk = character(), off = integer(), code = character(), q = integer())
   none = list(reads = data.table(sid = integer(), rk = character(), st = integer(), en = integer(),
                                  f = integer(), mq = integer(), hp = integer(), a = integer(), rev = logical()),
-              ops = data.table(sid = integer(), rk = character(), off = integer(), val = character()))
+              ops = data.table(sid = integer(), rk = character(), off = integer(), val = character()),
+              mods = if (is.null(parsed$mods)) NULL else mods_none)
   if (nrow(b) == 0) return(none)
   b[, pos2 := pos]
   bj = b[sites[, .(sid, chrom, win_start, win_end)], on = .(chrom, pos2 >= win_start, pos2 <= win_end),
@@ -444,7 +545,23 @@ pileup_reads = function(parsed, sites) {
               dels[, .(sid, rk, pos, val = as.character(-len))], ins_val)
   ops = S[, .(sid, win_start)][ops, on = "sid"][, .(sid, rk, off = pos - win_start, val)]
   setorder(ops, sid, rk, off)
-  list(reads = reads[, .(sid, rk, st, en, f, mq, hp, a, rev)], ops = ops)
+
+  # Calls stay on their own base: a reverse-strand CpG call sits on the G
+  md = parsed$mods
+  mods = if (is.null(md)) NULL else mods_none
+  if (!is.null(md) && !is.null(codes)) md = md[code %in% codes]
+  if (!is.null(md) && nrow(md) > 0) {
+    md = copy(md)[, pos2 := pos]
+    x = md[sites[, .(sid, chrom, win_start, win_end)], on = .(chrom, pos2 >= win_start, pos2 <= win_end),
+           nomatch = NULL, .(sid, rk, pos, code, ml)]
+    if (nrow(x) > 0) {
+      x = S[, .(sid, win_start)][x, on = "sid"][, .(sid, rk, off = pos - win_start, code, q = pileup_mod_q(ml))]
+      # One call per read, base and code: a code named twice (by letter and by ChEBI number) keeps the more confident
+      mods = x[, .(q = max(q)), by = .(sid, rk, off, code)]
+      setorder(mods, sid, rk, off)
+    }
+  }
+  list(reads = reads[, .(sid, rk, st, en, f, mq, hp, a, rev)], ops = ops, mods = mods)
 }
 
 # Evidence counts per site over every read that covers it (before any downsampling)
@@ -466,18 +583,68 @@ pileup_downsample = function(reads, max_reads = PILEUP_MAX_READS) {
   out[]
 }
 
-# JSON of one sample per site: {"n":..,"m":..,"r":[[st,en,f,mq,hp,a,[off,val,...]],...]}. Read keys stop here
-pileup_sample_json = function(reads, ops, sids) {
-  out = setNames(rep('{"n":0,"m":0,"r":[]}', length(sids)), as.character(sids))
+# JSON of one sample per site: {"n":..,"m":..,"r":[[st,en,f,mq,hp,a,[off,val,...]],...]}. Read keys stop here.
+# `mods` NULL: no "mods" key (the alignment was not read for methylation). A string ("budget", "error"): "mods":"<it>" and no calls. A table from pileup_reads(): "mods" lists per base family (C, then A) the codes present on the listed reads, in PILEUP_MOD_CODES order ({} = none here), and a read with calls gets an 8th element, one group per family [family, off, q per listed code of that family, off, ...], -1 where that code was not printed at that base. Calls join on (sid, rk) like ops, so reads left out by pileup_downsample() take theirs with them
+pileup_sample_json = function(reads, ops, sids, mods = NULL) {
+  ids = as.character(sids)
+  mkey = setNames(rep(if (is.null(mods)) "" else if (is.character(mods)) sprintf('"mods":%s,', js_quote(mods[1]))
+                      else '"mods":{},', length(ids)), ids)
+  out = setNames(sprintf('{"n":0,"m":0,%s"r":[]}', mkey), ids)
   if (nrow(reads) == 0) return(out)
   o = ops[, .(ops = paste(off, val, sep = ",", collapse = ",")), by = .(sid, rk)]
   r = o[reads, on = .(sid, rk)]
   r[is.na(ops), ops := ""]
+  calls = if (is.data.frame(mods) && nrow(mods) > 0) pileup_mods_json(mods, reads) else NULL
+  if (!is.null(calls)) {
+    mkey[names(calls$sample)] = calls$sample
+    r[calls$reads, on = .(sid, rk), mc := i.mc]
+  }
   setorder(r, sid, hp, -a, st)
   r[, js := sprintf("[%d,%d,%d,%d,%d,%d,[%s]]", st, en, f, mq, hp, a, ops)]
-  j = r[, .(js = sprintf('{"n":%d,"m":%d,"r":[%s]}', n[1], m[1], paste(js, collapse = ","))), by = sid]
+  if (!is.null(calls)) r[!is.na(mc), js := sprintf("[%d,%d,%d,%d,%d,%d,[%s],[%s]]", st, en, f, mq, hp, a, ops, mc)]
+  j = r[, .(js = sprintf('{"n":%d,"m":%d,%s"r":[%s]}', n[1], m[1], mkey[[as.character(sid[1])]],
+                         paste(js, collapse = ","))), by = sid]
   out[as.character(j$sid)] = j$js
   out
+}
+
+# The methylation half of pileup_sample_json(): sample = per sid the '"mods":{...},' key, reads = per (sid, rk) the family groups (mc)
+pileup_mods_json = function(mods, reads) {
+  x = mods[reads[, .(sid, rk)], on = .(sid, rk), nomatch = NULL]
+  if (nrow(x) == 0) return(NULL)
+  fams = unique(unname(PILEUP_MOD_FAMILY))
+  pres = unique(x[, .(sid, code)])
+  pres[, `:=`(fam = unname(PILEUP_MOD_FAMILY[code]), ord = match(code, PILEUP_MOD_CODES))]
+  pres[, ford := match(fam, fams)]
+  setorder(pres, sid, ford, ord)
+  pres[, slot := seq_len(.N), by = .(sid, fam)]
+  fo = pres[, .(txt = paste0(js_quote(fam[1]), ":", js_vec(code))), by = .(sid, ford)]
+  so = fo[, .(txt = paste0('"mods":{', paste(txt, collapse = ","), "},")), by = sid]
+  # One row per read, family and base, a q column per slot
+  x = pres[, .(sid, code, fam, ford, slot)][x, on = .(sid, code)]
+  g = unique(x[, .(sid, rk, fam, ford, off)])
+  g = pres[, .(ns = .N), by = .(sid, fam)][g, on = .(sid, fam)]
+  K = max(g$ns)
+  for (k in seq_len(K)) {
+    col = paste0("q", k)
+    set(g, j = col, value = -1L)
+    g[x[slot == k], on = .(sid, rk, fam, off), (col) := i.q]
+  }
+  qs = as.character(g$q1)
+  if (K >= 2L) for (k in 2:K) qs = ifelse(g$ns >= k, paste0(qs, ",", g[[paste0("q", k)]]), qs)
+  g[, qs := qs]
+  setorder(g, sid, rk, ford, off)
+  gr = g[, .(txt = paste0("[", js_quote(fam[1]), ",", paste(off, qs, sep = ",", collapse = ","), "]")),
+         by = .(sid, rk, ford)]
+  list(sample = setNames(so$txt, as.character(so$sid)),
+       reads = gr[, .(mc = paste(txt, collapse = ",")), by = .(sid, rk)])
+}
+
+# Calls per sid and code on the reads that are listed (q >= 0 by construction), for PILEUP_META.mods.calls
+pileup_mods_count = function(mods, reads) {
+  if (!is.data.frame(mods) || nrow(mods) == 0 || nrow(reads) == 0)
+    return(data.table(sid = integer(), code = character(), N = integer()))
+  mods[reads[, .(sid, rk)], on = .(sid, rk), nomatch = NULL][, .N, by = .(sid, code)]
 }
 
 # One variant's blob, as embedded: base64 of the zlib-compressed JSON. memCompress(type = "gzip") writes a zlib stream, so the browser inflates it with DecompressionStream("deflate")
@@ -485,9 +652,10 @@ pileup_blob = function(json) {
   base64enc::base64encode(memCompress(charToRaw(json), type = "gzip"))
 }
 
-pileup_serialise = function(site, ref, tumour_json, normal_json = NULL) {
-  sprintf('{"v":1,"k":%s,"c":%s,"s":%d,"r":%s,"site":[%d,%d,%s,%d],"t":%s,"n":%s}',
-          js_quote(site$key), js_quote(site$chrom), site$win_start, js_quote(ref),
+# `v` is 2 exactly when a sample object carries a "mods" key, else 1 (a blob without methylation is byte-identical to before it existed)
+pileup_serialise = function(site, ref, tumour_json, normal_json = NULL, v = 1L) {
+  sprintf('{"v":%d,"k":%s,"c":%s,"s":%d,"r":%s,"site":[%d,%d,%s,%d],"t":%s,"n":%s}',
+          as.integer(v), js_quote(site$key), js_quote(site$chrom), site$win_start, js_quote(ref),
           site$site - site$win_start, site$type, js_quote(site$kalt),
           if (site$type == 4L) nchar(site$kalt) else site$span,
           tumour_json, if (is.null(normal_json)) "null" else normal_json)
@@ -554,7 +722,7 @@ pileup_off = function(status, reason = NULL, ...) {
   c(list(status = status, reason = reason, index = list(), blobs = character(0)), list(...))
 }
 
-# opts: list(mode, fasta, tumour, normal, window, max_reads, max_variants, max_mb) from bin/render_report.R, or NULL. Never stops the render: whatever goes wrong comes back as a status and a reason for the notice
+# opts: list(mode, fasta, tumour, normal, window, max_reads, max_variants, max_mb, mods) from bin/render_report.R, or NULL. Never stops the render: whatever goes wrong comes back as a status and a reason for the notice
 build_pileups = function(variant_table, all_panels, findings, opts, ctx) {
   tryCatch(build_pileups_(variant_table, all_panels, findings, opts, ctx),
            error = function(e) pileup_off("error", paste0("read extraction failed: ", conditionMessage(e))))
@@ -628,18 +796,47 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
   gene_json = if (!is.null(models)) pileup_gene_json(models$tx) else character(0)
   genes = character(0); gene_by = list()
 
+  # Methylation (--pileup-mods): read with the mpileup flags only from alignments that carry MM tags, or whose probe could not tell
+  mods_opt = unlist(opts$mods)
+  mods_mode = if (length(mods_opt) == 0 || all(is.na(mods_opt))) "auto"
+              else if (length(mods_opt) == 1 && mods_opt %in% c("auto", "none")) mods_opt else "list"
+  codes = if (identical(mods_mode, "list")) intersect(PILEUP_MOD_CODES, as.character(mods_opt)) else NULL
+  has_normal = "normal" %in% names(bams)
+  mods_flag = setNames(rep(FALSE, length(bams)), names(bams))
+  probes = list(); mods_pre = NULL
+  if (identical(mods_mode, "none")) {
+    mods_pre = list(status = "off", reason = "--pileup-mods none")
+  } else if (!pileup_mods_supported()) {
+    mods_pre = list(status = "unsupported", reason = "this samtools has no mpileup --output-mods")
+  } else {
+    probes = lapply(bams, pileup_mods_probe, sites = sites, fasta = fasta)
+    mods_flag = vapply(probes, function(p) !isFALSE(p$has), logical(1))
+  }
+  M = list(calls = integer(0), views = 0L, n_dropped = 0L, bytes = 0, n_error_views = 0L, other = integer(0),
+           unreadable = 0L, failures = character(0))
+  add_n = function(acc, x) { x = c(acc, x); if (length(x) == 0) x else vapply(split(x, names(x)), sum, numeric(1)) }
+
   index = vector("list", nrow(sites)); names(index) = sites$key
   blobs = character(0); bytes = 0; n_over = 0L; failures = character(0)
-  has_normal = "normal" %in% names(bams)
   for (ch in split(seq_len(nrow(sites)), ceiling(seq_len(nrow(sites)) / PILEUP_CHUNK))) {
     cs = sites[ch]
-    res = tryCatch(pileup_run(cs, bams, fasta), error = function(e) conditionMessage(e))
+    res = tryCatch(pileup_run(cs, bams, fasta, mods = mods_flag), error = function(e) conditionMessage(e))
     per = lapply(names(bams), function(nm) {
       r = if (is.character(res)) res else res[[nm]]
       if (is.character(r)) return(r)
       tryCatch({
-        pr = pileup_reads(pileup_parse_mpileup(r), cs)
-        list(summary = pileup_summary(pr$reads), reads = pileup_downsample(pr$reads, max_reads), ops = pr$ops)
+        parsed = pileup_parse_mpileup(r)
+        pr = pileup_reads(parsed, cs, codes)
+        ran = attr(r, "mods")
+        # "ok": calls read; "error": this chunk's calls could not be read (the run fell back, or the calls did not parse); NULL: not read for methylation
+        state = if (is.null(ran)) NULL else if (identical(ran, "ok") && !is.null(pr$mods)) "ok" else "error"
+        reads = pileup_downsample(pr$reads, max_reads)
+        list(summary = pileup_summary(pr$reads), reads = reads, ops = pr$ops, mods = pr$mods, state = state,
+             reason = if (identical(ran, "error")) attr(r, "mods_reason")
+                      else if (identical(state, "error")) paste0("the calls did not parse: ", pileup_clean_err(parsed$mods_error)),
+             counts = if (identical(state, "ok")) pileup_mods_count(pr$mods, reads) else NULL,
+             other = if (identical(state, "ok")) parsed$mods_other else integer(0),
+             unreadable = if (identical(state, "ok")) parsed$mods_noprob + parsed$mods_bad else 0L)
       }, error = function(e) conditionMessage(e))
     })
     names(per) = names(bams)
@@ -650,9 +847,24 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
       for (k in cs$key) index[[k]] = c(0, rep(NA, length(PILEUP_INDEX_FIELDS) - 2L), 0)
       next
     }
-    tj = pileup_sample_json(per$tumour$reads, per$tumour$ops, cs$sid)
     n_ok = has_normal && !failed[["normal"]]
-    nj = if (n_ok) pileup_sample_json(per$normal$reads, per$normal$ops, cs$sid) else NULL
+    smp = if (n_ok) per[c("tumour", "normal")] else per["tumour"]
+    for (p in smp) {
+      if (!is.null(p$reason)) M$failures = c(M$failures, p$reason)
+      M$other = add_n(M$other, p$other); M$unreadable = M$unreadable + p$unreadable
+    }
+    # Per sample the JSON as embedded (main), with "mods":"budget" in place of the calls (budget), and without any mods key (plain)
+    sample_json = function(p) {
+      plain = pileup_sample_json(p$reads, p$ops, cs$sid)
+      if (is.null(p$state)) return(list(main = plain, budget = plain, plain = plain))
+      main = pileup_sample_json(p$reads, p$ops, cs$sid, if (p$state == "ok") p$mods else "error")
+      list(main = main, plain = plain,
+           budget = if (p$state == "ok") pileup_sample_json(p$reads, p$ops, cs$sid, "budget") else main)
+    }
+    js = lapply(smp, sample_json)
+    states = lapply(smp, `[[`, "state")
+    keyed = any(!vapply(states, is.null, logical(1)))
+    with_calls = vapply(states, identical, logical(1), "ok")
     ts = per$tumour$summary; setkey(ts, sid)
     ns = if (n_ok) setkey(per$normal$summary, sid) else NULL
     for (i in seq_len(nrow(cs))) {
@@ -661,15 +873,33 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
       n = if (n_ok) ns[.(s$sid)] else NULL
       blob = 0L
       if (isTRUE(s$want_blob)) {
-        b64 = pileup_blob(pileup_serialise(s, s$ref_seq, tj[[as.character(s$sid)]],
-                                           if (n_ok) nj[[as.character(s$sid)]] else NULL))
+        id = as.character(s$sid)
+        build = function(which) pileup_blob(pileup_serialise(
+          s, s$ref_seq, js$tumour[[which]][[id]], if (n_ok) js$normal[[which]][[id]] else NULL,
+          v = if (keyed && which != "plain") 2L else 1L))
         mine = if (!is.null(models)) models$by[[s$key]] else NULL
         fresh = setdiff(mine, names(genes))
-        cost = nchar(b64) + sum(nchar(gene_json[fresh]))
+        gcost = sum(nchar(gene_json[fresh]))
+        b64 = build("main"); dropped = FALSE
+        # Too big with the calls: the reads without them, said so per sample, before counts only
+        if (bytes + nchar(b64) + gcost > max_bytes && any(with_calls)) { b64 = build("budget"); dropped = TRUE }
+        cost = nchar(b64) + gcost
         if (bytes + cost <= max_bytes) {
           blobs[s$key] = b64; bytes = bytes + cost; blob = 1L
           genes[fresh] = gene_json[fresh]
           if (length(mine) > 0) gene_by[[s$key]] = mine
+          if (keyed) {
+            M$bytes = M$bytes + nchar(b64) - nchar(build("plain"))
+            if (any(vapply(states, identical, logical(1), "error"))) M$n_error_views = M$n_error_views + 1L
+            if (dropped) M$n_dropped = M$n_dropped + 1L
+            else if (any(with_calls)) {
+              M$views = M$views + 1L
+              for (p in smp[with_calls]) {
+                cc = p$counts[sid == s$sid]
+                M$calls = add_n(M$calls, setNames(as.numeric(cc$N), cc$code))
+              }
+            }
+          }
         } else n_over = n_over + 1L
       }
       index[[s$key]] = c(1, z(t$dp), z(t$ref), z(t$alt), z(t$alt_fwd), z(t$alt_rev),
@@ -678,35 +908,85 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
     }
   }
   secs = as.numeric(difftime(Sys.time(), t0, units = "secs"))
+  mods = pileup_mods_status(mods_pre, mods_flag, probes, codes, M, length(blobs))
 
   ok = vapply(index, function(v) v[1] == 1, logical(1))
   # Read evidence against the caller's VAF: far apart on many variants means a misplaced window, not biology
   frac = vapply(index, function(v) if (v[1] == 1 && v[2] >= 10) v[4] / v[2] else NA_real_, numeric(1))
   cmp = !is.na(frac) & !is.na(sites$vaf)
   n_disagree = sum(abs(frac[cmp] - sites$vaf[cmp]) > PILEUP_VAF_DISAGREE)
-  message(sprintf("Read views: %d of %d variants extracted, %d embedded (%.0f kB) in %.0f s%s",
-                  sum(ok), nrow(sites), length(blobs), bytes / 1024, secs,
+  message(sprintf("Read views: %d of %d variants extracted, %d embedded (%.0f kB) in %.0f s; methylation %s%s%s",
+                  sum(ok), nrow(sites), length(blobs), bytes / 1024, secs, mods$status,
+                  if (identical(mods$status, "ok")) sprintf(" (%d views, %.0f kB)", mods$views, mods$bytes / 1024)
+                  else if (!is.null(mods$reason)) paste0(" (", mods$reason, ")") else "",
                   if (length(failures) > 0) paste0("; failures: ", paste(unique(failures), collapse = " | ")) else ""))
   list(status = "ok", reason = NULL, index = index, blobs = blobs,
        meta = list(window = window, max_reads = max_reads, mode = mode, has_normal = has_normal,
                    max_mb = max_bytes / 1024^2),
        genes = list(status = if (is.null(tx_all)) "no_asset" else "ok", tx = genes, by = gene_by,
                     source = if (!is.null(tx_all)) attr(tx_all, "source") else NULL),
+       mods = mods,
        stats = list(n_slim = n_selected, n_sites = nrow(sites), n_ok = sum(ok), n_failed = sum(!ok),
                     n_blobs = length(blobs), n_over_budget = n_over, bytes = bytes, seconds = secs,
-                    n_compared = sum(cmp), n_disagree = n_disagree, failures = unique(failures)),
+                    n_compared = sum(cmp), n_disagree = n_disagree, failures = unique(failures),
+                    n_mods_dropped = mods$n_dropped, bytes_mods = mods$bytes),
        bams = bams, fasta = fasta)
 }
 
+# What PILEUP_META.mods and the footnote say about methylation. `pre` is the off/unsupported verdict reached before extraction, `flag` which alignments were read with the flags, `M` what was embedded. ok needs at least one embedded call; flags on, nothing embedded and a read that failed is "failed"; flags on, nothing embedded and nothing failed is "absent" with a reason saying why (the alignments may well carry calls), absent without a reason only when no alignment carries MM tags
+pileup_mods_status = function(pre, flag, probes, codes, M, n_blobs) {
+  base = list(n_dropped = M$n_dropped, bytes = M$bytes, views = M$views, n_error_views = M$n_error_views)
+  if (!is.null(pre)) return(c(pre, base))
+  if (!any(flag)) return(c(list(status = "absent", reason = NULL), base))
+  short = c(tumour = "t", normal = "n")
+  samples = lapply(names(flag)[flag], function(nm) {
+    md = probes[[nm]]$mode
+    if (!is.null(codes)) md = md[names(md) %in% codes]
+    md
+  })
+  names(samples) = unname(short[names(flag)[flag]])
+  calls = M$calls[intersect(PILEUP_MOD_CODES, names(M$calls))]
+  calls = calls[calls > 0]
+  failures = unique(M$failures)
+  out = c(base, list(samples = samples, calls = calls, other = M$other, unreadable = M$unreadable,
+                     failures = failures,
+                     # Codes asked for by name that no alignment's tags name and no view carries
+                     missing = setdiff(codes, c(names(calls), unlist(lapply(samples, names))))))
+  if (length(calls) > 0) return(c(list(status = "ok", reason = NULL), out))
+  if (length(failures) > 0) return(c(list(status = "failed", reason = paste(failures, collapse = "; ")), out))
+  why = if (n_blobs == 0) "no read view is embedded"
+        else if (M$n_dropped > 0 && M$views == 0) "the size budget left no room for them"
+        else if (!is.null(codes)) sprintf("none of the codes asked for (%s) fall in the embedded views",
+                                          paste(names(PILEUP_MOD_CODES)[PILEUP_MOD_CODES %in% codes], collapse = ", "))
+        else "none fall in the embedded views"
+  c(list(status = "absent", reason = why), out)
+}
+
 # ---- emission -----------------------------------------------------------------
+
+# PILEUP_META.mods, with its leading comma: {status:"ok",samples:{t:{m:"?",h:"?"},n:{m:"?"}},calls:{m:183402,h:183402},views:640} (samples: the tag mode per code of each alignment read with the flags; calls: embedded calls per code; views: embedded views carrying calls), or {status:"absent"|"unsupported"|"off"|"failed",reason:"..."|null}
+pileup_mods_meta = function(M) {
+  if (is.null(M)) return("")
+  if (identical(M$status, "ok")) {
+    smp = vapply(names(M$samples), function(k) {
+      md = M$samples[[k]]
+      sprintf("%s:{%s}", k, if (length(md) > 0) paste0(names(md), ":", js_quote(md), collapse = ",") else "")
+    }, character(1))
+    return(sprintf(',mods:{status:"ok",samples:{%s},calls:{%s},views:%d}', paste(smp, collapse = ","),
+                   paste0(names(M$calls), ":", js_num(M$calls), collapse = ","), as.integer(M$views)))
+  }
+  sprintf(",mods:{status:%s,reason:%s}", js_quote(M$status),
+          if (is.null(M$reason)) "null" else js_quote(pileup_clean_err(M$reason)))
+}
 
 # window.PILEUP_META / PILEUP_INDEX and the inert blob element (see assets/js/pileup.js for the reader)
 pileup_scripts = function(P) {
   num = function(v) paste(ifelse(is.na(v), "null", format(v, scientific = FALSE, trim = TRUE)), collapse = ",")
   idx = paste0(js_quote(names(P$index)), ":[", vapply(P$index, num, character(1)), "]", collapse = ",")
-  meta = sprintf('{v:1,window:%d,maxReads:%d,mode:%s,hasNormal:%s,fields:%s}',
+  meta = sprintf('{v:1,window:%d,maxReads:%d,mode:%s,hasNormal:%s,fields:%s%s}',
                  P$meta$window, P$meta$max_reads, js_quote(P$meta$mode),
-                 if (isTRUE(P$meta$has_normal)) "true" else "false", js_vec(PILEUP_INDEX_FIELDS))
+                 if (isTRUE(P$meta$has_normal)) "true" else "false", js_vec(PILEUP_INDEX_FIELDS),
+                 pileup_mods_meta(P$mods))
   blobs = if (length(P$blobs) > 0)
     paste0(js_quote(names(P$blobs)), ":", js_quote(unname(P$blobs)), collapse = ",") else ""
   g = P$genes
@@ -748,6 +1028,41 @@ pileup_gene_note = function(g) {
                  format(length(g$tx), big.mark = ",")))
 }
 
+# The footnote's methylation sentences: what is embedded, or why nothing is. A failure is never worded so it could read as unmethylated
+pileup_mods_note = function(M) {
+  if (is.null(M)) return(NULL)
+  n = function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+  and = function(x) if (length(x) <= 1) x else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+  name = function(codes) names(PILEUP_MOD_CODES)[match(codes, PILEUP_MOD_CODES)]
+  warn = function(...) tags$span(class = "table-footnote__warn", paste0(...))
+  views = function(k) paste(n(k), if (k == 1) "view" else "views")
+  times = intToUtf8(215L)   # the multiplication sign, kept out of the source as a literal
+  switch(M$status,
+    off = "Methylation calls are not embedded (--pileup-mods none).",
+    absent = if (is.null(M$reason)) "The alignments carry no methylation calls (MM/ML tags), so none are shown."
+             else paste0("No methylation calls are embedded: ", M$reason, "."),
+    ok = {
+      kb = M$bytes / 1024
+      left = c(if (length(M$other) > 0)
+                 sprintf("other modification codes (%s)", paste(sprintf("%s %s %s",
+                   ifelse(grepl("^[0-9]+$", names(M$other)), paste("ChEBI", names(M$other)), names(M$other)),
+                   times, n(M$other)), collapse = ", ")),
+               if (M$unreadable > 0) sprintf("%s unreadable annotations", n(M$unreadable)))
+      tagList(
+        sprintf("Methylation calls are embedded per read as the basecaller wrote them (MM/ML tags; %s on these alignments), probability rounded to ten bins, on %s; they add %s kB.",
+                and(name(names(M$calls))), views(M$views), n(if (kb < 10) round(kb, 1) else round(kb))),
+        if (M$n_dropped > 0) sprintf("%s %s reads but not methylation (size budget).", views(M$n_dropped),
+                                     if (M$n_dropped == 1) "carries" else "carry"),
+        if (length(left) > 0) paste0(toupper(substring(and(left), 1, 1)), substring(and(left), 2), " were left out."),
+        if (length(M$missing) > 0) sprintf("%s %s asked for; the alignments carry none.", and(name(M$missing)),
+                                          if (length(M$missing) > 1) "were" else "was"),
+        if (M$n_error_views > 0)
+          warn(sprintf("Methylation calls could not be read for %s (%s); there, no mark is not the same as unmethylated.",
+                       views(M$n_error_views), paste(M$failures, collapse = "; "))))
+    },
+    warn("Methylation calls could not be read (", M$reason, "); this is not the same as unmethylated."))
+}
+
 # What was read, what is embedded, and how reads were counted
 pileup_footnote = function(P) {
   if (!identical(P$status, "ok")) return(NULL)
@@ -766,6 +1081,7 @@ pileup_footnote = function(P) {
                 sprintf("; %s more are past the %s MB budget and keep their counts only",
                         n(s$n_over_budget), format(m$max_mb)) else ""),
       pileup_gene_note(P$genes),
+      pileup_mods_note(P$mods),
       if (s$n_failed > 0) tags$span(class = "table-footnote__warn",
         sprintf("Extraction failed for %s variants (%s); they show no read evidence, which is not the same as no alt reads.",
                 n(s$n_failed), paste(s$failures, collapse = "; "))),
@@ -781,7 +1097,8 @@ pileup_footnote = function(P) {
       "Haplotypes are the aligner's HP tags and are comparable only within one phase block.",
       tags$br(),
       "The views embed read-level data from this patient: per read its extent in the window, strand, mapping quality,",
-      "haplotype and differences from the reference. Read names, base qualities and methylation are not embedded, but",
+      "haplotype, differences from the reference and, where the alignments carry them, its methylation calls (unless rendered with ",
+      tags$code("--pileup-mods none"), "). Read names and base qualities are not embedded, but",
       "the flanking sequence can reveal germline variants. Render with ", tags$code("--pileup none"), " to leave them out."
     )
   )

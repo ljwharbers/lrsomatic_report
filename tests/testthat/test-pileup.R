@@ -173,8 +173,9 @@ test_that("the homopolymer run at an offset is measured in both directions", {
 
 # ---- end to end -----------------------------------------------------------------
 
-# Reads over [s, e] of `ref`: plain, with a substitution, a deletion of `len` after `anchor`, or an insertion after it
-sam_read = function(name, ref, s, e, flag = 0L, hp = NA, mapq = 60L, snv = NULL, del = NULL, ins = NULL) {
+# Reads over [s, e] of `ref`: plain, with a substitution, a deletion of `len` after `anchor`, or an insertion after it; `extra` tags are appended as they are
+sam_read = function(name, ref, s, e, flag = 0L, hp = NA, mapq = 60L, snv = NULL, del = NULL, ins = NULL,
+                    extra = character()) {
   sub = function(a, b) if (b >= a) substr(ref, a, b) else ""
   if (!is.null(del)) {
     seq = paste0(sub(s, del$anchor), sub(del$anchor + del$len + 1L, e))
@@ -188,22 +189,59 @@ sam_read = function(name, ref, s, e, flag = 0L, hp = NA, mapq = 60L, snv = NULL,
     cigar = sprintf("%dM", e - s + 1L)
   }
   paste(c(name, flag, "chrT", s, mapq, cigar, "*", 0, 0, seq, "*",
-          if (!is.na(hp)) paste0("HP:i:", hp)), collapse = "\t")
+          if (!is.na(hp)) paste0("HP:i:", hp), extra), collapse = "\t")
 }
 
-make_pileup_fixture = function(dir) {
+# MM skip counts for calls at reference positions `at` on an ungapped read starting at `s` (sequence `seq`): the number of `base` skipped before each call, counted along the ORIGINAL read. On a reverse read that is the reverse complement of SEQ, so a C call counts the Gs to the right of it in SEQ
+mm_skips = function(seq, s, at, base, rev = FALSE) {
+  ch = strsplit(seq, "", fixed = TRUE)[[1]]
+  i = at - s + 1L
+  if (rev) {
+    want = c(A = "T", C = "G", G = "C", T = "A")[[base]]
+    stopifnot(all(ch[i] == want))
+    hits = rev(which(ch == want)); i = rev(i)
+  } else {
+    stopifnot(all(ch[i] == base))
+    hits = which(ch == base)
+  }
+  k = match(i, hits)
+  diff(c(0L, k)) - 1L
+}
+
+make_pileup_fixture = function(dir, mods = FALSE, broken_ml = FALSE) {
   set.seed(11)
   bases = sample(c("A", "C", "G", "T"), 700, replace = TRUE)
   bases[c(150, 300:303, 450:451)] = c("A", "C", "A", "G", "T", "C", "A")   # no homopolymer at the indel sites
+  # Two CpGs, an A and a T in the SNV's window (100-200) for the methylation calls
+  bases[c(160:161, 170, 172, 180:181)] = c("C", "G", "A", "T", "C", "G")
   ref = paste(bases, collapse = "")
   fa = file.path(dir, "mini.fa")
   writeLines(c(">chrT", ref), fa)
   hdr = c("@HD\tVN:1.6\tSO:coordinate", "@SQ\tSN:chrT\tLN:700")
+  # With `mods`, three of the SNV's reads carry MM/ML: ref1 (forward) 5hmC and 5mC on the Cs at 160 and 180; alt1 (reverse) 5mC on the G at 161, the bottom strand's C of that CpG; ref2 (forward) 6mA on the A at 170 (A+a) and on the T at 172 (T-a, the other strand's A). `broken_ml` gives ref2 one ML value for two calls, which samtools refuses
+  tags = function(i, kind) {
+    if (!mods) return(character())
+    s = 70L + i
+    if (kind == "alt") {
+      sq = substr(ref, 60L + i, 240L); substr(sq, 150L - 59L - i, 150L - 59L - i) = "T"
+      return(c(sprintf("MM:Z:C+m?,%d;", mm_skips(sq, 60L + i, 161L, "C", rev = TRUE)), "ML:B:C,230"))
+    }
+    sq = substr(ref, s, 250L)
+    if (i == 1L) {
+      k = paste(mm_skips(sq, s, c(160L, 180L), "C"), collapse = ",")
+      c(sprintf("MM:Z:C+h?,%s;C+m?,%s;", k, k), "ML:B:C,10,30,200,250")
+    } else {
+      c(sprintf("MM:Z:A+a.,%d;T-a.,%d;", mm_skips(sq, s, 170L, "A"), mm_skips(sq, s, 172L, "T")),
+        if (broken_ml) "ML:B:C,240" else "ML:B:C,240,30")
+    }
+  }
   tum = c(
     # SNV A>T at 150: 6 alt on HP2 (2 reverse), 4 ref on HP1, 1 untagged MAPQ 0 ref, 1 supplementary alt
     vapply(1:6, function(i) sam_read(paste0("alt", i), ref, 60L + i, 240L, flag = if (i <= 2) 16L else 0L,
-                                     hp = 2, snv = list(pos = 150L, base = "T")), character(1)),
-    vapply(1:4, function(i) sam_read(paste0("ref", i), ref, 70L + i, 250L, hp = 1), character(1)),
+                                     hp = 2, snv = list(pos = 150L, base = "T"),
+                                     extra = if (i == 1L) tags(i, "alt") else character()), character(1)),
+    vapply(1:4, function(i) sam_read(paste0("ref", i), ref, 70L + i, 250L, hp = 1,
+                                     extra = if (i <= 2L) tags(i, "ref") else character()), character(1)),
     sam_read("mq0", ref, 80L, 250L, mapq = 0L),
     sam_read("alt1", ref, 100L, 200L, flag = 2048L, hp = 2, snv = list(pos = 150L, base = "T")),
     # Deletion CAG>C at 300 (2 bp after the anchor): 3 alt, 2 ref, 1 with a 1-bp deletion next to it
@@ -387,6 +425,255 @@ test_that("a tumour alignment that cannot be read marks its variants failed in w
   expect_true(grepl('"chrT:150:A>T":[0,null,null,null,null,null,null,null,null,null,null,null,0]',
                     pileup_scripts(P), fixed = TRUE))
   expect_match(as.character(pileup_footnote(P)), "Extraction failed for 3 variants")
+})
+
+# --- methylation ---------------------------------------------------------------------------------
+
+test_that("MM tag headers give the drawn codes and whether unlisted bases were called", {
+  expect_equal(pileup_mm_modes("C+h?,0,3;C+m?,0,3;"), c(m = "?", h = "?"))
+  # A combined entry is two codes; no mark is "."
+  expect_equal(pileup_mm_modes("C+mh?,1;"), c(m = "?", h = "?"))
+  expect_equal(pileup_mm_modes(c("A+a.,2;T-a,1;", NA)), c(a = "."))
+  # Reads that disagree: "?"
+  expect_equal(pileup_mm_modes(c("C+m.,1;", "C+m?,2;")), c(m = "?"))
+  # ChEBI numbers: drawn ones by their code, others not at all; unknown letters neither
+  expect_equal(pileup_mm_modes("C+27551?,0;C+21839?,0;N+n?;G-28871.,4;"), c(m = "?", a = "."))
+  expect_length(pileup_mm_modes(c("", "garbage", "C+m")), 1L)
+  expect_length(pileup_mm_modes(character()), 0L)
+})
+
+test_that("samtools is asked whether its mpileup prints modifications, both flags required", {
+  expect_true(pileup_mods_supported(c("  -M, --output-mods        output base modifications",
+                                      "      --no-output-ins-mods don't display base modifications within insertions")))
+  expect_false(pileup_mods_supported("  -M, --output-mods        output base modifications"))
+  expect_false(pileup_mods_supported(character()))
+})
+
+# A tagged (or tagless) fixture extracted end to end; `opts` are added to list(fasta = )
+run_fx = function(mods = FALSE, broken_ml = FALSE, cram = FALSE, normal = TRUE, opts = list()) {
+  fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })(), mods = mods, broken_ml = broken_ml)
+  fx$write_aln(fx$tum, "S_tumor", cram)
+  if (normal) fx$write_aln(fx$nor, "S_normal", cram)
+  P = suppressMessages(build_pileups(fx$vt, list(), NULL, c(list(fasta = fx$fa), opts),
+                                     list(sample_dir = fx$dir, sample_id = "S")))
+  P$fx = fx
+  P
+}
+# Every blob's JSON in key order, and its digest
+all_json = function(P) vapply(sort(names(P$blobs)), function(k) blob_json(P$blobs[[k]]), character(1))
+json_md5 = function(P) {
+  f = tempfile(); on.exit(unlink(f))
+  writeLines(paste(names(all_json(P)), all_json(P), sep = "\t", collapse = "\n"), f)
+  unname(tools::md5sum(f))
+}
+# The blobs of the tagless fixture as the code before methylation wrote them (R/pileup.R at 105f2e1)
+PILEUP_V1_MD5 = "ec33f455af7a255991a0dc9bf0e85e42"
+
+test_that("the probe sees which alignments carry MM tags, and an unreadable one is unknown, not untagged", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })(), mods = TRUE)
+  tum = fx$write_aln(fx$tum, "S_tumor"); nor = fx$write_aln(fx$nor, "S_normal")
+  sites = pileup_sites(fx$vt, "vcf")
+  p = pileup_mods_probe(tum, sites, fx$fa)
+  expect_true(p$has)
+  expect_equal(p$mode, c(m = "?", h = "?", a = "."))
+  expect_gt(p$n_reads, 0L)
+  n = pileup_mods_probe(nor, sites, fx$fa)
+  expect_false(n$has)
+  expect_length(n$mode, 0L)
+  # Fewer reads than asked for is fine; a file that cannot be read is NA
+  expect_true(pileup_mods_probe(tum, sites, fx$fa, n_reads = 3L)$has)
+  gone = pileup_mods_probe(file.path(fx$dir, "gone.bam"), sites, fx$fa)
+  expect_true(is.na(gone$has))
+  expect_match(gone$error, "exited")
+  # No reads over the probed windows: unknown as well
+  far = data.table(chrom = "chrT", win_start = 690L, win_end = 700L)
+  expect_true(is.na(pileup_mods_probe(tum, far, fx$fa)$has))
+})
+
+test_that("methylation calls reach the blob on their own bases, on a BAM and an embedded-reference CRAM, and change no count", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  plain = run_fx()
+  for (cram in c(FALSE, TRUE)) {
+    P = run_fx(mods = TRUE, cram = cram)
+    expect_equal(P$status, "ok", info = paste(P$reason, cram))
+    expect_equal(P$mods$status, "ok", info = cram)
+    # Counts and the index are those of the same reads without tags
+    expect_identical(P$index, plain$index)
+    expect_identical(P$stats$n_ok, plain$stats$n_ok)
+    js = blob_json(P$blobs[["chrT:150:A>T"]])
+    expect_true(startsWith(js, '{"v":2,'))
+    expect_true(grepl('"t":{"n":12,"m":12,"mods":{"C":["m","h"],"A":["a"]},"r":[', js, fixed = TRUE))
+    # ref1 (forward): 5mC then 5hmC per base, at the Cs of both CpGs (offsets 60 and 80)
+    expect_true(grepl('[0,100,12,60,1,1,[],[["C",60,7,0,80,9,1]]]', js, fixed = TRUE))
+    # ref2 (forward): 6mA on the A at 170 (A+a) and on the T at 172 (T-a), one family group
+    expect_true(grepl('[0,100,12,60,1,1,[],[["A",70,9,72,1]]]', js, fixed = TRUE))
+    # alt1 (reverse): 5mC on the G of the first CpG (offset 61), no 5hmC printed there
+    expect_true(grepl('[0,100,13,60,2,2,[50,"T"],[["C",61,8,-1]]]', js, fixed = TRUE))
+    # Reads without calls keep 7 elements; the untagged normal has no mods key
+    expect_true(grepl('[0,100,12,0,0,1,[]],', js, fixed = TRUE))
+    expect_true(grepl('"n":{"n":5,"m":5,"r":[', js, fixed = TRUE))
+    expect_equal(lengths(regmatches(js, gregexpr("[[\"C\",", js, fixed = TRUE))), 2L)
+    # Read with the flags, no calls in this window: an empty object
+    expect_true(grepl('"t":{"n":11,"m":11,"mods":{},"r":[', blob_json(P$blobs[["chrT:300:CAG>C"]]), fixed = TRUE))
+    expect_false(grepl('"mods"', sub('.*"n":\\{', "", blob_json(P$blobs[["chrT:450:C>CGG"]]))))
+    meta = pileup_scripts(P)
+    expect_true(grepl('fields:["status",', meta, fixed = TRUE))
+    expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?",h:"?",a:"."}},calls:{m:3,h:2,a:2},views:3}}',
+                      meta, fixed = TRUE), info = meta)
+    expect_true(grepl("window.PILEUP_META = {v:1,", meta, fixed = TRUE))
+    expect_equal(P$stats$n_mods_dropped, 0L)
+    expect_gt(P$stats$bytes_mods, 0)
+    foot = as.character(pileup_footnote(P))
+    expect_match(foot, "Methylation calls are embedded per read as the basecaller wrote them (MM/ML tags; 5mC, 5hmC and 6mA on these alignments), probability rounded to ten bins, on 3 views", fixed = TRUE)
+    expect_match(foot, "unless rendered with", fixed = TRUE)
+    expect_false(grepl("table-footnote__warn", foot, fixed = TRUE))
+  }
+})
+
+test_that("without tags, or with --pileup-mods none, the blobs are byte for byte what they were before methylation", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  plain = run_fx()
+  expect_equal(json_md5(plain), PILEUP_V1_MD5)
+  expect_true(all(startsWith(all_json(plain), '{"v":1,')))
+  expect_equal(plain$mods$status, "absent")
+  expect_null(plain$mods$reason)
+  expect_true(grepl(',mods:{status:"absent",reason:null}}', pileup_scripts(plain), fixed = TRUE))
+  expect_match(as.character(pileup_footnote(plain)),
+               "The alignments carry no methylation calls (MM/ML tags), so none are shown.", fixed = TRUE)
+  off = run_fx(mods = TRUE, opts = list(mods = "none"))
+  expect_identical(off$blobs, plain$blobs)
+  expect_identical(off$index, plain$index)
+  expect_equal(off$mods$status, "off")
+  expect_match(as.character(pileup_footnote(off)), "Methylation calls are not embedded (--pileup-mods none).", fixed = TRUE)
+})
+
+test_that("a samtools without --output-mods says so, and draws the reads as before", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  orig = pileup_mods_supported
+  assign("pileup_mods_supported", function(help = NULL) FALSE, envir = environment(build_pileups_))
+  P = tryCatch(run_fx(mods = TRUE), finally = assign("pileup_mods_supported", orig, envir = environment(build_pileups_)))
+  expect_equal(P$mods$status, "unsupported")
+  expect_equal(json_md5(P), PILEUP_V1_MD5)
+  expect_true(grepl(',mods:{status:"unsupported",reason:"', pileup_scripts(P), fixed = TRUE))
+  foot = as.character(pileup_footnote(P))
+  expect_match(foot, 'class="table-footnote__warn">Methylation calls could not be read (', fixed = TRUE)
+  expect_match(foot, "this is not the same as unmethylated.", fixed = TRUE)
+})
+
+test_that("a read samtools refuses costs the chunk its calls, never its reads, and names no read", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  plain = run_fx()
+  for (cram in c(FALSE, TRUE)) {
+    P = run_fx(mods = TRUE, broken_ml = TRUE, cram = cram)
+    expect_equal(P$status, "ok")
+    expect_identical(P$index, plain$index)
+    expect_equal(P$stats$n_failed, 0L)
+    js = blob_json(P$blobs[["chrT:150:A>T"]])
+    expect_true(grepl('"t":{"n":12,"m":12,"mods":"error","r":[', js, fixed = TRUE))
+    expect_false(grepl('[["', js, fixed = TRUE))
+    expect_equal(P$mods$status, "failed")
+    expect_match(P$mods$reason, "ML", fixed = TRUE)
+    out = paste(pileup_scripts(P), as.character(pileup_footnote(P)))
+    expect_false(grepl("ref2", out, fixed = TRUE))
+    expect_match(out, ',mods:{status:"failed",reason:"samtools mpileup --output-mods failed: ', fixed = TRUE)
+    expect_match(out, 'class="table-footnote__warn">Methylation calls could not be read (samtools mpileup', fixed = TRUE)
+  }
+  # The run itself: the table without calls, marked, and the reason
+  fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })(), mods = TRUE, broken_ml = TRUE)
+  bam = fx$write_aln(fx$tum, "S_tumor")
+  sites = pileup_sites(fx$vt, "vcf")
+  r = pileup_run(sites, list(tumour = bam), fx$fa, mods = c(tumour = TRUE))
+  expect_equal(attr(r$tumour, "mods"), "error")
+  expect_false(any(grepl("[", r$tumour$bases, fixed = TRUE)))
+  # Without the flags the same alignment runs as it always did, unmarked
+  expect_null(attr(pileup_run(sites, list(tumour = bam), fx$fa)$tumour, "mods"))
+})
+
+test_that("a size budget that fits the reads but not the calls embeds the reads and says so", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  full = run_fx(mods = TRUE)
+  b64 = full$blobs[["chrT:150:A>T"]]
+  P = run_fx(mods = TRUE, opts = list(max_mb = (nchar(b64) - 1) / 1024^2))
+  expect_true("chrT:150:A>T" %in% names(P$blobs))
+  js = blob_json(P$blobs[["chrT:150:A>T"]])
+  expect_true(startsWith(js, '{"v":2,'))
+  expect_true(grepl('"t":{"n":12,"m":12,"mods":"budget","r":[', js, fixed = TRUE))
+  expect_false(grepl('[["', js, fixed = TRUE))
+  expect_gt(P$stats$n_mods_dropped, 0L)
+  expect_equal(P$mods$status, "absent")
+  expect_match(P$mods$reason, "size budget")
+  expect_match(as.character(pileup_footnote(P)), "No methylation calls are embedded: the size budget left no room for them.", fixed = TRUE)
+})
+
+test_that("--pileup-mods with a list keeps only those codes", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  P = run_fx(mods = TRUE, opts = list(mods = "m"))
+  js = blob_json(P$blobs[["chrT:150:A>T"]])
+  expect_true(grepl('"mods":{"C":["m"]},"r":[', js, fixed = TRUE))
+  expect_true(grepl('[["C",60,7,80,9]]', js, fixed = TRUE))
+  expect_true(grepl('[["C",61,8]]', js, fixed = TRUE))
+  expect_false(grepl('"A"', js, fixed = TRUE))
+  expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?"}},calls:{m:3},views:3}}', pileup_scripts(P), fixed = TRUE))
+  # As Quarto's YAML hands a vector back: a list
+  L = run_fx(mods = TRUE, opts = list(mods = list("m", "a")))
+  expect_true(grepl('"mods":{"C":["m"],"A":["a"]},"r":[', blob_json(L$blobs[["chrT:150:A>T"]]), fixed = TRUE))
+  expect_equal(names(L$mods$calls), c("m", "a"))
+})
+
+test_that("a tagged normal gets its own mods object, and the counts add up over both samples", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  fx = make_pileup_fixture(tempfile("pileup_fx_") |> (\(d) { dir.create(d); d })(), mods = TRUE)
+  fx$write_aln(fx$tum, "S_tumor"); fx$write_aln(fx$tum, "S_normal")
+  P = suppressMessages(build_pileups(fx$vt, list(), NULL, list(fasta = fx$fa), list(sample_dir = fx$dir, sample_id = "S")))
+  js = blob_json(P$blobs[["chrT:150:A>T"]])
+  expect_true(grepl('"n":{"n":12,"m":12,"mods":{"C":["m","h"],"A":["a"]},"r":[', js, fixed = TRUE))
+  expect_equal(lengths(regmatches(js, gregexpr('[["C",60,7,0,80,9,1]]', js, fixed = TRUE))), 2L)
+  expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?",h:"?",a:"."},n:{m:"?",h:"?",a:"."}},calls:{m:6,h:4,a:4},views:3}}',
+                    pileup_scripts(P), fixed = TRUE))
+})
+
+test_that("reads left out of a view take their calls with them", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  # By read key the first 8 over the SNV are alt1 (both records), alt2-6 and mq0: ref1 and ref2 and their calls go
+  P = run_fx(mods = TRUE, normal = FALSE, opts = list(max_reads = 8))
+  js = blob_json(P$blobs[["chrT:150:A>T"]])
+  expect_true(grepl('"t":{"n":12,"m":8,"mods":{"C":["m"]},"r":[', js, fixed = TRUE))
+  expect_true(grepl('[["C",61,8]]', js, fixed = TRUE))
+  expect_equal(lengths(regmatches(js, gregexpr('[["', js, fixed = TRUE))), 1L)
+  expect_true(grepl("calls:{m:1},", pileup_scripts(P), fixed = TRUE))
+})
+
+test_that("calls that do not parse are an error for that chunk, not an absence", {
+  skip_if(!pileup_have_samtools(), "samtools not on the PATH")
+  env = environment(pileup_parse_mpileup)
+  orig = get("pileup_parse_mods", envir = env)
+  assign("pileup_parse_mods", function(...) stop("boom"), envir = env)
+  P = tryCatch(run_fx(mods = TRUE), finally = assign("pileup_parse_mods", orig, envir = env))
+  expect_true(grepl('"mods":"error","r":[', blob_json(P$blobs[["chrT:150:A>T"]]), fixed = TRUE))
+  expect_equal(P$mods$status, "failed")
+  expect_equal(P$mods$reason, "the calls did not parse: boom")
+  expect_equal(P$mods$n_error_views, 3L)
+})
+
+test_that("the methylation footnote names what is embedded and never words a failure as unmethylated", {
+  M = list(status = "ok", reason = NULL, calls = c(m = 10, h = 4), views = 2L, bytes = 3 * 1024, n_dropped = 1L,
+           n_error_views = 1L, other = c("21839" = 5), unreadable = 2L, failures = "samtools mpileup --output-mods failed: x",
+           missing = "a")
+  s = as.character(tagList(pileup_mods_note(M)))
+  expect_match(s, "(MM/ML tags; 5mC and 5hmC on these alignments), probability rounded to ten bins, on 2 views; they add 3 kB.", fixed = TRUE)
+  expect_match(s, "1 view carries reads but not methylation (size budget).", fixed = TRUE)
+  expect_match(s, paste0("Other modification codes (ChEBI 21839 ", intToUtf8(215L), " 5) and 2 unreadable annotations were left out."),
+               fixed = TRUE)
+  expect_match(s, "6mA was asked for; the alignments carry none.", fixed = TRUE)
+  expect_match(s, "could not be read for 1 view (samtools mpileup --output-mods failed: x); there, no mark is not the same as unmethylated.", fixed = TRUE)
+  expect_equal(pileup_mods_note(list(status = "absent", reason = NULL)),
+               "The alignments carry no methylation calls (MM/ML tags), so none are shown.")
+  expect_equal(pileup_mods_note(list(status = "off")), "Methylation calls are not embedded (--pileup-mods none).")
+  f = as.character(pileup_mods_note(list(status = "failed", reason = "boom")))
+  expect_match(f, "table-footnote__warn")
+  expect_match(f, "Methylation calls could not be read (boom); this is not the same as unmethylated.", fixed = TRUE)
+  expect_null(pileup_mods_note(NULL))
 })
 
 # --- gene models under the read views ------------------------------------------------------------
