@@ -519,13 +519,15 @@ test_that("methylation calls reach the blob on their own bases, on a BAM and an 
     expect_false(grepl('"mods"', sub('.*"n":\\{', "", blob_json(P$blobs[["chrT:450:C>CGG"]]))))
     meta = pileup_scripts(P)
     expect_true(grepl('fields:["status",', meta, fixed = TRUE))
-    expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?",h:"?",a:"."}},calls:{m:3,h:2,a:2},views:3}}',
+    # views counts the views carrying calls: chrT:150 only, not the two read for calls whose windows hold none ("mods":{})
+    expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?",h:"?",a:"."}},calls:{m:3,h:2,a:2},views:1}}',
                       meta, fixed = TRUE), info = meta)
     expect_true(grepl("window.PILEUP_META = {v:1,", meta, fixed = TRUE))
     expect_equal(P$stats$n_mods_dropped, 0L)
     expect_gt(P$stats$bytes_mods, 0)
     foot = as.character(pileup_footnote(P))
-    expect_match(foot, "Methylation calls are embedded per read as the basecaller wrote them (MM/ML tags; 5mC, 5hmC and 6mA on these alignments), probability rounded to ten bins, on 3 views", fixed = TRUE)
+    expect_match(foot, "Methylation calls are embedded per read as the basecaller wrote them (MM/ML tags; 5mC, 5hmC and 6mA on these alignments), probability rounded to ten bins, on 1 view;", fixed = TRUE)
+    expect_equal(P$mods$views, 1L)
     expect_match(foot, "unless rendered with", fixed = TRUE)
     expect_false(grepl("table-footnote__warn", foot, fixed = TRUE))
   }
@@ -614,7 +616,7 @@ test_that("--pileup-mods with a list keeps only those codes", {
   expect_true(grepl('[["C",60,7,80,9]]', js, fixed = TRUE))
   expect_true(grepl('[["C",61,8]]', js, fixed = TRUE))
   expect_false(grepl('"A"', js, fixed = TRUE))
-  expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?"}},calls:{m:3},views:3}}', pileup_scripts(P), fixed = TRUE))
+  expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?"}},calls:{m:3},views:1}}', pileup_scripts(P), fixed = TRUE))
   # As Quarto's YAML hands a vector back: a list
   L = run_fx(mods = TRUE, opts = list(mods = list("m", "a")))
   expect_true(grepl('"mods":{"C":["m"],"A":["a"]},"r":[', blob_json(L$blobs[["chrT:150:A>T"]]), fixed = TRUE))
@@ -629,7 +631,7 @@ test_that("a tagged normal gets its own mods object, and the counts add up over 
   js = blob_json(P$blobs[["chrT:150:A>T"]])
   expect_true(grepl('"n":{"n":12,"m":12,"mods":{"C":["m","h"],"A":["a"]},"r":[', js, fixed = TRUE))
   expect_equal(lengths(regmatches(js, gregexpr('[["C",60,7,0,80,9,1]]', js, fixed = TRUE))), 2L)
-  expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?",h:"?",a:"."},n:{m:"?",h:"?",a:"."}},calls:{m:6,h:4,a:4},views:3}}',
+  expect_true(grepl(',mods:{status:"ok",samples:{t:{m:"?",h:"?",a:"."},n:{m:"?",h:"?",a:"."}},calls:{m:6,h:4,a:4},views:1}}',
                     pileup_scripts(P), fixed = TRUE))
 })
 

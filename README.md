@@ -771,10 +771,12 @@ reference nor alt. A variant whose extraction failed shows `n/a`, never zero rea
 the whole reads a genome-browser embed would carry. A table of 652 variants added 0.75 MB
 (5.3 to 6.1 MB) and about 20 s to a COLO829 ONT render.
 
-Methylation adds to both. Measured on one batch of 50 variants of COLO829-ONT (one chunk,
-not a full render): the samtools step took 13 % longer (2.45 s to 2.78 s) and the embedded
-views 46 % more, about 0.2 kB per view; a view over a CpG-dense window can carry up to
-~2 kB of calls. Within `--pileup-max-mb`, methylation gives way first: a view that does
+Methylation adds to both. On full renders it added 187 kB to COLO829-ONT (652 views, 615
+of them with calls; 5mC and 5hmC) and 225 kB to CCS15-PB (254 views; 5mC and Fiber-seq
+6mA), well inside the default 2 MB budget, and the render time did not change measurably
+(the samtools step alone took 13 % longer on one batch of 50 variants). A view over a
+CpG-dense window can carry up to ~2 kB of calls. The footnote's view count is the views
+that hold at least one call. Within `--pileup-max-mb`, methylation gives way first: a view that does
 not fit with its calls is embedded without them (and says so), and only when it does not
 fit even then does it keep its counts alone.
 

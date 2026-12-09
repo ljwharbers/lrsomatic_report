@@ -893,11 +893,14 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
             if (any(vapply(states, identical, logical(1), "error"))) M$n_error_views = M$n_error_views + 1L
             if (dropped) M$n_dropped = M$n_dropped + 1L
             else if (any(with_calls)) {
-              M$views = M$views + 1L
+              got = 0
               for (p in smp[with_calls]) {
                 cc = p$counts[sid == s$sid]
+                got = got + sum(cc$N)
                 M$calls = add_n(M$calls, setNames(as.numeric(cc$N), cc$code))
               }
+              # A window read for calls that holds none (no CpG in it, "mods":{}) is not a view carrying calls
+              if (got > 0) M$views = M$views + 1L
             }
           }
         } else n_over = n_over + 1L

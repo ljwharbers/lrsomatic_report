@@ -430,6 +430,15 @@ check("legend mods mixed modes", texts(items).slice(0, 4),
 check("legend mode from the normal", texts(pu.legendItems(modsSt({ m: true }),
   { mods: { status: "ok", samples: { t: {}, n: { m: "." } }, calls: { m: 3 } } }, false, false))[1],
       "5mC: no mark = called unmodified by the caller");
+// No sample states a mode for the code (an inconclusive probe writes {}; calls can name a code the
+// probe's reads did not): "?" wording, never a missing line, "undefined" or a throw
+check("legend mode unknown falls back to ?", [
+  texts(pu.legendItems(modsSt({ m: true }), { mods: { status: "ok", samples: { t: {} }, calls: { m: 3 } } }, false, false))[1],
+  texts(pu.legendItems(modsSt({ m: true, h: true }), { mods: { status: "ok", samples: { t: { m: "." }, n: {} },
+                                                        calls: { m: 3, h: 2 } } }, false, false)).slice(2, 4),
+  texts(pu.legendItems(modsSt({ a: true }), { mods: { status: "ok", calls: { a: 1 } } }, false, false))[1]],
+  ["5mC: no mark = no call", ["5mC: no mark = called unmodified by the caller", "5hmC: no mark = no call"],
+   "6mA: no mark = no call"]);
 
 // A v1 blob, or nothing ticked, draws exactly as before through the pure paths
 const base = { colourBy: "haplotype", group: true, sort: "allele" };

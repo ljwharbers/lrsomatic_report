@@ -471,11 +471,13 @@
     return "[0–" + max + "]" + (num(m) !== null && num(n) !== null && m < n ? " drawn" : "");
   }
 
-  // How a code's unmarked positions read, from the tumour's MM mode, else the normal's ("?" or ".")
+  // How a code's unmarked positions read, from the tumour's MM mode, else the normal's ("?" or ".").
+  // Neither (R writes {} for an alignment whose probe was inconclusive) reads as "?": no mark = no
+  // call never lets a missing mark pass for unmethylated
   function modMode(meta, code) {
     var s = (modsMeta(meta) || {}).samples || {};
     var t = s.t && s.t[code], n = s.n && s.n[code];
-    return MOD_MODE_TEXT[t] ? t : MOD_MODE_TEXT[n] ? n : null;
+    return MOD_MODE_TEXT[t] ? t : MOD_MODE_TEXT[n] ? n : "?";
   }
   // The methylation part of the legend, for the ticked codes
   function modLegend(codes, meta, sw, tx) {
