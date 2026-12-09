@@ -30,11 +30,13 @@ VEP_ANNOTATION_FIELDS = list(
   revel          = "REVEL",
   eve_class      = "EVE_CLASS",
   eve_score      = "EVE_SCORE",
-  # Transcript-level notation (VEP --hgvs / --numbers / --mane). exon_n, intron_n and mane are working columns: build_variant_table() folds the first two into `exon` and uses the third to choose the row
+  # Transcript-level notation (VEP --hgvs / --numbers / --mane). exon_n, intron_n and the three mane_* are working columns: build_variant_table() folds the first two into `exon`, and the mane_* into the display column `mane` (mane_label()), which also chooses the row. MANE holds the type (MANE_Select / MANE_Plus_Clinical), the other two the RefSeq id of a transcript of that type; a CHM13 run declares all three and fills none
   hgvsc          = "HGVSc",
   exon_n         = "EXON",
   intron_n       = "INTRON",
-  mane           = "MANE_SELECT"
+  mane_type      = "MANE",
+  mane_select    = "MANE_SELECT",
+  mane_plus      = "MANE_PLUS_CLINICAL"
 )
 VEP_SCORE_COLUMNS = c("sift_score", "polyphen_score", "am_score", "cadd", "revel", "eve_score")
 
@@ -51,7 +53,7 @@ VEP_ANNOTATION_GROUPS = list(
   COSMIC        = "cosmic",
   "HGVS c. notation"    = "hgvsc",
   "Exon/intron numbers" = c("exon_n", "intron_n"),
-  "MANE Select"         = "mane"
+  "MANE"                = c("mane_type", "mane_select", "mane_plus")
 )
 
 # Prediction classes tinted in the table; low-confidence and "possibly" calls stay plain
@@ -628,10 +630,27 @@ exon_label = function(exon_n, intron_n) {
   ifelse(!is.na(e), paste("exon", e), ifelse(!is.na(i), paste("intron", i), NA_character_))
 }
 
+# Whether each row's transcript is MANE: "Select", "Plus Clinical" or NA. VEP's MANE field
+# names the type (MANE_Select / MANE_Plus_Clinical) and decides; a run without it (an older
+# VEP, or a text header that never declared it) falls back to which RefSeq-id field is set.
+# Each argument may be NULL (field not declared). Matched loosely: "select" / "plus" in any case
+mane_label = function(type, select, plus) {
+  n = max(length(type), length(select), length(plus))
+  set = function(x) if (is.null(x)) rep(FALSE, n) else !is.na(x) & nzchar(trimws(x))
+  t = if (is.null(type)) rep(NA_character_, n) else tolower(as.character(type))
+  out = rep(NA_character_, n)
+  out[set(plus)]   = "Plus Clinical"
+  out[set(select)] = "Select"
+  # The type field overrides the fallback wherever it says something
+  out[!is.na(t) & grepl("plus", t, fixed = TRUE)] = "Plus Clinical"
+  out[!is.na(t) & grepl("select", t, fixed = TRUE)] = "Select"
+  out
+}
+
 # Small-variant columns in reading order: what changed, its effect on the transcript, the read evidence, what is known about the variant, what predictors say. Columns absent from a run are skipped; the sidecar, SNV_COL_SPEC and the facets all follow this one vector
 SNV_DISPLAY_COLUMNS = c(
-  "symbol", "chrom", "pos", "ref", "alt",
-  "consequence", "impact", "hgvsc", "hgvsp", "transcript", "exon",
+  "symbol", "role", "chrom", "pos", "ref", "alt",
+  "consequence", "impact", "hgvsc", "hgvsp", "transcript", "mane", "exon",
   "vaf", "dp", "gt", "ps", "callers",
   "clinvar", "clinvar_id", "cosmic", "dbsnp",
   "am_class", "am_score", "sift", "sift_score", "polyphen", "polyphen_score",
@@ -647,8 +666,8 @@ classify_mut = function(ref, alt) {
   paste0(norm_ref, ">", norm_alt)
 }
 
-# Small-variant display table: VEP rows with VAF/depth/phasing joined from the annotated VCF; gene_panel filters symbols (NULL = all)
-build_variant_table = function(vep_data, vaf_data, gene_panel = NULL) {
+# Small-variant display table: VEP rows with VAF/depth/phasing joined from the annotated VCF; gene_panel filters symbols (NULL = all). `roles` is a table_gene_roles() result (gene, role code): with any row it adds `role`, the symbol's role label (NA where none); NULL or empty adds no column
+build_variant_table = function(vep_data, vaf_data, gene_panel = NULL, roles = NULL) {
   if (is.null(vep_data) || nrow(vep_data) == 0) return(NULL)
   vep_fields = attr(vep_data, "vep_fields")   # merge()/unique() below drop attributes
 
@@ -667,13 +686,31 @@ build_variant_table = function(vep_data, vaf_data, gene_panel = NULL) {
   }
   if (nrow(vep_data) == 0) return(data.table())
 
-  # One row per variant x gene: the highest-impact annotation, and among equals the MANE Select transcript, then the canonical one, then VEP's own order (setorder() is stable). Without the tie-break the c./p. notation sat on whichever transcript VEP happened to list first
+  # One row per variant x gene: the highest-impact annotation, and among equals the MANE Select transcript, then a MANE Plus Clinical one, then the canonical one, then VEP's own order (setorder() is stable). Without the tie-break the c./p. notation sat on whichever transcript VEP happened to list first
   key_cols = c("chrom", "pos", "ref", "alt", "symbol")
   has = function(col) col %in% names(vep_data)
-  vep_data[, mane_rank  := if (has("mane")) as.integer(is.na(mane) | mane == "") else 1L]
+  mane_cols = c("mane_type", "mane_select", "mane_plus")
+  mane_of = function(dt) {
+    if (!any(mane_cols %in% names(dt))) return(rep(NA_character_, nrow(dt)))
+    f = function(nm) if (nm %in% names(dt)) dt[[nm]] else NULL
+    mane_label(f("mane_type"), f("mane_select"), f("mane_plus"))
+  }
+  vep_data[, mane_rank  := match(mane_of(vep_data), c("Select", "Plus Clinical"), nomatch = 3L)]
   vep_data[, canon_rank := if (has("canonical")) as.integer(!(canonical %in% "YES")) else 1L]
   setorder(vep_data, impact_rank, mane_rank, canon_rank)
+  # A new table from here on: columns added below do not reach the caller's vep_data (R/hmf.R reads it)
   vep_data = unique(vep_data, by = key_cols)
+
+  # Whether the transcript shown is MANE. A label on VEP's choice, not a re-selection: the column exists only when some row has one, so a CHM13 run (MANE declared, never filled) has none
+  mane_lab = mane_of(vep_data)
+  if (any(!is.na(mane_lab))) vep_data[, mane := mane_lab]
+
+  # The gene's role from the embedded lists, as a column of its own: the panel filter splits the symbol cell, so the label cannot ride in it. NA, not "": fwrite() quotes "" (pushing the Show-all parser off its fast path) and it would come back as null there anyway
+  if (!is.null(roles) && nrow(roles) > 0) {
+    lab = role_label(role_of(vep_data$symbol, roles))
+    lab[!nzchar(lab)] = NA_character_
+    vep_data[, role := lab]
+  }
 
   # c./p. notation without its "ENST...:" / "ENSP...:" prefix, the transcript in a column of its own. Done here, not in the parsers (R/hmf.R reads the raw vep_data) and not at display time (Show all rebuilds rows from the sidecar, which must hold the same strings)
   if (has("hgvsp")) vep_data[, hgvsp := short_hgvs(hgvsp)]

@@ -134,7 +134,7 @@ vaf_data = parse_caller_vcf(outputs$somatic_vaf_vcf, "somatic", sample_id = para
 vaf_prov = vaf_provenance(outputs$somatic_vaf_vcf, sample_dir, sample_id = params$sample_id)
 
 # variant_table is the FULL table: TMB, n_vaf, n_multi, header counts and the overview read it
-variant_table = build_variant_table(vep_data, vaf_data, gene_panel = NULL)
+variant_table = build_variant_table(vep_data, vaf_data, gene_panel = NULL, roles = GENE_ROLES)
 tmb_info = compute_tmb(variant_table)
 
 # Small-variant counts (SNV vs indel) for the header card. NB: "sv" = small variants here,

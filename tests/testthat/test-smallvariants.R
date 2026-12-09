@@ -458,7 +458,8 @@ test_that("the row kept per variant and gene is the best impact, then MANE Selec
     paste("G|intron_variant|MODIFIER|KRAS|E2|ENST9||3/4|ENST9.2:c.451-12A>G|||",
           "G|synonymous_variant|LOW|KRAS|E2|ENST8|2/6||ENST8.1:c.66A>G|ENSP8.1:p.Leu22%3D|YES|",
           sep = ","))))
-  expect_true(all(c("hgvsc", "exon_n", "intron_n", "mane") %in% names(v)))
+  expect_true(all(c("hgvsc", "exon_n", "intron_n", "mane_select") %in% names(v)))
+  expect_false(any(c("mane_type", "mane_plus") %in% names(v)))   # not declared, so no column
   raw_p = copy(v$hgvsp)
   vt = build_variant_table(v, NULL)
   setkey(vt, symbol)
@@ -473,7 +474,11 @@ test_that("the row kept per variant and gene is the best impact, then MANE Selec
   expect_equal(vt["KRAS"]$exon, "exon 2/6")
   # The parser's table still holds the raw notation (R/hmf.R reads it)
   expect_setequal(v$hgvsp, raw_p)   # build_variant_table() reorders vep_data in place, nothing more
-  expect_false(any(c("exon_n", "intron_n", "mane", "feature", "canonical") %in% names(vt)))
+  expect_false(any(c("exon_n", "intron_n", "mane_select", "mane_type", "mane_plus", "mane_rank",
+                     "feature", "canonical") %in% names(vt)))
+  # Only MANE_SELECT declared: the RefSeq id alone labels the row
+  expect_equal(vt["TP53"]$mane, "Select")
+  expect_true(is.na(vt["KRAS"]$mane))
 })
 
 test_that("without a MANE field the canonical transcript breaks the tie (T2T), and an intron is labelled", {
@@ -497,7 +502,8 @@ test_that("c. notation and exon numbers are columns only when the VEP run declar
   expect_equal(vt$transcript, "ENST1")
   s = vep_annotation_summary(attr(vt, "vep_fields"))
   expect_false(s[source == "HGVS c. notation"]$present)
-  expect_false(s[source == "MANE Select"]$present)
+  expect_false(s[source == "MANE"]$present)
+  expect_false("mane" %in% names(vt))
 })
 
 test_that("the text path reads HGVSc, EXON and MANE_SELECT from Extra", {
@@ -517,6 +523,7 @@ test_that("the text path reads HGVSc, EXON and MANE_SELECT from Extra", {
   vt = build_variant_table(parse_vep_text(f), NULL)
   expect_equal(nrow(vt), 1L)
   expect_equal(c(vt$transcript, vt$hgvsc, vt$hgvsp, vt$exon), c("ENST1", "c.641A>G", "p.His214Arg", "exon 5/11"))
+  expect_equal(vt$mane, "Select")
 })
 
 test_that("short_hgvs strips only a transcript or protein prefix and is idempotent", {
@@ -538,4 +545,141 @@ test_that("columns come out in reading order whatever order the annotations were
                             "transcript", "exon", "vaf", "dp", "gt", "ps", "callers", "clinvar", "clinvar_id",
                             "cosmic", "dbsnp", "am_class", "am_score", "sift", "sift_score", "cadd"))
   expect_true(all(names(vt) %in% SNV_DISPLAY_COLUMNS))
+})
+
+# --- MANE status and gene role columns ----------------------------------------------------------
+
+mane_format = paste(csq_base, "Feature|HGVSp|CANONICAL|MANE|MANE_SELECT|MANE_PLUS_CLINICAL", sep = "|")
+
+test_that("the CSQ path labels MANE Select / Plus Clinical, and ranks Select > Plus Clinical > canonical", {
+  v = parse_vep_vcf(write_csq_vcf(mane_format, c(
+    # TP53: canonical first, Plus Clinical second, Select last -> Select
+    paste("G|missense_variant|MODERATE|TP53|E1|ENST_C|P:p.A1T|YES|||",
+          "G|missense_variant|MODERATE|TP53|E1|ENST_P|P:p.A2T||MANE_Plus_Clinical||NM_P.1",
+          "G|missense_variant|MODERATE|TP53|E1|ENST_S|P:p.A3T||MANE_Select|NM_S.1|",
+          sep = ","),
+    # BRCA2: canonical first, Plus Clinical second -> Plus Clinical beats the canonical flag
+    paste("G|missense_variant|MODERATE|BRCA2|E2|ENST_C2|P:p.A4T|YES|||",
+          "G|missense_variant|MODERATE|BRCA2|E2|ENST_P2|P:p.A5T||MANE_Plus_Clinical||NM_P.2",
+          sep = ","),
+    # KRAS: no MANE transcript at all -> canonical, blank label
+    paste("G|missense_variant|MODERATE|KRAS|E3|ENST_X|P:p.A6T||||",
+          "G|missense_variant|MODERATE|KRAS|E3|ENST_C3|P:p.A7T|YES|||",
+          sep = ","))))
+  expect_true(all(c("mane_type", "mane_select", "mane_plus") %in% names(v)))
+  vt = build_variant_table(v, NULL)
+  setkey(vt, symbol)
+  expect_equal(vt["TP53"]$transcript, "ENST_S");  expect_equal(vt["TP53"]$mane, "Select")
+  expect_equal(vt["BRCA2"]$transcript, "ENST_P2"); expect_equal(vt["BRCA2"]$mane, "Plus Clinical")
+  expect_equal(vt["KRAS"]$transcript, "ENST_C3");  expect_true(is.na(vt["KRAS"]$mane))
+  expect_equal(match("mane", names(vt)), match("transcript", names(vt)) + 1L)
+  expect_false(any(c("mane_type", "mane_select", "mane_plus", "mane_rank") %in% names(vt)))
+  expect_true(vep_annotation_summary(attr(vt, "vep_fields"))[source == "MANE"]$present)
+})
+
+test_that("the MANE type field decides, the RefSeq-id fields are only the fallback", {
+  # Type says Plus Clinical, both id fields set: the type wins
+  expect_equal(mane_label("MANE_Plus_Clinical", "NM_1.1", "NM_2.1"), "Plus Clinical")
+  expect_equal(mane_label(c("mane_select", "", NA, NA), c(NA, "NM_1", "", NA), c(NA, NA, "NM_2", NA)),
+               c("Select", "Select", "Plus Clinical", NA))
+  # Only MANE_PLUS_CLINICAL declared
+  expect_equal(mane_label(NULL, NULL, c("NM_2.1", "")), c("Plus Clinical", NA))
+})
+
+test_that("a CHM13 run (MANE declared, empty on every row) has no mane column and the canonical flag decides", {
+  # VEP's own field order: the MANE fields sit mid-CSQ, so a filled field follows them
+  fmt = paste(csq_base, "Feature|CANONICAL|MANE|MANE_SELECT|MANE_PLUS_CLINICAL|HGVSp", sep = "|")
+  v = parse_vep_vcf(write_csq_vcf(fmt, paste(
+    "G|missense_variant|MODERATE|TP53|E1|T_A||||||P:p.A1T",
+    "G|missense_variant|MODERATE|TP53|E1|T_B|YES||||P:p.A2T", sep = ","),
+    extra_header = '##VEP="v115.2" assembly="T2T-CHM13v2.0"'))
+  expect_true(all(is.na(v$mane_type)))           # declared, so the column exists, all NA
+  vt = build_variant_table(v, NULL)
+  expect_false("mane" %in% names(vt))
+  expect_equal(vt$transcript, "T_B")
+  # The footnote's cue: the fields were declared, nothing filled them
+  expect_true(vep_annotation_summary(attr(vt, "vep_fields"))[source == "MANE"]$present)
+})
+
+test_that("the text path reads MANE from Extra, absent on the rows without it", {
+  cols = c("Uploaded_variation", "Location", "Allele", "Gene", "Feature", "Feature_type",
+           "Consequence", "Existing_variation", "Extra")
+  row = function(vid, tx, extra) paste(c(vid, "chr1:100", "G", "E1", tx, "Transcript",
+                                         "missense_variant", "-", extra), collapse = "\t")
+  hdr = c("## ENSEMBL VARIANT EFFECT PREDICTOR v115.2",
+          "## MANE : MANE transcript type",
+          "## MANE_SELECT : MANE Select transcript",
+          "## MANE_PLUS_CLINICAL : MANE Plus Clinical transcript",
+          paste0("#", paste(cols, collapse = "\t")))
+  f = write_gz(c(hdr,
+    row("chr1_100_A/G", "ENST2", "IMPACT=MODERATE;SYMBOL=TP53;CANONICAL=YES"),
+    row("chr1_100_A/G", "ENST1", "IMPACT=MODERATE;SYMBOL=TP53;MANE=MANE_Select;MANE_SELECT=NM_000546.6"),
+    row("chr1_200_C/T", "ENST3", "IMPACT=MODERATE;SYMBOL=BRCA2;CANONICAL=YES"),
+    row("chr1_200_C/T", "ENST4", "IMPACT=MODERATE;SYMBOL=BRCA2;MANE=MANE_Plus_Clinical;MANE_PLUS_CLINICAL=NM_1.1"),
+    row("chr1_300_G/A", "ENST5", "IMPACT=MODERATE;SYMBOL=KRAS")))
+  vt = build_variant_table(parse_vep_text(f), NULL)
+  setkey(vt, symbol)
+  expect_equal(vt["TP53"]$transcript, "ENST1");  expect_equal(vt["TP53"]$mane, "Select")
+  expect_equal(vt["BRCA2"]$transcript, "ENST4"); expect_equal(vt["BRCA2"]$mane, "Plus Clinical")
+  expect_true(is.na(vt["KRAS"]$mane))
+
+  # The same keys declared but never filled (a CHM13 text run): no column
+  f2 = write_gz(c(hdr, row("chr1_300_G/A", "ENST5", "IMPACT=MODERATE;SYMBOL=KRAS")))
+  expect_false("mane" %in% names(build_variant_table(parse_vep_text(f2), NULL)))
+})
+
+test_that("role is a column of its own, after symbol, from the roles table; absent without one", {
+  roles = data.table(gene = c("MYC", "TP53", "NOTCH1"), role = c("oncogene", "tsg", "both"))
+  vt = build_variant_table(make_vep(), NULL, roles = roles)
+  setkey(vt, symbol)
+  expect_equal(vt[c("MYC", "TP53", "KRAS")]$role, c("oncogene", "TSG", NA))
+  expect_equal(names(vt)[1:2], c("symbol", "role"))
+  expect_type(vt$role, "character")
+  # The label never rides in the symbol cell (the panel filter splits it)
+  expect_equal(sort(vt$symbol), c("KRAS", "MYC", "TP53"))
+  expect_equal(build_variant_table(make_vep(), NULL,
+                                   roles = data.table(gene = "NOTCH1", role = "both"))$role,
+               rep(NA_character_, 3))   # lists with roles, none hit: still a column
+  expect_false("role" %in% names(build_variant_table(make_vep(), NULL)))
+  expect_false("role" %in% names(build_variant_table(make_vep(), NULL,
+                                                     roles = data.table(gene = character(), role = character()))))
+  # The caller's vep_data gets no display column by reference (R/hmf.R reads it next)
+  v = make_vep()
+  build_variant_table(v, NULL, roles = roles)
+  expect_false(any(c("role", "mane") %in% names(v)))
+})
+
+test_that("role and mane take their places in the reading order", {
+  fmt = paste(csq_base, "Feature|HGVSc|HGVSp|EXON|MANE_SELECT", sep = "|")
+  v = parse_vep_vcf(write_csq_vcf(fmt, "G|missense_variant|MODERATE|TP53|E1|T1|T1:c.1G>A|P1:p.A1T|1/2|NM_1.1"))
+  vt = build_variant_table(v, NULL, roles = data.table(gene = "TP53", role = "tsg"))
+  expect_equal(names(vt), c("symbol", "role", "chrom", "pos", "ref", "alt", "consequence", "impact",
+                            "hgvsc", "hgvsp", "transcript", "mane", "exon", "vaf", "dp", "gt", "ps",
+                            "callers", "cosmic", "dbsnp"))
+  expect_equal(c(vt$role, vt$mane), c("TSG", "Select"))
+})
+
+test_that("role and mane survive the sidecar, the slim table and the Show-all column spec", {
+  roles = data.table(gene = "TP53", role = "tsg")
+  fmt = paste(csq_base, "Feature|HGVSp|MANE_SELECT", sep = "|")
+  v = parse_vep_vcf(write_csq_vcf(fmt, c("G|missense_variant|MODERATE|TP53|E1|T1|P1:p.A1T|NM_1.1",
+                                          "G|synonymous_variant|LOW|KRAS|E2|T2||")))
+  vt = build_variant_table(v, NULL, roles = roles)
+  slim = slim_variant_table(vt, list(), "slim")
+  expect_equal(names(slim), names(vt))
+  spec = snv_column_spec(snv_display_table(vt))
+  expect_match(spec, '["role","role","string",1,null]', fixed = TRUE)
+  expect_match(spec, '["mane","mane","string",1,null]', fixed = TRUE)
+  # An all-NA role column (no gene of the sample has one) is still a string column, or Show all
+  # would convert every real label in it to null
+  none = build_variant_table(copy(v), NULL, roles = data.table(gene = "MYC", role = "oncogene"))
+  expect_match(snv_column_spec(snv_display_table(none)), '["role","role","string",1,null]', fixed = TRUE)
+  f = tempfile(fileext = ".tsv.gz")
+  write_full_variant_table(vt, f)
+  back = fread(f, na.strings = c("", "NA"))
+  expect_equal(back$role, vt$role)
+  expect_equal(back$mane, vt$mane)
+  # NA, not "": fwrite() would write "" quoted, and the Show-all parser reads it as null anyway
+  expect_false(any(vt$role %in% ""))
+  expect_false(any(vt$mane %in% ""))
 })

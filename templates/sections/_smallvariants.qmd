@@ -24,6 +24,8 @@ if (!is.null(variant_embed) && nrow(variant_embed) > 0) {
   # Tickbox facet values for the SNV table (see js_facet_defs() in R/utils.R), built from the display frame so names match SNV_COLS; the requested list is published too, since knitr swallows the omission message. The prediction-class columns exist only when the VEP run carried them, and js_facet_defs() skips the absent ones
   snv_facet_cols = c("consequence", "impact", "callers",
                      "sift", "polyphen", "am_class", "clinvar", "eve_class")
+  # role / mane exist only on some runs (no list with roles; CHM13 has no MANE), so they are requested only when present. A mane facet still needs two distinct values, and most samples carry only Select
+  snv_facet_cols = c(snv_facet_cols, intersect(c("role", "mane"), names(dt_display)))
   cat("<script>window.SNV_FACET_COLS = ", js_vec(snv_facet_cols), ";</script>\n", sep = "")
 
   # The clinvar cell tint tests tokens, not the whole cell, so the class list has to reach the browser
@@ -100,6 +102,18 @@ if (is.null(variant_table) || n_full_sv == 0) {
                    "           encodeURIComponent(id) + '/\" target=\"_blank\" rel=\"noopener\">' +",
                    "           id + '</a>';",
                    "  }).join(', ');",
+                   "}"))))
+  }
+
+  # Gene role and MANE status read as a quiet label (.cell-pill, assets/styles/report.scss), not a colour code. Display only: sort, filter, the facets and the CSV keep the bare value. `d` arrives HTML-escaped on both paths (DT's own escaping; htmlEscape() in full_table.js for Show all), so it is wrapped as is
+  pill_idx = match(c("role", "mane"), names(dt_display)) - 1L
+  pill_idx = pill_idx[!is.na(pill_idx)]
+  if (length(pill_idx) > 0) {
+    col_defs = c(col_defs, list(list(
+      targets = as.list(pill_idx),
+      render  = JS("function(d, type) {",
+                   "  if (type !== 'display' || d === null || d === '') return d;",
+                   "  return '<span class=\"cell-pill\">' + d + '</span>';",
                    "}"))))
   }
 
@@ -232,6 +246,11 @@ if (is.null(variant_table) || n_full_sv == 0) {
 
   # Annotation footnote: which optional VEP annotations this run carried, so an absent column reads as "plugin not run" rather than "nothing found"
   ann = vep_annotation_summary(attr(variant_table, "vep_fields"))
+  # MANE: a column when some row is MANE; declared-but-empty is a CHM13 run, where the canonical flag decided
+  snv_has_mane = "mane" %in% names(variant_table)
+  snv_mane_declared = !is.null(ann) && isTRUE(ann[source == "MANE"]$present)
+  snv_has_role = "role" %in% names(variant_table)
+  snv_role_hmf = any(vapply(all_panels, is_hmf_panel, logical(1)))
   ann_note = if (!is.null(ann)) {
     present = ann[present == TRUE]
     absent  = ann[present == FALSE]
@@ -242,10 +261,25 @@ if (is.null(variant_table) || n_full_sv == 0) {
         "the CSQ field read for each is in brackets.",
         tags$br(),
         "Each row is one variant in one gene, annotated on one transcript: the highest-impact",
-        "consequence, and among equals the MANE Select transcript, then the canonical one.",
+        "consequence, and among equals the MANE Select transcript, then a MANE Plus Clinical one,",
+        "then the Ensembl canonical one.",
         "The", tags$code("hgvsc"), "(c.) and", tags$code("hgvsp"), "(p.) notation,",
         tags$code("exon"), "and", tags$code("consequence"), "are all on the transcript named in",
         tags$code("transcript"), "; c. notation and exon numbers appear only when the VEP run wrote them.",
+        if (snv_has_mane) tagList(
+          "The", tags$code("mane"), "column marks whether that transcript is MANE Select or",
+          "MANE Plus Clinical; blank means it is neither."
+        ) else if (snv_mane_declared) tagList(
+          "This VEP run declared the MANE fields but no row carries one: MANE is defined on",
+          "GRCh38 only, so the Ensembl canonical flag chose the transcript."
+        ),
+        if (snv_has_role) tagList(
+          tags$br(),
+          "The", tags$code("role"), "column is the gene's role (oncogene / TSG) from the",
+          tags$code("role"), "column of the embedded gene lists; lists that disagree read",
+          "oncogene/TSG.",
+          if (snv_role_hmf) "The HMF driver catalogue only fills genes no other list gives a role."
+        ),
         if (nrow(present) > 0) tagList(
           tags$br(), "Present: ",
           lapply(seq_len(nrow(present)), function(i) tagList(
