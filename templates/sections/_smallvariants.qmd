@@ -270,8 +270,12 @@ if (is.null(variant_table) || n_full_sv == 0) {
           "The", tags$code("mane"), "column marks whether that transcript is MANE Select or",
           "MANE Plus Clinical; blank means it is neither."
         ) else if (snv_mane_declared) tagList(
-          "This VEP run declared the MANE fields but no row carries one: MANE is defined on",
-          "GRCh38 only, so the Ensembl canonical flag chose the transcript."
+          "This VEP run declared the MANE fields but no row carries one",
+          # The reason is a property of the reference, not of the data: an hg38 run with no MANE
+          # row (a tiny or intergenic-only input) must not be told MANE does not exist for it
+          if (identical(params$reference, "t2t"))
+            ": MANE is defined on GRCh38 only, so the Ensembl canonical flag chose the transcript."
+          else ", so the Ensembl canonical flag chose the transcript."
         ),
         if (snv_has_role) tagList(
           tags$br(),

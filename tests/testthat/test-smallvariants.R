@@ -704,3 +704,17 @@ test_that("declared CSQ fields empty at the end of every entry parse as missing,
   expect_false("mane" %in% names(vt))
   expect_equal(vt[symbol == "KRAS"]$transcript, "T_B")
 })
+
+test_that("a CSQ-less record keeps NA fields, not the text 'NA', when the first field is kept", {
+  # VEP writes a record it cannot annotate with no CSQ at all; the trailing-"|" padding must not
+  # turn that NA entry into the string "NA|" (visible when a kept field is declared first)
+  f = write_gz(c(
+    "##fileformat=VCFv4.2",
+    '##INFO=<ID=CSQ,Number=.,Type=String,Description="Format: Consequence|IMPACT|SYMBOL|Gene">',
+    "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO",
+    "chr1\t100\t.\tA\tG\t.\tPASS\tCSQ=missense_variant|MODERATE|TP53|E1",
+    "chr1\t200\t.\tC\tT\t.\tPASS\tDP=3"))
+  v = parse_vep_vcf(f)
+  expect_false(any(v$consequence %in% "NA"))
+  expect_true("missense_variant" %in% v$consequence)
+})

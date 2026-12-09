@@ -317,7 +317,10 @@ parse_vep_vcf = function(vep_file) {
   # The appended "|": strsplit() drops a trailing empty field, so when the last declared fields
   # are empty in every entry (CHM13's MANE block) no row reaches their index and `keep` errors.
   # With it every declared field is present, an empty one as "" like an interior empty field
-  parts = tstrsplit(paste0(dt_long$csq_entry, "|"), "|", fixed = TRUE, fill = NA_character_,
+  # A record VEP could not annotate has no CSQ at all: keep its entry NA rather than paste "NA|",
+  # which would put the text "NA" into the first declared field
+  csq_padded = fifelse(is.na(dt_long$csq_entry), NA_character_, paste0(dt_long$csq_entry, "|"))
+  parts = tstrsplit(csq_padded, "|", fixed = TRUE, fill = NA_character_,
                     keep = keep_idx[ok])
   names(parts) = need[ok]
 

@@ -899,7 +899,7 @@ bundled lists were built.
 **Where roles are shown.** A role is printed as `oncogene`, `TSG` or `oncogene/TSG`:
 
 - **Small-variant table** — the `role` column (see [Small-variant table](#small-variant-table)).
-- **SV table** — a `role` column after `genes` (absent when no embedded list carries roles),
+- **SV table** — a `role` column after `genes` (absent when no embedded list carries roles, or when no breakend gene has one),
   listing the breakend genes that have one
   (`MYC: oncogene · RB1: TSG`; past four genes the cell is shortened, the full list in its
   tooltip and the CSV), and a label after each `panel_hit` entry, which covers breakends VEP
