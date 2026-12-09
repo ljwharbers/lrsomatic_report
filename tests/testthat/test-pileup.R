@@ -35,6 +35,102 @@ test_that("a base string that disagrees with its depth is an error, not a guess"
   expect_equal(nrow(p$bases), 0L)
 })
 
+test_that("without modification groups the bases and insertions are what they were before --output-mods", {
+  x = mp_table(
+    c("chrT", "100", "A", "4", ".,+2ttt,", "IIII", "]]]!", "q1,q2,q3,q4", "0,16,16,0", "10,20,30,40", "1,2,*,2"),
+    c("chrT", "101", "C", "4", "*Tg-1a,", "IIII", "]]]]", "q1,q2,q3,q4", "0,16,16,0", "10,20,30,40", "1,2,*,2"),
+    c("chrT", "102", "G", "0", "*", "*", "*", "*", "*", "*", "*"),
+    c("chrU", "5", "T", "2", ".+12ACGTACGTACGTa", "II", "5?", "q5,q5", "0,2048", "1,3", "*,1"))
+  p = pileup_parse_mpileup(x)
+  # Pinned from the parser as it was before modification groups were understood
+  expect_identical(p$bases, data.table(
+    chrom = c(rep("chrT", 8), "chrU", "chrU"), pos = c(rep(100L, 4), rep(101L, 4), 5L, 5L),
+    rk = c("q1|0|10", "q2|16|20", "q3|16|30", "q4|0|40", "q1|0|10", "q2|16|20", "q3|16|30", "q4|0|40",
+           "q5|0|1", "q5|2048|3"),
+    b = c(".", ",", "t", ",", "*", "T", "g", ",", ".", "a"),
+    mq = c(60L, 60L, 60L, 0L, 60L, 60L, 60L, 60L, 20L, 30L),
+    flag = c(0L, 16L, 16L, 0L, 0L, 16L, 16L, 0L, 0L, 2048L),
+    rpos = c(10L, 20L, 30L, 40L, 10L, 20L, 30L, 40L, 1L, 3L),
+    hp = c(1L, 2L, 0L, 2L, 1L, 2L, 0L, 2L, 0L, 1L)))
+  expect_identical(p$ins, data.table(chrom = c("chrT", "chrU"), pos = c(100L, 5L),
+                                     rk = c("q2|16|20", "q5|0|1"), seq = c("TT", "ACGTACGTACGT")))
+  expect_identical(p$mods, pileup_parse_mpileup(NULL)$mods)
+  expect_equal(nrow(p$mods), 0L)
+  expect_equal(c(p$mods_noprob, p$mods_bad, length(p$mods_other)), c(0L, 0L, 0L))
+  expect_null(p$mods_error)
+  expect_named(pileup_parse_mpileup(NULL), names(p))
+})
+
+mods_row = function(bases, depth, pos = "100") {
+  r = seq_len(depth)
+  c("chrT", pos, "C", as.character(depth), bases, strrep("I", depth), strrep("]", depth),
+    paste0("r", r, collapse = ","), paste(ifelse(r %% 2 == 0, 16L, 0L), collapse = ","),
+    paste(10L * r, collapse = ","), paste(rep("*", depth), collapse = ","))
+}
+
+test_that("modification groups are masked from the bases and parsed into calls per read", {
+  with = pileup_parse_mpileup(mp_table(
+    mods_row(".[+h3+m252],[+h0+m0]C[+m77].[+m100]+2CC,[-a254].[+(21839)199]", 6L)))
+  without = pileup_parse_mpileup(mp_table(mods_row(".,C.+2CC,.", 6L)))
+  expect_identical(with$bases, without$bases)
+  expect_identical(with$ins, without$ins)
+  # The insertion belongs to the read before the group, not to the ']' that hides it
+  expect_equal(with$ins$rk, "r4|16|40")
+  expect_equal(with$ins$seq, "CC")
+  rk = function(i) sprintf("r%d|%d|%d", i, if (i %% 2 == 0) 16L else 0L, 10L * i)
+  expect_identical(with$mods, data.table(
+    chrom = "chrT", pos = 100L, rk = c(rk(1), rk(1), rk(2), rk(2), rk(3), rk(4), rk(5)),
+    code = c("h", "m", "h", "m", "m", "m", "a"), ml = c(3L, 252L, 0L, 0L, 77L, 100L, 254L)))
+  # A ChEBI number the report does not draw is counted under that number
+  expect_equal(with$mods_other, c("21839" = 1L))
+  expect_equal(c(with$mods_noprob, with$mods_bad), c(0L, 0L))
+  expect_null(with$mods_error)
+  # A ChEBI number it does draw is the same call as its letter; a lowercase (reverse-strand) mismatch carries its group too
+  p = pileup_parse_mpileup(mp_table(mods_row("g[+(27551)200],[-(28871)12]", 2L)))
+  expect_equal(p$bases$b, c("g", ","))
+  expect_equal(p$mods$code, c("m", "a"))
+  expect_equal(p$mods$ml, c(200L, 12L))
+  expect_equal(p$mods$rk, c(rk(1), rk(2)))
+  g = pileup_parse_mpileup(mp_table(mods_row(",g[+m200]", 2L)))
+  expect_equal(g$bases$b, c(",", "g"))
+  expect_identical(g$mods, data.table(chrom = "chrT", pos = 100L, rk = rk(2), code = "m", ml = 200L))
+})
+
+test_that("a malformed modification group costs its calls, never the bases", {
+  p = pileup_parse_mpileup(mp_table(
+    mods_row(".[+m],[+zz12x].[+m300],[]", 4L, "100"),
+    mods_row(".[+m+h]C[+(76792)][+m9]", 2L, "101")))
+  expect_equal(p$bases$b, c(".", ",", ".", ",", ".", "C"))
+  # Known codes without an ML (by letter or by ChEBI number) are counted, not drawn
+  expect_equal(p$mods_noprob, 4L)
+  # Not wholly tokens, an ML over 255, empty, and a group on no read (the second of two on one base)
+  expect_equal(p$mods_bad, 4L)
+  expect_equal(nrow(p$mods), 0L)
+  expect_null(p$mods_error)
+  other = pileup_parse_mpileup(mp_table(mods_row(".[+(21839)].[+x5]", 2L)))
+  expect_equal(other$mods_other, c("21839" = 1L, x = 1L))
+  # An unbalanced group would be read as bases: that is the depth error, as before
+  expect_error(pileup_parse_mpileup(mp_table(mods_row(".[+m1", 1L))), "depth")
+  expect_error(pileup_parse_mpileup(mp_table(mods_row(".[+m1,[+h2]", 2L))), "depth")
+  expect_error(pileup_parse_mpileup(mp_table(mods_row(".+m1],", 2L))), "depth")
+})
+
+test_that("an error while parsing the calls leaves the bases and insertions intact", {
+  env = environment(pileup_parse_mpileup)
+  orig = get("pileup_parse_mods", envir = env)
+  assign("pileup_parse_mods", function(...) stop("boom"), envir = env)
+  p = tryCatch(pileup_parse_mpileup(mp_table(mods_row(".[+m100]+2CC,[+m5]", 2L))),
+               finally = assign("pileup_parse_mods", orig, envir = env))
+  expect_null(p$mods)
+  expect_equal(p$mods_error, "boom")
+  expect_equal(p$bases$b, c(".", ","))
+  expect_equal(p$ins$seq, "CC")
+})
+
+test_that("an ML becomes a 0-9 confidence step that is 5 or more exactly from P = 0.5", {
+  expect_identical(pileup_mod_q(c(0L, 127L, 128L, 255L)), c(0L, 4L, 5L, 9L))
+})
+
 test_that("the row key matches the key findings' source_id format", {
   expect_equal(snv_row_key("chr7", 140753336, "A", "T"), "chr7:140753336:A>T")
   expect_equal(snv_row_key("chr1", 100000L, "CA", "C"), "chr1:100000:CA>C")

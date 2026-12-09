@@ -12,6 +12,10 @@ PILEUP_MAX_DEL_WIDEN = 200L   # a deletion widens its window by its own length, 
 PILEUP_INS_MAX_SEQ   = 30L    # longer insertions are embedded as their length only
 PILEUP_VAF_DISAGREE  = 0.25   # |alt-like fraction - caller VAF| counted as a disagreement
 PILEUP_MAX_GENE_LANES = 3L    # transcript models drawn under one view
+# Base modifications drawn from `mpileup --output-mods`: the codes kept, their ChEBI numbers (a tag may name a modification either way), and the base each modifies
+PILEUP_MOD_CODES     = c("5mC" = "m", "5hmC" = "h", "6mA" = "a")
+PILEUP_MOD_CHEBI     = c("27551" = "m", "76792" = "h", "28871" = "a")
+PILEUP_MOD_FAMILY    = c(m = "C", h = "C", a = "A")
 PILEUP_DATA_ID       = "pileup-data"
 PILEUP_MODES         = c("none", "key", "slim")
 PILEUP_INDEX_FIELDS  = c("status", "t_dp", "t_ref", "t_alt", "t_alt_fwd", "t_alt_rev",
@@ -218,11 +222,15 @@ pileup_ref = function(sites, fasta, tmp = tempfile("pileup_ref_")) {
 
 # ---- mpileup text -> reads -----------------------------------------------------
 
-# mpileup rows to one row per read per position, plus the insertions. Per position the base string holds one character per read ('.'/',' reference, a letter for a mismatch, '*' inside a deletion), an insertion written as +<n><n letters> after its read's character. The n letters are counted, not matched: in ",+2ttt," the third t is the next read's base. Reads are keyed QNAME|FLAG|POS because a supplementary alignment shares its primary's name
+# mpileup rows to one row per read per position, plus the insertions and the base-modification calls. Per position the base string holds one character per read ('.'/',' reference, a letter for a mismatch, '*' inside a deletion), an insertion written as +<n><n letters> after its read's character. The n letters are counted, not matched: in ",+2ttt," the third t is the next read's base. Reads are keyed QNAME|FLAG|POS because a supplementary alignment shares its primary's name.
+# With --output-mods --no-output-ins-mods a read's character may carry one [...] group of calls, before any insertion: ".[+h3+m252]", ",[-a254]", "C[+m77]", ".[+m100]+2CC", ".[+(21839)199]" (a ChEBI number), "C[+m+h]" (no ML). The groups are masked before the depth check, then parsed on their own (in a tryCatch: a malformed call costs the calls, never the bases) into mods = one row per read, position and code with its raw ML (0-255). Only PILEUP_MOD_CODES with an ML become rows; the rest are counted: mods_other per unknown code (with or without ML), mods_noprob known codes without ML, mods_bad groups that are not wholly tokens or have no read before them. On a parse error mods is NULL and mods_error says why
 pileup_parse_mpileup = function(dt) {
-  empty = list(bases = data.table(chrom = character(), pos = integer(), rk = character(), b = character(),
-                                  mq = integer(), flag = integer(), rpos = integer(), hp = integer()),
-               ins   = data.table(chrom = character(), pos = integer(), rk = character(), seq = character()))
+  no_mods = list(mods = data.table(chrom = character(), pos = integer(), rk = character(), code = character(), ml = integer()),
+                 mods_other = setNames(integer(0), character(0)), mods_noprob = 0L, mods_bad = 0L, mods_error = NULL)
+  empty = c(list(bases = data.table(chrom = character(), pos = integer(), rk = character(), b = character(),
+                                    mq = integer(), flag = integer(), rpos = integer(), hp = integer()),
+                 ins   = data.table(chrom = character(), pos = integer(), rk = character(), seq = character())),
+            no_mods)
   if (is.null(dt) || nrow(dt) == 0) return(empty)
   dt = copy(dt)[, `:=`(pos = as.integer(pos), depth = as.integer(depth))][!is.na(depth) & depth > 0L]
   n = nrow(dt)
@@ -234,11 +242,27 @@ pileup_parse_mpileup = function(dt) {
   line  = rep.int(seq_len(n), nch)
   keep  = rep(TRUE, length(chars))
 
+  # Modification groups: inbr marks every character of a [...] span. Without a '[' anywhere (no --output-mods) none of this runs
+  inbr = NULL
+  if (any(grepl("[", s, fixed = TRUE))) {
+    bm  = gregexpr("\\[[^]]*\\]", s)
+    bst = unlist(bm, use.names = FALSE)
+    bln = unlist(lapply(bm, attr, "match.length"), use.names = FALSE)
+    bli = rep.int(seq_len(n), lengths(bm))
+    has = bst > 0L
+    bst = bst[has]; bln = bln[has]; bli = bli[has]
+    bg  = off[bli] + bst                                # global index of the '['
+    inbr = rep(FALSE, length(chars))
+    inbr[rep.int(bg, bln) + sequence(bln) - 1L] = TRUE
+  }
+
   m = gregexpr("[+-][0-9]+", s)
   st = unlist(m, use.names = FALSE)
   ln = unlist(lapply(m, attr, "match.length"), use.names = FALSE)
   li = rep.int(seq_len(n), lengths(m))
   has = st > 0L
+  # Inside a modification group a sign is followed by a code, never a digit, so this only guards against a malformed one
+  if (!is.null(inbr)) has[has] = !inbr[off[li[has]] + st[has]]
   st = st[has]; ln = ln[has]; li = li[has]
   ins_seq = character(0); ins_g = integer(0)
   if (length(st) > 0) {
@@ -250,7 +274,10 @@ pileup_parse_mpileup = function(dt) {
     ins_seq = toupper(substring(s[li], st + ln, st + ln + cnt - 1L))[plus]
     ins_g   = g[plus]
   }
-  if (!identical(as.integer(tabulate(line[keep], n)), dt$depth))
+  if (!is.null(inbr)) keep[inbr] = FALSE
+  # A bracket left over is an unbalanced group: its characters would be read as bases
+  if (!identical(as.integer(tabulate(line[keep], n)), dt$depth) ||
+      (!is.null(inbr) && any(chars[keep] %in% c("[", "]"))))
     stop("mpileup base strings do not match their depth column")
 
   split_col = function(x, what) {
@@ -275,8 +302,59 @@ pileup_parse_mpileup = function(dt) {
     row = cumsum(keep)[ins_g - 1L]
     ins = data.table(chrom = bases$chrom[row], pos = bases$pos[row], rk = bases$rk[row], seq = ins_seq)
   }
-  list(bases = bases, ins = ins)
+  mods = no_mods
+  if (!is.null(inbr) && length(bg) > 0) {
+    mods = tryCatch(
+      pileup_parse_mods(contents = substring(s[bli], bst + 1L, bst + bln - 2L),
+                        # The read a group belongs to is the kept character just before its '[', on the same row
+                        owner = ifelse(bst > 1L & keep[pmax(bg - 1L, 1L)], cumsum(keep)[pmax(bg - 1L, 1L)], NA_integer_),
+                        bases = bases),
+      error = function(e) list(mods = NULL, mods_other = setNames(integer(0), character(0)),
+                               mods_noprob = NA_integer_, mods_bad = NA_integer_, mods_error = conditionMessage(e)))
+  }
+  c(list(bases = bases, ins = ins), mods)
 }
+
+# The calls of the modification groups of one parse: `contents` the text between the brackets, `owner` the row of `bases` each group belongs to (NA = none). Tokens are [+-]<letter or (ChEBI number)>[ML]; the sign (strand of the MM tag) is dropped, so T-a and A+a are both 6mA. A group is counted bad, and contributes nothing, unless its tokens cover all of it, each ML is 0-255 and it has an owner
+pileup_parse_mods = function(contents, owner, bases) {
+  tm  = gregexpr("[+-]([A-Za-z]|\\([0-9]+\\))[0-9]*", contents)
+  tst = unlist(tm, use.names = FALSE)
+  tln = unlist(lapply(tm, attr, "match.length"), use.names = FALSE)
+  tbi = rep.int(seq_along(contents), lengths(tm))
+  has = tst > 0L
+  tst = tst[has]; tln = tln[has]; tbi = tbi[has]
+  covered = integer(length(contents))
+  if (length(tbi) > 0) {
+    cv = rowsum(tln, tbi)
+    covered[as.integer(rownames(cv))] = as.integer(cv[, 1])
+  }
+  tok  = substring(substring(contents[tbi], tst, tst + tln - 1L), 2L)   # sign dropped
+  num  = sub("^([A-Za-z]|\\([0-9]+\\))", "", tok)
+  code = substring(tok, 1L, nchar(tok) - nchar(num))
+  chebi = startsWith(code, "(")
+  code[chebi] = substring(code[chebi], 2L, nchar(code[chebi]) - 1L)
+  named = unname(PILEUP_MOD_CHEBI[code[chebi]])
+  code[chebi] = ifelse(is.na(named), code[chebi], named)
+  ml = suppressWarnings(as.integer(num))
+  badtok = nzchar(num) & (is.na(ml) | ml > 255L)
+
+  bad = is.na(owner) | !nzchar(contents) | covered != nchar(contents)
+  bad[unique(tbi[badtok])] = TRUE
+  ok = !bad[tbi]
+  known = code %in% PILEUP_MOD_CODES
+  other = code[ok & !known]
+  call = ok & known & nzchar(num)
+  row = owner[tbi[call]]
+  list(mods = data.table(chrom = bases$chrom[row], pos = bases$pos[row], rk = bases$rk[row],
+                         code = code[call], ml = ml[call]),
+       mods_other = if (length(other) > 0) c(table(other)) else setNames(integer(0), character(0)),
+       mods_noprob = sum(ok & known & !nzchar(num)),
+       mods_bad = sum(bad),
+       mods_error = NULL)
+}
+
+# Raw ML (0-255) to a confidence step 0-9; q >= 5 exactly when ML >= 128, i.e. P(modified) >= 0.5
+pileup_mod_q = function(ml) (as.integer(ml) * 10L) %/% 256L
 
 # Homopolymer run length at 1-based offset `o` of `ref` (0 when outside)
 pileup_homopolymer = function(ref, o) {
