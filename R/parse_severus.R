@@ -450,6 +450,32 @@ sv_display_columns = function(sv_table, chrom_levels = NULL) {
              genes      = genes)
 }
 
+# Role column of the SV table: per row, the breakend genes (gene_a, then gene_b) that `roles`
+# (a gene_roles() / table_gene_roles() table of codes) gives a role, as "MYC: oncogene · RB1: TSG";
+# "" when none. Splits on "," (VEP path) and ";" (gene-annotated TSV fallback); a gene named on
+# both sides, or in two cases, is listed once, as first written. Not part of SV_TABLE_COLS: it is
+# display context, computed in _sv.qmd, where the report's roles are known
+sv_gene_roles = function(gene_a, gene_b, roles) {
+  n = length(gene_a)
+  stopifnot(length(gene_b) == n)
+  out = rep("", n)
+  if (n == 0 || is.null(roles) || nrow(roles) == 0) return(out)
+  split = function(x) {
+    x = as.character(x)
+    g = trimws(unlist(strsplit(x[!is.na(x)], "[;,]")))
+    g[nzchar(g)]
+  }
+  for (i in seq_len(n)) {
+    g = split(c(gene_a[i], gene_b[i]))
+    g = g[!duplicated(toupper(g))]
+    if (length(g) == 0) next
+    lab = role_label(role_of(g, roles))
+    has = nzchar(lab)
+    if (any(has)) out[i] = paste0(g[has], ": ", lab[has], collapse = " · ")
+  }
+  out
+}
+
 # Panel hits per SV row as "GENE (side, how)" labels ("" = none): coordinate panels match within the windows, symbol-only panels on VEP symbols; several panels union and add a " [name]" suffix. Mirrored by svPanelHits() in templates/per_sample.qmd. Built on sv_panel_hit_table(), the long form
 sv_panel_hits = function(sv_table, panels,
                          bnd_window = SV_PANEL_WINDOW_BND,

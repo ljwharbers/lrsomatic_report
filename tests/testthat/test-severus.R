@@ -482,6 +482,35 @@ test_that("genes merge for a span and are side-labelled for a junction", {
   expect_equal(d$genes[6], "")
 })
 
+# --- sv_gene_roles: the SV table's `role` column -------------------------------------------------
+
+test_that("sv_gene_roles lists the breakend genes with a role, A side then B, once each", {
+  roles = data.table(gene = c("MYC", "RB1", "BCL2", "PTEN"),
+                     role = c("oncogene", "tsg", "both", "tsg"))
+  d = display_rows()
+  r = sv_gene_roles(d$gene_a, d$gene_b, roles)
+  # span (DEL): both edges merged, order of appearance, GPC5 (no role) left out, codes as labels
+  expect_equal(r[1], "RB1: TSG · PTEN: TSG")
+  # junction (translocation): A side then B; `genes` is what labels the sides
+  expect_equal(r[4], "BCL2: oncogene/TSG · MYC: oncogene")
+  # no gene with a role; no gene at all
+  expect_equal(r[c(2, 3, 5, 6)], c("", "", "", ""))
+  # ";"-joined (gene-annotated TSV fallback), whitespace, a gene on both sides and in two cases
+  expect_equal(sv_gene_roles("MYC; PVT1;myc", "MYC", roles), "MYC: oncogene")
+  # printed as written, matched case-insensitively
+  expect_equal(sv_gene_roles("Rb1", NA_character_, roles), "Rb1: TSG")
+  expect_equal(sv_gene_roles(c(NA, ""), c(NA, "PVT1"), roles), c("", ""))
+})
+
+test_that("sv_gene_roles is empty-safe", {
+  roles = data.table(gene = "MYC", role = "oncogene")
+  expect_equal(sv_gene_roles(character(0), character(0), roles), character(0))
+  expect_equal(sv_gene_roles("MYC", NA, data.table(gene = character(), role = character())), "")
+  expect_equal(sv_gene_roles("MYC", NA, NULL), "")
+  # the shape the template passes when no list carries roles
+  expect_equal(sv_gene_roles("MYC", "TP53", table_gene_roles(list())), "")
+})
+
 test_that("locus_sort orders by chromosome then position, unlike the display string", {
   d = sv_display_columns(display_rows(), paste0("chr", c(1:22, "X", "Y")))
   # chr2 before chr13 — the lexical trap this key exists for.

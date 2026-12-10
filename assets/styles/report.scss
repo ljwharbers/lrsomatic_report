@@ -1265,6 +1265,26 @@ td.snv-hgvs {
   font-size: 0.85em;
 }
 
+// A short label in a table cell (gene role, MANE status; display-only render in
+// _smallvariants.qmd). Deliberately one muted style for every value: a colour per role would
+// read as a severity scale next to the impact tints. Same register as .kf-gene__role
+.cell-pill {
+  display: inline-block;
+  padding: 0 0.5em;
+  border-radius: 999px;
+  font-size: 0.75em;
+  line-height: 1.6;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  background: color-mix(in srgb, var(--color-text-muted) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+@media print {
+  // Backgrounds are dropped by most print settings; the outline alone keeps it a label
+  .cell-pill { color: #444; background: none; box-shadow: inset 0 0 0 1px #bbb; }
+}
+
 // ============================================================
 // Table footnote — provenance / caveats printed under a data table
 // ============================================================
