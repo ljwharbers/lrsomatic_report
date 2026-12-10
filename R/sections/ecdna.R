@@ -200,10 +200,6 @@ parse_coral_summary = function(path) {
 # Assemble the per-amplicon table from whichever classifier files exist; CoRAL's summary
 # fills location/size/max CN where the classifier has none.
 build_ecdna_amplicons = function(profiles, results, genes, coral) {
-  first_non_na = function(...) {
-    for (v in list(...)) if (length(v) && !all(is.na(v))) return(v)
-    list(...)[[1]]
-  }
   per_amp_results = NULL
   if (!is.null(results) && nrow(results) > 0) {
     per_amp_results = results[!is.na(amplicon), .(
@@ -275,15 +271,15 @@ ecdna_verdict = function(x) {
         "No focal amplification above the CoRAL seed threshold: no amplicons to reconstruct."
       else "No focal amplicons classified by AmpliconClassifier.",
     unclassified = if (n > 0)
-        sprintf("%d amplicon%s reconstructed by CoRAL; not classified (no AmpliconClassifier output), so ecDNA status is unknown.",
-                n, if (n == 1) "" else "s")
+        paste(plural(n, "amplicon"),
+              "reconstructed by CoRAL; not classified (no AmpliconClassifier output), so ecDNA status is unknown.")
       else "Amplified seed regions found, but no CoRAL reconstruction or AmpliconClassifier output: ecDNA status is unknown.",
     detected = {
       bits = c(if (isTRUE(x$n_ecdna > 0)) sprintf("%d ecDNA+", x$n_ecdna),
                if (isTRUE(x$n_bfb > 0)) sprintf("%d BFB+", x$n_bfb))
       if (length(bits) == 0)
-        sprintf("%d amplicon%s found, none classified as ecDNA or BFB.", n, if (n == 1) "" else "s")
-      else sprintf("%s of %d amplicon%s.", paste(bits, collapse = " and "), n, if (n == 1) "" else "s")
+        paste(plural(n, "amplicon"), "found, none classified as ecDNA or BFB.")
+      else paste0(paste(bits, collapse = " and "), " of ", plural(n, "amplicon"), ".")
     },
     "ecDNA status unknown."
   )
@@ -294,8 +290,7 @@ ecdna_more_plots_note = function(plots, cap, sample_dir) {
   rest = utils::tail(plots, max(0L, length(plots) - cap))
   if (length(rest) == 0) return(NULL)
   htmltools::tags$p(class = "table-footnote",
-    sprintf("%d more CoRAL plot%s not embedded (--embed slim); see ", length(rest),
-            if (length(rest) == 1) "" else "s"),
+    paste(plural(length(rest), "more CoRAL plot", "more CoRAL plots"), "not embedded (--embed slim); see "),
     htmltools::tags$code(paste(unique(sample_rel_path(dirname(rest), sample_dir)), collapse = ", ")), ".")
 }
 

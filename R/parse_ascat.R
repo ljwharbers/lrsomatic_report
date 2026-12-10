@@ -2,13 +2,26 @@ suppressPackageStartupMessages({
   library(data.table)
 })
 
+# A tab-separated ASCAT/Wakhan table with lower-cased names, or NULL when absent, unreadable,
+# 0 bytes (fread only warns and returns a column-less table) or lacking a `required` column
+.read_ascat_table = function(path, required = character(0), lower = TRUE) {
+  if (is.null(path) || !file.exists(path)) return(NULL)
+  dt = tryCatch(suppressWarnings(fread(path, sep = "\t", header = TRUE)), error = function(e) {
+    message("Cannot read ", path, ": ", conditionMessage(e)); NULL })
+  if (is.null(dt) || ncol(dt) == 0) return(NULL)
+  if (lower) setnames(dt, tolower(names(dt)))
+  miss = setdiff(required, names(dt))
+  if (length(miss) > 0) {
+    message("Ignoring ", path, ": no ", paste(miss, collapse = ", "), " column")
+    return(NULL)
+  }
+  dt
+}
+
 # Parse ASCAT raw segments (segments_raw.txt)
 parse_ascat_segments = function(segments_file) {
-  if (is.null(segments_file) || !file.exists(segments_file)) return(NULL)
-  dt = fread(segments_file, sep = "\t", header = TRUE)
-
-  # Normalise column names to lowercase
-  setnames(dt, tolower(names(dt)))
+  dt = .read_ascat_table(segments_file, c("chr", "startpos", "endpos", "naraw", "nbraw"))
+  if (is.null(dt)) return(NULL)
 
   # Add chr prefix if missing
   dt[, chr := ensure_chr_prefix(as.character(chr))]
@@ -54,20 +67,20 @@ ascat_missing_note = function(outputs, cn_source = NA_character_) {
 
 # Parse ASCAT purity/ploidy file
 parse_ascat_purityploidy = function(pp_file) {
-  if (is.null(pp_file) || !file.exists(pp_file)) return(list(purity = NA_real_, ploidy = NA_real_))
-  dt = fread(pp_file, sep = "\t", header = TRUE)
-  setnames(dt, tolower(names(dt)))
+  dt = .read_ascat_table(pp_file)
+  # Either value NA when its column (or the whole file) is missing, never a zero-length numeric
+  num = function(k) if (!is.null(dt) && nrow(dt) > 0 && k %in% names(dt))
+                      round(suppressWarnings(as.numeric(dt[[k]][1])), 3) else NA_real_
   list(
-    purity = round(as.numeric(dt$aberrantcellfraction[1]), 3),
-    ploidy = round(as.numeric(dt$ploidy[1]), 3)
+    purity = num("aberrantcellfraction"),
+    ploidy = num("ploidy")
   )
 }
 
 # Parse Wakhan's ranked purity/ploidy solutions table (wakhan/solutions_ranks.tsv)
 parse_wakhan_solutions = function(tsv_file) {
-  if (is.null(tsv_file) || !file.exists(tsv_file)) return(NULL)
-  dt = fread(tsv_file, sep = "\t", header = TRUE)
-  if (nrow(dt) == 0) return(NULL)
+  dt = .read_ascat_table(tsv_file, "solution_rank", lower = FALSE)
+  if (is.null(dt) || nrow(dt) == 0) return(NULL)
   setorder(dt, solution_rank)
   dt
 }
@@ -88,10 +101,13 @@ parse_wakhan_solutions = function(tsv_file) {
 # Integer allele-specific segments from ASCAT's <id>.segments_raw.txt (nMajor/nMinor; the
 # rounded nAraw/nBraw only when an older file lacks them). segments.txt is not staged.
 parse_ascat_integer_segments = function(segments_file) {
-  if (is.null(segments_file) || !file.exists(segments_file)) return(NULL)
-  dt = fread(segments_file, sep = "\t", header = TRUE)
+  dt = .read_ascat_table(segments_file, c("chr", "startpos", "endpos"))
+  if (is.null(dt)) return(NULL)
+  if (!all(c("nmajor", "nminor") %in% names(dt)) && !all(c("naraw", "nbraw") %in% names(dt))) {
+    message("Ignoring ", segments_file, ": neither nMajor/nMinor nor nAraw/nBraw columns")
+    return(NULL)
+  }
   if (nrow(dt) == 0) return(.empty_cn_segments())
-  setnames(dt, tolower(names(dt)))
   maj = if ("nmajor" %in% names(dt)) as.numeric(dt$nmajor) else round(as.numeric(dt$naraw))
   mnr = if ("nminor" %in% names(dt)) as.numeric(dt$nminor) else round(as.numeric(dt$nbraw))
   out = data.table(chrom = ensure_chr_prefix(dt$chr),

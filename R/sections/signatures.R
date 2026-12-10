@@ -30,7 +30,8 @@ SIG_DOMINANT_MIN_PCT = 5
 SIG_CONTEXTS     = c(SBS = "SBS96", DBS = "DBS78", ID = "ID83")
 SIG_FLAG_LABELS  = c(few_mutations = "Few mutations", poor_fit = "Poor fit")
 
-# SBS 6-class colours: the values of SNV_COLOURS in R/circos.R (not sourced here: needs circlize)
+# SBS 6-class colours (SigProfiler/COSMIC standard, softened slightly toward report ink/paper): the
+# report's one definition
 SBS6_COLOURS = c(
   "C>A" = "#2EBAED",
   "C>G" = "#1b1e22",

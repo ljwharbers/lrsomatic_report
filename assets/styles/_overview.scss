@@ -288,6 +288,7 @@
   color: var(--color-text-muted);
 }
 .bm-tier-select { margin-left: 0.5rem; font-size: 0.66rem; letter-spacing: normal; text-transform: none; font-weight: 400; }
+@media print { .bm-tier-select { display: none; } }
 
 .bm-value {
   font-family: var(--font-mono);

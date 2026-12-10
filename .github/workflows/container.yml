@@ -25,6 +25,10 @@ on:
       - "R/**"
       - "templates/**"
       - "assets/**"
+      # Copied into the image (Dockerfile), and the fixtures container/smoke_test.sh renders
+      - "LICENSE"
+      - "tests/fixtures/test_SOMATIC_VEP.vcf.gz"
+      - "tests/fixtures/hmf/**"
       - ".github/workflows/container.yml"
   workflow_dispatch:
     inputs:

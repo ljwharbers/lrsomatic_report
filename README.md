@@ -21,7 +21,9 @@ In page order:
     list has.
   - **Genome-wide biomarkers**: purity / ploidy, whole-genome duplication, LOH fraction, coding
     TMB (non-synonymous SNVs per Mb, with the total including indels; each variant counted once),
-    small-variant counts, SV counts per caller (whitelist-rescued calls apart), chromothripsis,
+    small-variant counts (a variant VEP names only by its rsID carries no reference allele, so
+    it is classed by VEP's `VARIANT_CLASS`, else by its location and allele; one that neither
+    classes is shown as "unclassified", never counted as an SNV or an indel), SV counts per caller (whitelist-rescued calls apart), chromothripsis,
     ecDNA / focal amplicons and dominant mutational signatures. A biomarker whose tool did not
     run reads "not run".
   - **Sequencing** cards: mean coverage, read N50, error rate, phased germline variants.
@@ -49,7 +51,7 @@ In page order:
   embedded in the HTML, so a report shared on its own still holds every row.
 - **Structural variants** — one row per rearrangement from **Severus** and, where it ran,
   **SAVANA** (listed side by side, never merged), with VEP breakend genes, **Padfoot**
-  annotations, a breakend circos that follows the table filter, and **ReConPlot** figures.
+  annotations, a breakend circos that follows the table filter, and **ReConPlot** figures (in a block that is collapsed until you open it).
 - **QC details** — mosdepth coverage, samtools flagstat, cramino read statistics and WhatsHap
   phasing statistics (germline).
 
@@ -75,9 +77,11 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 ```
 --sample-dir      Path to the sample output directory (required)
 --sample-id       Sample identifier (default: directory name)
---reference       t2t | hg38 | auto  (default: auto — read from the VEP somatic VCF's
-                  ##contig lines, else the Severus VCF's, else t2t)
---sex             male | female | XY | XX  (required). Sets the expected chrX/chrY copy number
+--reference       t2t | hg38 | auto, any case; GRCh38 and CHM13 are accepted for hg38 and
+                  t2t  (default: auto — read from the VEP somatic file's header, else the
+                  Severus VCF's, else t2t; see Supported references). Anything else is an error
+--sex             male | female, or XY / M and XX / F, any case  (required; anything else is
+                  an error). Sets the expected chrX/chrY copy number
 --gene-panel      none | builtin panel name (lymphoid, sarcoma) | path to a custom TSV
                   (default: none — nothing ticked on load). Repeatable: pass it several
                   times to open with several lists ticked (union). See Gene panels.
@@ -117,9 +121,12 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --pileup-max-reads  Reads drawn per sample in a read view (default: 150).
 --pileup-max-variants  Most variants reads are extracted for (default: 1000).
 --pileup-max-mb   Size budget of the embedded read views, MB (default: 2).
---output          Output HTML path  (default: <sample-id>_report.html in current dir).
-                  The small-variant TSV is written to the same directory.
---title           Report title
+--output          Output HTML path  (default: <sample-id>_report.html in current dir); a
+                  missing directory is created. The small-variant TSV is written to the same
+                  directory; if a render writes none, an older <sample-id>_small_variants.tsv.gz
+                  found there is left in place with a warning that it does not belong to this report.
+--title           Browser-tab title of the HTML (default: "LRSomatic Report – <sample-id>").
+                  The title line on the page itself does not change
 --version, -V     Print the version and exit
 ```
 
@@ -400,7 +407,9 @@ one of them. Slim mode embeds:
   (chromothripsis, Padfoot, tier-1 then tier-2 findings); the footnote names the rest;
 - every ReConPlot **focus** figure (`reconplot/<combination>/focus/`, the regions and genes the
   pipeline was asked to draw), as a "Your regions" block that opens the ReConPlot section; the
-  automatic per-chromosome figures then follow in a collapsed block;
+  automatic per-chromosome figures then follow under their own heading. The whole ReConPlot
+  section is collapsed by default (click its title to expand it), so none of its figures
+  print unless it is open;
 - the first six CoRAL amplicon plots;
 - no ASCAT diagnostic plots (GC correction, tumour separation).
 
@@ -950,14 +959,16 @@ unfiltered and with no tabix index, which cannot be read at render time.
 | `t2t` | CHM13v2.0 | 248,387,328 bp |
 | `hg38` | GRCh38 (UCSC) | 248,956,422 bp |
 
-Auto-detection reads `##contig` lines from the VEP somatic VCF.
+Auto-detection reads the header of the VEP somatic file (or, without one, the Severus VCF):
+an assembly / `genome_build` line first, then the length of chr1 in the `##contig` lines.
+When neither settles it, the report is rendered on `t2t`, with a message saying so.
 
 ## Installing
 
 ### Container (recommended)
 
-Every release is published as a container, so nothing needs installing (`<version>` is the
-content of `VERSION`, e.g. `2.2.0`):
+Every release is published as a container, so nothing needs installing (`<version>` is a
+release version without the `v`, i.e. the content of `VERSION` in that release):
 
 ```bash
 # Docker / Podman
@@ -990,8 +1001,7 @@ Install in your R environment if missing:
 ```r
 install.packages(c("data.table", "dplyr", "DT", "htmltools", "optparse",
                    "quarto", "yaml", "ggplot2", "svglite", "knitr",
-                   "R.utils", "base64enc"))
-BiocManager::install("circlize")
+                   "R.utils", "base64enc", "circlize"))
 ```
 
 Plus the `quarto` CLI itself. `R.utils` is not called directly — `data.table::fread()`
@@ -1018,7 +1028,9 @@ lrsomatic_report/
 │   ├── sections.R               Section-module registry
 │   ├── sections/                One module per section: sv, whatshap, cna, shatterseek,
 │   │                            ecdna, reconplot, signatures
-│   └── key_findings.R           Clinical overview: key findings and biomarkers
+│   ├── key_findings.R           Clinical overview: key findings and biomarkers
+│   ├── hmf.R                    Optional HMF driver annotation (--hmf-*)
+│   └── pileup.R                 Read views of the small variants (--fasta)
 ├── templates/                   per_sample.qmd + sections/_*.qmd (Quarto)
 ├── assets/
 │   ├── references/{t2t,hg38}/  Cytobands, chrom lengths and one-transcript-per-gene exon
@@ -1028,7 +1040,8 @@ lrsomatic_report/
 │   ├── signatures/             COSMIC aetiology lookup
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
-│                               key_findings.js — inlined at render time
+│                               full_table.js, key_findings.js, pileup.js — inlined at
+│                               render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout
 ├── container/                  environment.yml (pinned deps, checked against the recipe),

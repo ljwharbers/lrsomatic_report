@@ -84,14 +84,14 @@ if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
                        fmt_bp(CIRCOS_SNV_BIN)),
                if (!is.na(dens_cap))
                  sprintf(" (axis capped at %s per Mb, the 99th percentile of non-empty windows; denser windows are clipped).",
-                         formatC(dens_cap, format = "d", big.mark = ","))
+                         fmt_int(dens_cap))
                else "."),
         "Substitution types are shown in the",
         tags$a(href = "#mutational-signatures", "Mutational signatures"), "section.",
         if (isTRUE(SECTION_DATA$sv$circos_rescued > 0))
           sprintf(paste("The SV track and links leave out %s whitelist-rescued call%s (see",
                         "Structural variants); their gene labels appear only while rescued SVs are shown."),
-                  formatC(SECTION_DATA$sv$circos_rescued, format = "d", big.mark = ","),
+                  fmt_int(SECTION_DATA$sv$circos_rescued),
                   if (SECTION_DATA$sv$circos_rescued == 1) "" else "s")
       )
     ),

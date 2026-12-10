@@ -139,8 +139,8 @@ reconplot_cap = function(sel, n = RECONPLOT_MAX_CHROMS, chromosomes = NULL) {
 }
 
 RECONPLOT_COMBOS = c("severus_ascat", "severus_wakhan", "savana")
-RECONPLOT_COMBO_LABELS = c(severus_ascat = "Severus + ASCAT", severus_wakhan = "Severus + Wakhan",
-                           savana = "SAVANA")
+# Labels from R/sections/shatterseek.R (sourced earlier, SECTION_ORDER); a combo outside these keeps its raw id in _reconplot.qmd
+RECONPLOT_COMBO_LABELS = setNames(shatterseek_combo_label(RECONPLOT_COMBOS), RECONPLOT_COMBOS)
 
 register_section(list(
   id     = "reconplot",

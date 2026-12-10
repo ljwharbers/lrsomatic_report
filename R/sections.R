@@ -49,6 +49,9 @@ section_notice = function(msg, warn = FALSE) {
   tags$div(class = if (warn) "section-notice section-notice--warn" else "section-notice", msg)
 }
 
+# Emit a tag from an asis chunk as a raw-HTML block, so Pandoc passes it through untouched
+raw_html = function(tag) cat("\n```{=html}\n", as.character(tag), "\n```\n\n", sep = "")
+
 # Collapsed provenance/caveats under a table; `summary` names the contents
 table_details = function(..., summary = "Details") {
   tags$details(

@@ -1,6 +1,5 @@
 suppressPackageStartupMessages({
   library(data.table)
-  library(dplyr)
 })
 
 # INFO/CALLER values that denote a somatic caller (the merged VEP VCF is mostly germline records); ClairS is "clairs" or "clairs-to"
@@ -143,6 +142,22 @@ parse_vep = function(vep_file) {
   if (is_vcf) parse_vep_vcf(vep_file) else parse_vep_text(vep_file)
 }
 
+# The ALT of a multi-allelic variant_id ("chr1_100_A/C/G") that VEP's Allele column names. Allele is VEP-trimmed when every allele shares the first base (AT/A/ATT -> T/-/TT), so it is matched in that trimmed form first - verbatim first would read A/AA/AAA's "AA" as the first ALT - then verbatim; the last ALT when neither matches
+vep_pick_alt = function(variant_id, allele) {
+  vapply(seq_along(variant_id), function(i) {
+    al  = strsplit(sub("^.+_[0-9]+_", "", variant_id[i]), "/", fixed = TRUE)[[1]]
+    alt = al[-1]
+    hit = NA_integer_
+    if (length(unique(substr(al, 1L, 1L))) == 1L) {
+      trimmed = substr(alt, 2L, nchar(alt))
+      trimmed[!nzchar(trimmed)] = "-"
+      hit = match(allele[i], trimmed)
+    }
+    if (is.na(hit)) hit = match(allele[i], alt)
+    if (is.na(hit)) alt[length(alt)] else alt[hit]
+  }, character(1), USE.NAMES = FALSE)
+}
+
 # Parse VEP default text output (tab-delimited, not a VCF); one row per consequence per variant
 parse_vep_text = function(vep_file) {
   if (is.null(vep_file) || !file.exists(vep_file)) return(NULL)
@@ -184,8 +199,15 @@ parse_vep_text = function(vep_file) {
                                             sub(".*:(\\d+).*", "\\1", Location)))]
   dt[, chrom := ensure_chr_prefix(chrom)]
 
-  dt[, ref := sub(".*_([^/]+)/.*", "\\1", variant_id)]
-  dt[, alt := sub(".*/", "", variant_id)]
+  # Alleles from variant_id only where the coordinates came from it: an rsID names none, so alt is VEP's Allele there and ref is unknown
+  dt[, ref := ifelse(from_vid, sub(".*_([^/]+)/.*", "\\1", variant_id), NA_character_)]
+  dt[, alt := ifelse(from_vid, sub(".*/", "", variant_id),
+                     if ("Allele" %in% names(dt)) as.character(Allele) else NA_character_)]
+  # Multi-allelic chr1_100_A/C/G: one row per ALT, the one its Allele names (last ALT when none matches)
+  multi = which(dt$from_vid & grepl("/[^/]*/", dt$variant_id))
+  if (length(multi) > 0 && "Allele" %in% names(dt)) {
+    set(dt, multi, "alt", vep_pick_alt(dt$variant_id[multi], as.character(dt$Allele[multi])))
+  }
 
   # Extra keys the file declares (`## KEY : description` header lines), plus any annotation key actually present in a row, for files whose header omits them
   cands    = unique(unlist(VEP_ANNOTATION_FIELDS, use.names = FALSE))
@@ -207,8 +229,18 @@ parse_vep_text = function(vep_file) {
   available = union(declared, observed)
 
   # Parse the VEP Extra key=value field in one pass
-  ex = extract_extra_keys(dt$Extra, unique(c("SYMBOL", "IMPACT", "HGVSp", "CANONICAL",
+  ex = extract_extra_keys(dt$Extra, unique(c("SYMBOL", "IMPACT", "HGVSp", "CANONICAL", "VARIANT_CLASS",
                                              intersect(cands, available))))
+  # SNV or not where ref is unknown (rsID rows), for small_variant_is_snv(): VEP's own VARIANT_CLASS (--variant_class) when present, else a single-position Location with a one-base allele is an SNV and any other allele is not (VEP gives an insertion a two-position Location, a deletion the allele "-"); NA when neither says. NA on every row whose ref/alt came from variant_id, which classify themselves
+  loc     = if ("Location" %in% names(dt)) as.character(dt$Location) else rep(NA_character_, nrow(dt))
+  loc_ok  = !is.na(loc) & grepl("^[^:]+:[0-9]+(-[0-9]+)?$", loc)
+  loc_one = loc_ok & !grepl("-", sub("^[^:]+:", "", loc), fixed = TRUE)
+  al      = toupper(as.character(dt$alt))
+  derived = fifelse(is.na(al) | !nzchar(al) | !loc_ok, NA_character_,
+                    fifelse(loc_one & al %in% c("A", "C", "G", "T"), "SNV", "indel"))
+  vclass  = ex$VARIANT_CLASS
+  dt[, variant_class := fifelse(from_vid, NA_character_,
+                                fifelse(!is.na(vclass) & nzchar(vclass), vclass, derived))]
   dt[, symbol := ex$SYMBOL]
   dt[, impact := ex$IMPACT]
   dt[, hgvsp  := ex$HGVSp]
@@ -242,28 +274,22 @@ parse_vep_text = function(vep_file) {
 parse_vep_vcf = function(vep_file) {
   if (is.null(vep_file) || !file.exists(vep_file)) return(NULL)
 
-  # Skip header to #CHROM, capturing the CSQ field order and whether a CALLER tag exists
-  con = gzfile(vep_file, "rb")
-  skip_n = 0L
+  # Skip header to #CHROM, capturing the CSQ field order (the last CSQ line's) and whether a CALLER tag exists
+  hdr = read_vcf_header(vep_file)
+  skip_n = length(hdr) - 1L
   csq_format = NULL
-  has_caller_info = FALSE
-  hdr = character(0)
-  repeat {
-    line = readLines(con, n = 1, warn = FALSE)
-    if (length(line) == 0) break
-    hdr = c(hdr, line)
-    if (startsWith(line, "##INFO=<ID=CSQ")) {
-      m = regmatches(line, regexpr("Format: [^\"]+", line))
-      if (length(m) > 0) csq_format = strsplit(sub("^Format: ", "", m), "|", fixed = TRUE)[[1]]
-    }
-    if (startsWith(line, "##INFO=<ID=CALLER")) has_caller_info = TRUE
-    if (startsWith(line, "#CHROM")) break
-    skip_n = skip_n + 1L
+  for (line in hdr[startsWith(hdr, "##INFO=<ID=CSQ")]) {
+    m = regmatches(line, regexpr("Format: [^\"]+", line))
+    if (length(m) > 0) csq_format = strsplit(sub("^Format: ", "", m), "|", fixed = TRUE)[[1]]
   }
-  close(con)
+  has_caller_info = any(startsWith(hdr, "##INFO=<ID=CALLER"))
 
   if (is.null(csq_format)) {
     message("Failed to parse VEP VCF: no CSQ Format found in header")
+    return(NULL)
+  }
+  if (!startsWith(hdr[length(hdr)], "#CHROM")) {
+    message("Failed to parse VEP VCF: no #CHROM header line")
     return(NULL)
   }
 
@@ -289,7 +315,7 @@ parse_vep_vcf = function(vep_file) {
   if (has_caller_info) {
     dt[, caller := tstrsplit(INFO, "CALLER=", fixed = TRUE, keep = 2L)[[1]]]
     dt[, caller := tstrsplit(caller, ";", fixed = TRUE, keep = 1L)[[1]]]
-    dt = dt[caller %in% SOMATIC_CALLERS]
+    dt = dt[tolower(caller) %in% SOMATIC_CALLERS]
     if (nrow(dt) == 0) return(NULL)
   } else {
     dt[, caller := NA_character_]
@@ -408,21 +434,13 @@ parse_caller_vcf = function(vcf_file, caller_name = "unknown", sample_id = NULL)
   if (!file.exists(vcf_file)) return(NULL)
 
   # Count header lines, keeping the #CHROM line itself — it carries the sample names.
-  con = gzfile(vcf_file, "rb")
-  skip_n = 0L
-  chrom_line = NULL
-  has_caller_tag = FALSE; has_dv = FALSE; sources = character(0)
-  repeat {
-    line = readLines(con, n = 1, warn = FALSE)
-    if (length(line) == 0) break
-    if (startsWith(line, "#CHROM")) { chrom_line = line; break }
-    if (startsWith(line, "##INFO=<ID=CALLER,")) has_caller_tag = TRUE
-    if (startsWith(line, "##DeepVariant_version")) has_dv = TRUE
-    if (startsWith(line, "##source=")) sources = c(sources, line)
-    skip_n = skip_n + 1L
-  }
-  close(con)
-  if (is.null(chrom_line)) return(NULL)
+  hdr = read_vcf_header(vcf_file)
+  if (length(hdr) == 0 || !startsWith(hdr[length(hdr)], "#CHROM")) return(NULL)
+  chrom_line = hdr[length(hdr)]
+  skip_n = length(hdr) - 1L
+  has_caller_tag = any(startsWith(hdr, "##INFO=<ID=CALLER,"))
+  has_dv  = any(startsWith(hdr, "##DeepVariant_version"))
+  sources = hdr[startsWith(hdr, "##source=")]
 
   header  = strsplit(chrom_line, "\t", fixed = TRUE)[[1]]
   samples = if (length(header) > 9L) header[10:length(header)] else character(0)
@@ -503,36 +521,22 @@ vaf_provenance = function(vcf_files, sample_dir = NULL, sample_id = NULL) {
   # "##source=..." is optional colour; many VCFs carry none
   read_sources = function(p) {
     if (!file.exists(p)) return(character(0))
-    con = gzfile(p, "rb")
-    on.exit(close(con), add = TRUE)
-    out = character(0)
-    repeat {
-      line = readLines(con, n = 1, warn = FALSE)
-      if (length(line) == 0) break
-      if (!startsWith(line, "##")) break   # #CHROM or a malformed header ends the scan
-      if (startsWith(line, "##source=")) out = c(out, sub("^##source=", "", line))
-    }
-    out
+    hdr = read_vcf_header(p)
+    sub("^##source=", "", hdr[startsWith(hdr, "##source=")])
   }
 
   # Which sample column parse_caller_vcf() read; named in the footnote because a wrong pick is otherwise invisible
   read_sample = function(p) {
     if (!file.exists(p)) return(NA_character_)
-    con = gzfile(p, "rb")
-    on.exit(close(con), add = TRUE)
-    repeat {
-      line = readLines(con, n = 1, warn = FALSE)
-      if (length(line) == 0) return(NA_character_)
-      if (startsWith(line, "#CHROM")) {
-        header = strsplit(line, "\t", fixed = TRUE)[[1]]
-        if (length(header) <= 9L) return(NA_character_)
-        samples = header[10:length(header)]
-        # Only worth reporting when there was a choice to get wrong.
-        if (length(samples) == 1L) return(NA_character_)
-        return(samples[suppressWarnings(pick_sample_column(samples, sample_id, p))])
-      }
-      if (!startsWith(line, "##")) return(NA_character_)
-    }
+    hdr = read_vcf_header(p)
+    line = hdr[length(hdr)]
+    if (length(line) == 0 || !startsWith(line, "#CHROM")) return(NA_character_)
+    header = strsplit(line, "\t", fixed = TRUE)[[1]]
+    if (length(header) <= 9L) return(NA_character_)
+    samples = header[10:length(header)]
+    # Only worth reporting when there was a choice to get wrong.
+    if (length(samples) == 1L) return(NA_character_)
+    samples[suppressWarnings(pick_sample_column(samples, sample_id, p))]
   }
   chosen = unique(unlist(lapply(vcf_files, read_sample)))
   chosen = chosen[!is.na(chosen)]
@@ -605,10 +609,18 @@ variant_key = function(chrom, pos, ref, alt, space = c("vcf", "vep")) {
   paste(chrom, key_pos, key_ref, key_alt, sep = "|")
 }
 
-# Classify SNV into 6 SBS mutation categories (C/T-ref normalised)
 # Identity of a small-variant row as shown in the table; the key findings' source_id and the read views (R/pileup.R, rowKey() in assets/js/pileup.js) are keyed by it
 snv_row_key = function(chrom, pos, ref, alt) {
   paste0(chrom, ":", format(as.integer(pos), scientific = FALSE, trim = TRUE), ":", ref, ">", alt)
+}
+
+# parse_vep_text()'s variant_class of each row without a ref, keyed by snv_row_key(); NA for a key whose rows disagree (an rsID SNV and a one-base insertion at one position with one allele), since a table without the class cannot tell them apart. NULL when there is no such row
+variant_class_lookup = function(dt) {
+  if (is.null(dt) || !all(c("ref", "variant_class") %in% names(dt))) return(NULL)
+  d = unique(as.data.table(dt)[is.na(ref), .(key = snv_row_key(chrom, pos, ref, alt), variant_class)])
+  if (nrow(d) == 0) return(NULL)
+  d = d[, .(cls = if (uniqueN(variant_class) == 1L) variant_class[1] else NA_character_), by = key]
+  setNames(d$cls, d$key)
 }
 
 # "ENST00000288602.11:c.1799T>A" -> "c.1799T>A", "ENSP...:p.Val600Glu" -> "p.Val600Glu"; "%3D" (VEP's escaped "=") -> "=". The transcript the notation is on is the table's own `transcript` column. Idempotent
@@ -638,38 +650,20 @@ SNV_DISPLAY_COLUMNS = c(
   "cadd", "revel", "eve_class", "eve_score"
 )
 
-classify_mut = function(ref, alt) {
-  comp = c(A = "T", T = "A", C = "G", G = "C")
-  ref = toupper(ref); alt = toupper(alt)
-  use_comp = !(ref %in% c("C", "T"))
-  norm_ref = ifelse(use_comp, comp[ref], ref)
-  norm_alt = ifelse(use_comp, comp[alt], alt)
-  paste0(norm_ref, ">", norm_alt)
-}
-
-# Small-variant display table: VEP rows with VAF/depth/phasing joined from the annotated VCF; gene_panel filters symbols (NULL = all)
-build_variant_table = function(vep_data, vaf_data, gene_panel = NULL) {
+# Small-variant display table: VEP rows with VAF/depth/phasing joined from the annotated VCF. Never panel-filtered: panels filter in the browser
+build_variant_table = function(vep_data, vaf_data) {
   if (is.null(vep_data) || nrow(vep_data) == 0) return(NULL)
   vep_fields = attr(vep_data, "vep_fields")   # merge()/unique() below drop attributes
 
   # Impact ranking for deduplication
-  impact_rank = c(HIGH = 1L, MODERATE = 2L, LOW = 3L, MODIFIER = 4L)
+  impact_rank = setNames(seq_along(IMPACT_LEVELS), IMPACT_LEVELS)
   vep_data[, impact_rank := impact_rank[impact]]
   vep_data[is.na(impact_rank), impact_rank := 5L]
 
-  # Filter to gene panel (by gene symbol or Ensembl ID fallback)
-  if (!is.null(gene_panel)) {
-    if (length(gene_panel) > 0) {
-      vep_data = vep_data[symbol %in% gene_panel | gene_id %in% gene_panel]
-    } else {
-      vep_data = vep_data[FALSE]  # Empty panel → empty result
-    }
-  }
-  if (nrow(vep_data) == 0) return(data.table())
-
   # One row per variant x gene: the highest-impact annotation, and among equals the MANE Select transcript, then the canonical one, then VEP's own order (setorder() is stable). Without the tie-break the c./p. notation sat on whichever transcript VEP happened to list first
-  key_cols = c("chrom", "pos", "ref", "alt", "symbol")
   has = function(col) col %in% names(vep_data)
+  # variant_class is NA wherever ref is known, so it only keeps apart two rsID rows sharing chrom/pos/alt (an SNV and a one-base insertion)
+  key_cols = c("chrom", "pos", "ref", "alt", if (has("variant_class")) "variant_class", "symbol")
   vep_data[, mane_rank  := if (has("mane")) as.integer(is.na(mane) | mane == "") else 1L]
   vep_data[, canon_rank := if (has("canonical")) as.integer(!(canonical %in% "YES")) else 1L]
   setorder(vep_data, impact_rank, mane_rank, canon_rank)
@@ -707,16 +701,14 @@ build_variant_table = function(vep_data, vaf_data, gene_panel = NULL) {
     vep_data[, callers := ""]
   }
 
-  # Mutation category for SNVs
-  vep_data[nchar(ref) == 1 & nchar(alt) == 1,
-           mut_cat := classify_mut(ref, alt)]
-
   # Annotation columns exist only when the VEP run declared their source (see add_vep_annotations())
   display_cols = SNV_DISPLAY_COLUMNS[SNV_DISPLAY_COLUMNS %in% names(vep_data)]
   out = vep_data[, ..display_cols]
   setattr(out, "vep_fields", vep_fields)
   # The space pos/ref/alt are in (see variant_key()); the read views place their windows from it
   setattr(out, "coord_space", vep_space)
+  # VEP's class of each row whose ref is unknown (rsID rows), keyed by snv_row_key(), for compute_tmb(): variant_class is not a display column, and a key survives the row subsetting slim_variant_table() does where a row-aligned vector would not. NULL when every row has a ref
+  setattr(out, "variant_class", variant_class_lookup(vep_data))
   # Rows whose GT was blanked as DeepSomatic's (parse_caller_vcf()), for the provenance footnote
   setattr(out, "n_gt_deepsomatic",
           if ("vcf_caller" %in% names(vep_data)) sum(vep_data$vcf_caller %in% "deepsomatic") else 0L)

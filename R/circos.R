@@ -3,19 +3,9 @@ suppressPackageStartupMessages({
   library(data.table)
 })
 
-# Colour palettes — keep in sync with --circos-* in assets/styles/report.scss
-
-# SBS-6 SNV palette (SigProfiler/COSMIC standard, softened slightly toward report ink/paper).
-# No longer drawn on the genome circos (that track is a density now, see Track 1); kept as
-# the report's one definition of the SBS-6 colours, mirrored by --circos-snv-* in the SCSS
-SNV_COLOURS = c(
-  "C>A" = "#2EBAED",
-  "C>G" = "#1b1e22",
-  "C>T" = "#b3402f",
-  "T>A" = "#c7c2b8",
-  "T>C" = "#ADCC54",
-  "T>G" = "#F0D0CE"
-)
+# Colour palettes — keep in sync with --circos-* in assets/styles/report.scss. The SBS-6 colours
+# are SBS6_COLOURS in R/sections/signatures.R: the genome circos draws an SNV
+# density, not SBS classes
 
 # SV_COLOURS and SV_YPOS are defined in R/parse_severus.R, next to the code that stamps them
 # onto each row — see the note there on why there is only one copy.
@@ -250,7 +240,7 @@ draw_circos = function(snv_data = NULL,
     error = function(e) NULL
   )
 
-  # ---- Track 3: ASCAT copy-number -----------------------------------------
+  # ---- Track 3: copy number (circos_cn_segments(): the CN section's source, else ASCAT) ----
   circos.trackPlotRegion(
     factors      = chromosomes,
     ylim         = c(0, 4),
@@ -287,10 +277,10 @@ draw_circos = function(snv_data = NULL,
 
   # Y-axis labels for the copy-number track. Drawn once, outside panel.fun: in there it
   # ran per sector with a fixed sector.index, so it was re-drawn once for every
-  # chromosome carrying ASCAT segments (~23 overlapping copies, which is why it rendered
+  # chromosome carrying segments (~23 overlapping copies, which is why it rendered
   # heavier than the SV axis). The empty case keeps its old behaviour deliberately: the
-  # track is created unconditionally, but parse_ascat_segments() returns NULL when there is
-  # no ASCAT output at all, and a 0..4+ scale against a blank ring reads as "copy number is
+  # track is created unconditionally, but circos_cn_segments() returns NULL when there is
+  # no copy-number output at all, and a 0..4+ scale against a blank ring reads as "copy number is
   # zero everywhere" rather than "no copy-number data".
   cnv_track_index = get.current.track.index()
   if (nrow(cnv) > 0) tryCatch(

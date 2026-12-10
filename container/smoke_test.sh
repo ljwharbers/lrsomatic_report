@@ -19,7 +19,10 @@ docker run --rm "$image" render_report.R --help > help.txt 2>&1
 for flag in --sample-dir --sample-id --sex --reference --gene-panel --gene-lists-dir --output --embed \
             --hmf-driver-panel --hmf-ensembl-data-dir --hmf-known-fusions --hmf-hotspots --hmf-actionable-bed \
             --fasta --tumour-bam --normal-bam --pileup --pileup-mods; do
-    grep -q -- "$flag" help.txt || { echo "missing flag: $flag"; exit 1; }
+    # An option line ("\t--flag=FLAG"), not a substring: --embed-full-table would otherwise
+    # pass for --embed, --pileup-mods for --pileup, and a mention in another flag's help text
+    # for the flag itself
+    grep -qE -- "^[[:space:]]*${flag}(=|\$)" help.txt || { echo "missing flag: $flag"; exit 1; }
 done
 
 # Nextflow's task monitor calls `ps` inside the container
@@ -45,8 +48,11 @@ docker run --rm --user "$(id -u):$(id -g)" \
         --sample-id smoke \
         --sex male \
         --reference auto \
+        --title "Smoke title check" \
         --output smoke_report.html
 test -s render/smoke_report.html
+# --title is the browser-tab title (Quarto `pagetitle` metadata), not the title line on the page
+grep -q '<title>Smoke title check</title>' render/smoke_report.html
 # The fixture carries a TP53 variant; its absence would mean an empty report rendered cleanly
 grep -q TP53 render/smoke_report.html
 # The full small-variant table is written beside the report (the pipeline emits it as its own
@@ -73,8 +79,9 @@ docker run --rm --user "$(id -u):$(id -g)" \
         --gene-lists-dir /panels \
         --gene-panel smokepanel \
         --output smoke2_report.html
-grep -q 'const DEFAULT_PANELS' render/smoke2_report.html
-grep -q 'smokepanel' render/smoke2_report.html
+# Inside the DEFAULT_PANELS literal itself (js_vec() emits `const DEFAULT_PANELS = ["smokepanel"];`):
+# the name alone is also in GENE_PANELS and the panel picker whether or not it was ticked
+grep -qE 'const DEFAULT_PANELS = \[[^]]*"smokepanel"' render/smoke2_report.html
 # That the bundled set is replaced rather than merged is asserted in tests/testthat, where
 # it can be checked precisely instead of by grepping rendered HTML.
 
@@ -97,6 +104,9 @@ docker run --rm --user "$(id -u):$(id -g)" \
         --output smoke3_report.html
 grep -q 'id="hmf-drivers"' render/smoke3_report.html
 grep -q 'hmf_driver' render/smoke3_report.html
-! grep -q 'id="hmf-drivers"' render/smoke_report.html
+# Not `! grep`: set -e ignores the status of a negated command, so that line could never fail
+if grep -q 'id="hmf-drivers"' render/smoke_report.html; then
+    echo "HMF section rendered without any --hmf-* flag"; exit 1
+fi
 
 echo "all smoke tests passed"

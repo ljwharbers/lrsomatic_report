@@ -19,8 +19,8 @@ seg_dt = function(chrom, start, end, a, b) {
   dt
 }
 
-# A fresh directory removed when the calling test ends: test-foundation.R lists tempdir()
-# recursively and expects to find no CN output there (withr ships with testthat)
+# A fresh directory removed when the calling test ends, so no CN fixture is left in the shared
+# tempdir() (withr ships with testthat)
 cna_tempdir = function(name, envir = parent.frame(2)) {
   root = tempfile("cna")
   d = file.path(root, name)
@@ -132,6 +132,47 @@ test_that("ASCAT segments with bare contigs are chr-prefixed and uncapped", {
   expect_null(parse_ascat_integer_segments(tempfile()))
   m = parse_ascat_metrics(cna_fx_path("ascat", "S1.metrics.txt"))
   expect_equal(m$wgd, 1); expect_equal(m$loh, 0.12); expect_equal(m$gi, 0.3)
+})
+
+test_that("an empty or column-less ASCAT/Wakhan table reads as absent instead of aborting the render", {
+  d = cna_tempdir("ascat_bad")
+  empty = file.path(d, "S.segments_raw.txt"); file.create(empty)
+  nocols = file.path(d, "S.other.txt"); writeLines(c("foo\tbar", "1\t2"), nocols)
+  hdr_only = file.path(d, "S.hdr.txt")
+  writeLines("sample\tchr\tstartpos\tendpos\tnMajor\tnMinor\tnAraw\tnBraw", hdr_only)
+
+  expect_null(parse_ascat_segments(empty))
+  expect_null(parse_ascat_segments(nocols))
+  expect_null(parse_ascat_integer_segments(empty))
+  expect_null(parse_ascat_integer_segments(nocols))
+  expect_equal(nrow(parse_ascat_integer_segments(hdr_only)), 0L)   # read fine, nothing in it
+
+  na_pp = list(purity = NA_real_, ploidy = NA_real_)
+  expect_identical(parse_ascat_purityploidy(empty), na_pp)
+  expect_identical(parse_ascat_purityploidy(nocols), na_pp)
+  pp = file.path(d, "S.purityploidy.txt"); writeLines(c("Ploidy", "2.1"), pp)
+  expect_identical(parse_ascat_purityploidy(pp), list(purity = NA_real_, ploidy = 2.1))
+
+  expect_null(parse_wakhan_solutions(empty))
+  expect_null(parse_wakhan_solutions(nocols))
+
+  # The fixtures still read as before
+  expect_equal(parse_ascat_purityploidy(cna_fx_path("ascat", "S1.purityploidy.txt")),
+               list(purity = 0.81, ploidy = 2.1))
+  s = parse_ascat_segments(cna_fx_path("ascat", "S1.segments_raw.txt"))
+  expect_true(all(c("total_cn", "major_cn", "minor_cn") %in% names(s)))
+  expect_equal(s$chr[1], "chr1")
+  expect_equal(parse_wakhan_solutions(cna_fx_path("wakhan", "solutions_ranks.tsv"))$solution_rank[1], 1L)
+})
+
+test_that("one male test: male / XY / M in any case and spacing; NULL and NA are not male", {
+  expect_true(all(vapply(c("male", "XY", "M", " Male ", "xy"), is_male, logical(1))))
+  expect_false(any(vapply(list("female", "XX", "F", "", NA, NA_character_, NULL, character(0)),
+                          is_male, logical(1))))
+  expect_true("chrY" %in% chromosomes_for_sex("M"))
+  expect_false("chrY" %in% chromosomes_for_sex(NULL))
+  expect_false("chrY" %in% chromosomes_for_sex(NA))
+  expect_equal(cna_expected_cn(c("chr1", "chrX"), 2, " XY "), c(2, 1))
 })
 
 test_that("integer_profile.bed takes its header from the LAST # line", {
