@@ -41,15 +41,9 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
 
 # Read a VCF's data records; empty data.table for a header-only VCF
 .severus_read_vcf = function(vcf_file, col_names) {
-  con = gzfile(vcf_file, "rb")
-  skip_n = 0L
-  repeat {
-    line = readLines(con, n = 1, warn = FALSE)
-    if (length(line) == 0) break
-    if (startsWith(line, "#CHROM")) break
-    skip_n = skip_n + 1L
-  }
-  close(con)
+  hdr = read_vcf_header(vcf_file)
+  if (length(hdr) == 0 || !startsWith(hdr[length(hdr)], "#CHROM")) return(data.table())
+  skip_n = length(hdr) - 1L
 
   # fread() errors when skip lands on the last line (no records)
   dt = tryCatch(
@@ -65,14 +59,8 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
   dt[, ..col_names]
 }
 
-# One INFO sub-field per record, NA where absent (length-preserving, unlike bare regmatches())
-.info_val = function(info_vec, key) {
-  m   = regexpr(paste0("(?:^|;)", key, "=([^;]+)"), info_vec, perl = TRUE)
-  out = rep(NA_character_, length(info_vec))
-  hit = m > 0
-  if (any(hit)) out[hit] = sub(".*=", "", regmatches(info_vec, m))
-  out
-}
+# One INFO sub-field per record, NA where absent: vcf_info_val() in R/utils.R
+.info_val = function(info_vec, key) vcf_info_val(info_vec, key)
 
 # Partner locus from ALT bracket notation (all four forms, with or without "chr"); NA for a single breakend
 .bnd_partner = function(alt) {
@@ -337,7 +325,7 @@ build_sv_table_from_vep = function(records, vep_sv_vcf) {
   }
 
   # Highest-impact annotation first, so annot[1] below is the one that survives.
-  impact_rank = c(HIGH = 1L, MODERATE = 2L, LOW = 3L, MODIFIER = 4L)
+  impact_rank = setNames(seq_along(IMPACT_LEVELS), IMPACT_LEVELS)
   vep[, impact_rank := impact_rank[impact]]
   vep[is.na(impact_rank), impact_rank := 5L]
   setorder(vep, impact_rank)

@@ -239,8 +239,6 @@ kf_pretty_csq = function(x) {
   gsub("_", " ", x, fixed = TRUE)
 }
 
-kf_int = function(x) ifelse(is.na(x), "NA", formatC(as.numeric(x), format = "d", big.mark = ","))
-
 # Join non-empty pieces row-wise
 kf_join = function(..., sep = " · ") {
   parts = list(...)
@@ -334,7 +332,7 @@ kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = 
   csq = as.character(col("consequence"))
   hg = kf_short_hgvsp(col("hgvsp"))
   ref = as.character(col("ref")); alt = as.character(col("alt"))
-  locus = paste0(col("chrom"), ":", kf_int(col("pos")))
+  locus = paste0(col("chrom"), ":", fmt_int(col("pos")))
   alteration = ifelse(!is.na(hg), hg,
                       paste0(kf_pretty_csq(csq), " ", ref, ">", alt))
 
@@ -853,7 +851,7 @@ kf_cna_rows = function(cna, roles, reference) {
              panels = g$panels, vaf = NA_real_,
              source_id = paste0(g$chrom, ":", g$start, "-", g$end),
              genes = toupper(g$gene), dp = NA_real_, callers = ifelse(is.na(sl), "", sl),
-             locus = paste0(ifelse(g$segment, "segment ", ""), g$chrom, ":", kf_int(g$start), "–", kf_int(g$end)),
+             locus = paste0(ifelse(g$segment, "segment ", ""), g$chrom, ":", fmt_int(g$start), "–", fmt_int(g$end)),
              loh = g$loh, in_panel = TRUE)[!is.na(tier)]
 }
 
@@ -893,8 +891,8 @@ kf_hmf_rows = function(hmf, panel_names) {
                            ifelse(nzchar(na0(s$hotspot)), paste0("hotspot (", s$hotspot, " match)"), ""),
                            ifelse(s$in_panel_region %in% TRUE, "ActionableCodingPanel region", "")),
         tier = 1L, role = na0(s$role), panels = tag, vaf = as.numeric(s$vaf),
-        source_id = paste0(s$chrom, ":", s$pos, ":", s$ref, ">", s$alt), genes = toupper(s$gene),
-        dp = NA_real_, callers = "", locus = paste0(s$chrom, ":", kf_int(s$pos)),
+        source_id = snv_row_key(s$chrom, s$pos, s$ref, s$alt), genes = toupper(s$gene),
+        dp = NA_real_, callers = "", locus = paste0(s$chrom, ":", fmt_int(s$pos)),
         loh = FALSE, in_panel = TRUE)
     }
   }
@@ -928,7 +926,7 @@ kf_hmf_rows = function(hmf, panel_names) {
       tier = as.integer(g$tier), role = na0(g$role), panels = tag, vaf = NA_real_,
       source_id = paste0(g$chrom, ":", g$start, "-", g$end), genes = toupper(g$gene),
       dp = NA_real_, callers = g$sources,
-      locus = paste0(g$chrom, ":", kf_int(g$start), "–", kf_int(g$end)),
+      locus = paste0(g$chrom, ":", fmt_int(g$start), "–", fmt_int(g$end)),
       loh = FALSE, in_panel = TRUE)
   }
 
@@ -1087,6 +1085,13 @@ kf_pct = function(x, digits = 1) {
   paste0(formatC(100 * as.numeric(x), format = "f", digits = digits), "%")
 }
 
+# " + 3 unclassified" for variants small_variant_is_snv() could not class (no ref, no VEP
+# class), so an SNV/indel split that does not add up says why; "" when there are none
+kf_unclassified = function(n) {
+  if (is.null(n) || length(n) == 0 || is.na(n) || n == 0) return("")
+  paste0(" + ", fmt_int(n), " unclassified")
+}
+
 # Purity disagreement between the callers' top solutions (README "Copy-number calls")
 PURITY_SPREAD_WARN      = 0.2   # --purity-spread-warn default: max - min purity
 PURITY_WGD_PLOIDY_RATIO = 1.6   # max / min ploidy at which the callers disagree about WGD
@@ -1237,18 +1242,20 @@ build_biomarkers = function(section_data, ascat_pp, tmb_info, counts, purity_che
                     else paste0(kf_num(tmb_info$tmb), " mut/Mb"),
                     if (!is.null(tmb_info$n_nonsyn) && !is.na(tmb_info$n_nonsyn))
                       if (has_split)
-                        paste0(kf_int(tmb_info$n_snv), " SNV", if (tmb_info$n_snv == 1) "" else "s",
-                               " + ", kf_int(tmb_info$n_indel), " indel",
-                               if (tmb_info$n_indel == 1) "" else "s", " non-syn / ",
+                        paste0(fmt_int(tmb_info$n_snv), " SNV", if (tmb_info$n_snv == 1) "" else "s",
+                               " + ", fmt_int(tmb_info$n_indel), " indel",
+                               if (tmb_info$n_indel == 1) "" else "s",
+                               kf_unclassified(tmb_info$n_unclassified), " non-syn / ",
                                tmb_info$denominator_mb, " Mb · all ", kf_num(tmb_info$tmb), " mut/Mb")
-                      else paste0(kf_int(tmb_info$n_nonsyn), " non-syn / ", tmb_info$denominator_mb, " Mb"))
+                      else paste0(fmt_int(tmb_info$n_nonsyn), " non-syn / ", tmb_info$denominator_mb, " Mb"))
   } else out$tmb = kf_bm("tmb", "Coding TMB", "not run", "no small-variant calls", "not_run")
 
   # Small variants
   smv = counts$small_variants
   if (!is.null(smv) && !is.null(smv$total) && !is.na(smv$total)) {
-    out$small = kf_bm("small", "Small variants", kf_int(smv$total),
-                      paste0(kf_int(smv$snv), " SNVs · ", kf_int(smv$indel), " indels"))
+    out$small = kf_bm("small", "Small variants", fmt_int(smv$total),
+                      paste0(fmt_int(smv$snv), " SNVs · ", fmt_int(smv$indel), " indels",
+                             sub("^ \\+", " ·", kf_unclassified(smv$unclassified))))
   } else out$small = kf_bm("small", "Small variants", "not run", "no VEP output", "not_run")
 
   # SVs per caller: never summed, two callers report the same rearrangements
@@ -1270,10 +1277,10 @@ build_biomarkers = function(section_data, ascat_pp, tmb_info, counts, purity_che
            vapply(names(nbc), function(c) sum(pass_rows & tbl$caller == c & tbl$svclass == "translocation"), integer(1))
          else NULL
     out$sv = kf_bm("sv", "Structural variants",
-                   paste(sprintf("%s %s%s", cl, kf_int(nbc - nres),
-                                 ifelse(nres > 0, paste0(" (+", kf_int(nres), " whitelist-rescued)"), "")),
+                   paste(sprintf("%s %s%s", cl, fmt_int(nbc - nres),
+                                 ifelse(nres > 0, paste0(" (+", fmt_int(nres), " whitelist-rescued)"), "")),
                          collapse = " · "),
-                   c(if (!is.null(tr)) paste0("translocations: ", paste(sprintf("%s %s", cl, kf_int(tr)), collapse = ", ")) else "",
+                   c(if (!is.null(tr)) paste0("translocations: ", paste(sprintf("%s %s", cl, fmt_int(tr)), collapse = ", ")) else "",
                      if (length(nbc) > 1) "per caller, not summed" else ""))
   } else out$sv = kf_bm("sv", "Structural variants", "not run", "no SV caller output", "not_run")
 
@@ -1339,7 +1346,7 @@ build_biomarkers = function(section_data, ascat_pp, tmb_info, counts, purity_che
 kf_chromothripsis_bm = function(ss) {
   if (is.null(ss$high) || nrow(ss$high) == 0) {
     below = if (isTRUE(ss$n_below_tier > 0))
-              sprintf("%d call%s below this tier", ss$n_below_tier, if (ss$n_below_tier == 1) "" else "s") else ""
+              paste(plural(ss$n_below_tier, "call"), "below this tier") else ""
     return(kf_bm("chromothripsis", "Chromothripsis", if (nzchar(below)) "none at this tier" else "none called",
                  c(paste0("ShatterSeek: ", paste(unname(ss$labels), collapse = ", ")), below)))
   }

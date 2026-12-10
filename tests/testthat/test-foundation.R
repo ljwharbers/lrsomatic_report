@@ -39,14 +39,15 @@ test_that("count_small_variants splits SNVs from indels over unique variants", {
   got = count_small_variants(v)
   # chr1:10 A>G is one variant over two genes; "-"/"T" (VEP dash-form insertion) is an
   # indel; lower-case bases count; N is not an ACGT base
-  expect_equal(got, list(total = 5L, snv = 2L, indel = 3L))
+  expect_equal(got, list(total = 5L, snv = 2L, indel = 3L, unclassified = 0L))
 })
 
 test_that("count_small_variants is NA without a VEP file and zero for an empty one", {
   expect_equal(count_small_variants(NULL),
-               list(total = NA_integer_, snv = NA_integer_, indel = NA_integer_))
+               list(total = NA_integer_, snv = NA_integer_, indel = NA_integer_,
+                    unclassified = NA_integer_))
   empty = data.table(chrom = character(), pos = integer(), ref = character(), alt = character())
-  expect_equal(count_small_variants(empty), list(total = 0L, snv = 0L, indel = 0L))
+  expect_equal(count_small_variants(empty), list(total = 0L, snv = 0L, indel = 0L, unclassified = 0L))
 })
 
 # ---- embed_svg_plot ----------------------------------------------------------------
@@ -167,11 +168,14 @@ test_that("ctx is passed only to a parse() that declares it", {
   expect_equal(run_section_parse(three, list(), list(), list(reference = "hg38")), "hg38")
 })
 
-test_that("every stub section parses to NULL harmlessly", {
+test_that("a section with no output in the sample directory parses to NULL harmlessly", {
+  empty = tempfile("empty_sample_")
+  dir.create(empty)
+  on.exit(unlink(empty, recursive = TRUE))
   for (id in c("cna", "reconplot", "signatures")) {
     s = SECTIONS[[id]]
     expect_false(is.null(s), info = id)
-    expect_null(run_section_parse(s, s$locate(tempdir(), "S"), list(), list()), info = id)
+    expect_null(run_section_parse(s, s$locate(empty, "S"), list(), list()), info = id)
   }
 })
 

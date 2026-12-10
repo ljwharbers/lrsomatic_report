@@ -3,10 +3,21 @@
 locate_outputs = function(sample_dir, sample_id) {
   d = sample_dir  # shorthand
 
-  # First recursive hit under `root` matching a filename pattern
+  # Whether each basename is named for this sample: starts with sample_id, followed by a non-alphanumeric
+  # (so sample S1 does not claim S10.segments_raw.txt)
+  own_file = function(paths) {
+    if (is.null(sample_id) || length(sample_id) != 1 || is.na(sample_id) || !nzchar(sample_id))
+      return(rep(FALSE, length(paths)))
+    b = basename(paths)
+    startsWith(b, sample_id) & !grepl("^[[:alnum:]]", substring(b, nchar(sample_id) + 1L))
+  }
+
+  # First recursive hit under `root` matching a filename pattern, a file named for the sample first
   find1 = function(pattern, root = d) {
     hits = list.files(root, pattern = pattern, recursive = TRUE, full.names = TRUE)
-    if (length(hits) > 0) hits[1] else NULL
+    if (length(hits) == 0) return(NULL)
+    own = hits[own_file(hits)]
+    if (length(own) > 0) own[1] else hits[1]
   }
 
   # QC files: one recursive listing, relative paths with a leading "/" so the "/normal/" side test and
@@ -19,7 +30,8 @@ locate_outputs = function(sample_dir, sample_id) {
 
   # Pick one QC file for `side` whose BASENAME matches `pattern`. Several can match (cramino runs on the
   # aligned BAM and on each uBAM, all writing <id>_<type>_cramino.txt), so hits are ranked rather than
-  # taken alphabetically: under /qc/ first, then by `prefer` (regexes, in order), then away from `avoid`.
+  # taken alphabetically: under /qc/ first, then by `prefer` (regexes, in order), then away from `avoid`,
+  # then named for the sample (own_file()).
   # `within`, when set, is a hard path requirement for loose basename patterns. The pipeline-staged
   # layout links files flat into qc/<side>/ with no tool subdirectories, so preferences only re-rank.
   pick_qc = function(pattern, side = c("tumor", "normal"), prefer = character(0), avoid = NULL, within = NULL) {
@@ -33,6 +45,7 @@ locate_outputs = function(sample_dir, sample_id) {
     keys = c(list(!grepl("/qc/", hits, fixed = TRUE)),
              lapply(prefer, function(p) !grepl(p, hits)),
              if (!is.null(avoid)) list(grepl(avoid, hits)),
+             list(!own_file(hits)),
              list(hits))
     file.path(d, substring(hits[do.call(order, keys)[1]], 2))
   }
@@ -107,17 +120,7 @@ locate_outputs = function(sample_dir, sample_id) {
   # Run mode derived from the same evidence; --run-mode overrides it (apply_run_mode())
   mode = if (has_normal) "matched" else "tumour-only"
 
-  # --- Wakhan (optional) -----------------------------------------------------
-  wakhan_dir = file.path(d, "wakhan")
-  has_wakhan = dir.exists(wakhan_dir)
-  wakhan_solutions = if (has_wakhan) {
-    f = file.path(wakhan_dir, "solutions_ranks.tsv")
-    if (file.exists(f)) f else NULL
-  } else NULL
-  wakhan_heatmap = if (has_wakhan) {
-    hits = Sys.glob(file.path(wakhan_dir, "*heatmap_ploidy_purity.html"))
-    if (length(hits) > 0) hits[1] else NULL
-  } else NULL
+  # Wakhan is located by the copy-number section module (R/sections/cna.R)
 
   list(
     mode             = mode,
@@ -138,11 +141,7 @@ locate_outputs = function(sample_dir, sample_id) {
     normal_mosdepth_dist    = normal_mosdepth_dist,
     normal_cramino          = normal_cramino,
     normal_flagstat         = normal_flagstat,
-    normal_samtools_stats   = normal_samtools_stats,
-    has_wakhan       = has_wakhan,
-    wakhan_dir       = wakhan_dir,
-    wakhan_solutions = wakhan_solutions,
-    wakhan_heatmap   = wakhan_heatmap
+    normal_samtools_stats   = normal_samtools_stats
   )
 }
 

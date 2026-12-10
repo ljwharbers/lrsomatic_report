@@ -19,13 +19,9 @@ cat(paste0(
 ```
 
 ```{r signatures-tabs, eval=sig_has, results='asis'}
-sig_fmt_int = function(x) formatC(x, format = "d", big.mark = ",")
 sig_names = c(SBS = "Single-base substitutions (SBS)", DBS = "Doublet-base substitutions (DBS)",
               ID = "Small insertions and deletions (ID)")
 sig_tab_labels = c(SBS = "SBS", DBS = "DBS", ID = "ID")
-
-# Raw HTML through a fenced block, so Pandoc leaves the markup alone
-sig_html = function(x) cat("\n```{=html}\n", as.character(x), "\n```\n\n", sep = "")
 
 sig_flag_badges = function(flags) {
   lapply(flags, function(f)
@@ -36,7 +32,7 @@ sig_fit_line = function(k, cx) {
   st = cx$stats
   parts = list(
     tags$span(class = "sig-fit__item",
-              tags$strong(sig_fmt_int(st$total)), " mutations"),
+              tags$strong(fmt_int(st$total)), " mutations"),
     tags$span(class = "sig-fit__item",
               "cosine similarity ",
               tags$strong(if (is.na(st$cosine)) "not available" else sprintf("%.3f", st$cosine)))
@@ -48,7 +44,7 @@ sig_fit_line = function(k, cx) {
   }
   out = list(tags$div(class = "sig-fit", parts))
   if (length(cx$flags) > 0) {
-    why = c(few_mutations = sprintf("fewer than %s %s mutations", sig_fmt_int(SIG_MIN_MUTATIONS[[k]]), k),
+    why = c(few_mutations = sprintf("fewer than %s %s mutations", fmt_int(SIG_MIN_MUTATIONS[[k]]), k),
             poor_fit = sprintf("cosine similarity below %.2f", SIG_MIN_COSINE))[cx$flags]
     out = c(out, list(tags$div(class = "sig-caution",
       tags$strong("Interpret with caution: "),
@@ -70,7 +66,7 @@ sig_table = function(act) {
                                                 title = "COSMIC lists this as a possible sequencing artefact",
                                                 "artefact")),
       tags$td(aet, if (nzchar(r$note)) tags$div(class = "sig-note", r$note)),
-      tags$td(class = "sig-num", sig_fmt_int(round(r$mutations))),
+      tags$td(class = "sig-num", fmt_int(round(r$mutations))),
       tags$td(class = "sig-num",
               tags$span(class = "sig-pct",
                         tags$span(class = "sig-pct__bar", style = sprintf("width:%.1f%%", r$pct)),
@@ -102,7 +98,7 @@ for (k in intersect(names(SIG_CONTEXTS), names(sig$contexts))) {
   cx = sig$contexts[[k]]
   cat("### ", sig_tab_labels[[k]],
       if (length(cx$flags) > 0) " · caution" else "", "\n\n", sep = "")
-  sig_html(tagList(
+  raw_html(tagList(
     tags$p(class = "sig-context-name", sig_names[[k]]),
     sig_fit_line(k, cx),
     sig_table(cx$activities),
@@ -112,7 +108,7 @@ for (k in intersect(names(SIG_CONTEXTS), names(sig$contexts))) {
 cat(":::\n\n")
 
 if (length(absent) > 0) {
-  sig_html(section_notice(sprintf(
+  raw_html(section_notice(sprintf(
     "No %s fit found. SigProfilerAssignment skips a context in which the sample has no mutations.",
     paste(absent, collapse = " or "))))
 }
@@ -137,8 +133,8 @@ table_details(
     "when the cosine similarity is below %.2f. Signatures contributing at least %s%% in an unflagged ",
     "context are carried to the overview. Proposed aetiologies are COSMIC's, abbreviated; \"Unknown\" ",
     "means COSMIC proposes none (or none was certain enough to state here)."),
-    sig_fmt_int(SIG_MIN_MUTATIONS[["SBS"]]), sig_fmt_int(SIG_MIN_MUTATIONS[["DBS"]]),
-    sig_fmt_int(SIG_MIN_MUTATIONS[["ID"]]), SIG_MIN_COSINE, SIG_DOMINANT_MIN_PCT)),
+    fmt_int(SIG_MIN_MUTATIONS[["SBS"]]), fmt_int(SIG_MIN_MUTATIONS[["DBS"]]),
+    fmt_int(SIG_MIN_MUTATIONS[["ID"]]), SIG_MIN_COSINE, SIG_DOMINANT_MIN_PCT)),
   tags$p(paste0(
     "ID83 signatures are always fitted against COSMIC's GRCh37 reference set, whatever genome the ",
     "sample was aligned to (only SBS and DBS signatures are build-specific). Long-read indel calls in ",

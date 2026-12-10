@@ -60,10 +60,15 @@ detect_reference = function(vcf_file) {
   "t2t"
 }
 
+# The one test for a male sample: male / xy / m, case- and space-insensitive; NULL, NA and anything else are not male. Scalar (first element)
+is_male = function(sex) {
+  s = tolower(trimws(as.character(unlist(sex))))[1]
+  !is.na(s) && s %in% c("male", "xy", "m")
+}
+
 # Build the chromosome list for plotting based on sex
 chromosomes_for_sex = function(sex) {
-  sex = tolower(trimws(sex))
   autosomes = paste0("chr", 1:22)
-  if (sex %in% c("male", "xy")) c(autosomes, "chrX", "chrY")
+  if (is_male(sex)) c(autosomes, "chrX", "chrY")
   else c(autosomes, "chrX")
 }

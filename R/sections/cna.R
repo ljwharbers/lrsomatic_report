@@ -67,7 +67,7 @@ CNA_CALL_LEVELS      = c("amplification", "homozygous deletion", "deep deletion"
 
 # Expected total CN per segment: round(ploidy); halved (min 1) on chrX/chrY in a male
 cna_expected_cn = function(chrom, ploidy, sex = "female") {
-  male = tolower(trimws(as.character(sex))) %in% c("male", "xy", "m")
+  male = is_male(sex)
   base = round(ploidy)
   if (male) ifelse(chrom %in% c("chrX", "chrY"), pmax(1, round(ploidy / 2)), base)
   else rep(base, length(chrom))
@@ -92,8 +92,6 @@ cna_call = function(total, minor, ploidy, expected) {
   data.table(call = call, loh = loh)
 }
 
-# Genome-level metrics over the autosomes, as fractions of the autosomal length covered by
-# segments: WGD when the major allele is >= 2 over more than half of it
 # Which zero-coverage segments overlap a reference gap band (acen / gvar / stalk) of `cytobands`
 # (load_cytobands()). Without cytobands every zero-coverage segment counts as a gap
 CNA_GAP_STAINS = c("acen", "gvar", "stalk")
@@ -109,6 +107,8 @@ cna_gap_segments = function(seg, cytobands = NULL) {
   zc & seq_len(nrow(seg)) %in% hit
 }
 
+# Genome-level metrics over the autosomes, as fractions of the autosomal length covered by
+# segments: WGD when the major allele is >= 2 over more than half of it
 cna_genome_metrics = function(segments) {
   na = list(wgd = NA, loh_fraction = NA_real_, major2_fraction = NA_real_, autosomal_bp = 0)
   if (is.null(segments) || nrow(segments) == 0) return(na)

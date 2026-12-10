@@ -96,8 +96,6 @@ parse_padfoot = function(f) {
     if (length(x) == 0) NA_character_ else paste(x, collapse = ", ")
   }, character(1))
 
-  chrom_or_na = function(x) { o = ensure_chr_prefix(x); o[is.na(x)] = NA_character_; o }
-
   data.table(
     sv_id          = get("sv_id"),
     padfoot_impact = get("impact"),
@@ -105,9 +103,9 @@ parse_padfoot = function(f) {
     padfoot_role   = roles,
     padfoot_genes  = genes,
     padfoot_type   = get("type"),
-    chrom_1        = chrom_or_na(get("chr_1")),
+    chrom_1        = ensure_chr_prefix(get("chr_1")),
     pos_1          = suppressWarnings(as.integer(get("pos_1"))),
-    chrom_2        = chrom_or_na(get("chr_2")),
+    chrom_2        = ensure_chr_prefix(get("chr_2")),
     pos_2          = suppressWarnings(as.integer(get("pos_2")))
   )
 }

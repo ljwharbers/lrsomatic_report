@@ -6,7 +6,6 @@ cat("## HMF driver annotation {#hmf-drivers}\n\n")
 
 ```{r hmf-prep, eval=!is.null(HMF)}
 hmf_fmt = function(x, digits = 3) ifelse(is.na(x), "–", trimws(formatC(x, format = "fg", digits = digits)))
-hmf_bp  = function(x) formatC(x, format = "d", big.mark = ",")
 hmf_yes = function(x) if (isTRUE(x)) "yes" else ""
 # A plain HTML table, styled as the gene-level CN table (same short-table pattern)
 hmf_table = function(header, rows) {
@@ -58,7 +57,7 @@ if (!is.null(HMF$failed$small)) {
     tags$tr(
       tags$td(class = "cna-genes__gene", r$gene),
       tags$td(role_label(r$role)),
-      tags$td(class = "cna-genes__locus", paste0(r$chrom, ":", hmf_bp(r$pos), " ", r$ref, ">", r$alt)),
+      tags$td(class = "cna-genes__locus", paste0(r$chrom, ":", fmt_int(r$pos), " ", r$ref, ">", r$alt)),
       tags$td(if (is.na(r$hgvsp)) "" else r$hgvsp),
       tags$td(if (is.na(r$effect)) gsub(",", ", ", r$consequence, fixed = TRUE) else r$effect),
       tags$td(if (nzchar(r$hotspot)) r$hotspot else ""),
@@ -97,7 +96,7 @@ if (!is.null(HMF$failed$cn)) {
       `data-gene` = toupper(r$gene), `data-source` = r$source,
       tags$td(class = "cna-genes__gene", r$gene),
       tags$td(role_label(r$role)),
-      tags$td(class = "cna-genes__locus", paste0(r$chrom, ":", hmf_bp(r$start), "–", hmf_bp(r$end))),
+      tags$td(class = "cna-genes__locus", paste0(r$chrom, ":", fmt_int(r$start), "–", fmt_int(r$end))),
       tags$td(tags$span(class = paste0("cna-call cna-call--", if (r$call == "DEL") "homozygous-deletion" else "amplification"), r$call)),
       tags$td(class = "cna-genes__source", r$source),
       tags$td(class = "cna-genes__num", if (is.na(r$min_cn)) "–" else if (r$min_cn == r$max_cn) hmf_fmt(r$min_cn) else paste0(hmf_fmt(r$min_cn), "–", hmf_fmt(r$max_cn))),
@@ -165,9 +164,9 @@ table_details(
     paste0("Ensembl data cache: ", basename(f$ensembl_data_dir)),
     if (!is.null(f$known_fusions)) paste0(given(f$known_fusions, "known fusions"), " (format ", HMF$fusion_format, ")")
       else given(NULL, "known fusions"),
-    if (!is.null(f$hotspots)) paste0(given(f$hotspots, "hotspots"), " (", formatC(HMF$n_hotspots, big.mark = ","), " alleles)")
+    if (!is.null(f$hotspots)) paste0(given(f$hotspots, "hotspots"), " (", fmt_int(HMF$n_hotspots), " alleles)")
       else given(NULL, "hotspots"),
-    if (!is.null(f$actionable_bed)) paste0(given(f$actionable_bed, "actionable coding panel"), " (", formatC(HMF$n_bed, big.mark = ","), " regions)")
+    if (!is.null(f$actionable_bed)) paste0(given(f$actionable_bed, "actionable coding panel"), " (", fmt_int(HMF$n_bed), " regions)")
       else given(NULL, "actionable coding panel")), collapse = "; "), "."),
   tags$p("Small variants: somatic calls on ",
          if (vep_tx) "VEP's canonical transcript (VEP's transcript ids are not HMF's Ensembl GRCh38 ones here, so HMF's own canonical transcript cannot be matched)"

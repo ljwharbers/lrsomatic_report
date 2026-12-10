@@ -1,4 +1,6 @@
 ---
+# The title line shown on the page. The HTML <title> (browser tab) is --title instead, which
+# bin/render_report.R passes as `pagetitle` metadata (quarto_render(metadata = ))
 title: "LRSomatic — per-sample genomics report"
 date: today
 format:
@@ -22,7 +24,6 @@ params:
   sex:           "female"
   default_panels: "__all__" # panel keys checked on load; "__all__" = none checked
   all_panels:    NULL   # named list from load_all_gene_panels()
-  title:         "LRSomatic Report"
   repo_dir:      "."
   outputs:       NULL   # named list from locate_outputs()
   embed:         "slim" # --embed: "slim" embeds the relevant small-variant rows, "full" all
@@ -37,7 +38,6 @@ params:
 knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
 suppressPackageStartupMessages({
   library(data.table)
-  library(dplyr)
   library(DT)
   library(htmltools)
   library(ggplot2)
@@ -134,7 +134,7 @@ vaf_data = parse_caller_vcf(outputs$somatic_vaf_vcf, "somatic", sample_id = para
 vaf_prov = vaf_provenance(outputs$somatic_vaf_vcf, sample_dir, sample_id = params$sample_id)
 
 # variant_table is the FULL table: TMB, n_vaf, n_multi, header counts and the overview read it
-variant_table = build_variant_table(vep_data, vaf_data, gene_panel = NULL, roles = GENE_ROLES)
+variant_table = build_variant_table(vep_data, vaf_data, roles = GENE_ROLES)
 tmb_info = compute_tmb(variant_table)
 
 # Small-variant counts (SNV vs indel) for the header card. NB: "sv" = small variants here,
@@ -304,9 +304,18 @@ function splitGenes(cell) {
     .filter(function (g) { return g.length > 0; });
 }
 
-// fmt_bp() from R/utils.R; Math.round(x * 10) / 10 matches R's output (306000 -> "306 kb", not "306.0 kb")
+// fmt_bp() from R/utils.R. R's round() goes half to even in double arithmetic (1250 -> "1.2 kb"), so this is roundR() of assets/js/full_table.js, copied because that script is inlined later; String() keeps "306 kb", not "306.0 kb"
+function roundHalfEven(x, d) {
+  if (!isFinite(x) || x === 0) return x;
+  if (x < 0) return -roundHalfEven(-x, d);
+  const p = Math.pow(10, d), x10 = p * x, i10 = Math.floor(x10);
+  const xd = i10 / p, xu = Math.ceil(x10) / p;
+  const du = xu - x, dd = x - xd;
+  return (du < dd || (du === dd && i10 % 2 === 1)) ? xu : xd;
+}
+
 function fmtBp(x) {
-  const r = function (v) { return String(Math.round(v * 10) / 10); };
+  const r = function (v) { return String(roundHalfEven(v, 1)); };
   if (Math.abs(x) >= 1e6) return r(x / 1e6) + " Mb";
   if (Math.abs(x) >= 1e3) return r(x / 1e3) + " kb";
   return String(x) + " bp";
@@ -490,19 +499,26 @@ cat("</script>\n")
 (function () {
   // Panel state, predicates and column maps live outside this block so the panel_hit renderer can use them first
   const state = window.svPanelState;
+  let warnedNoSymbol = false;
 
   $.fn.dataTable.ext.search.push(function (settings, searchData, index, rowData) {
     const node = settings.nTable;
     if (node !== window.snvTableElem && node !== window.svTableElem) return true;
-    // No panel ticked is the unfiltered state.
-    if (!state.panels || !state.panels.length) return true;
+    // No panel ticked is the unfiltered state; so is Custom… ticked with an empty box
+    if (!window.activePanelDefs().length) return true;
 
     // rowData carries typed values; positions must compare as numbers
     const row = rowData || searchData;
 
     if (node === window.snvTableElem) {
       const cols = window.SNV_COLS || {};
-      const idx  = cols["symbol"] !== undefined ? cols["symbol"] : 0;
+      const idx  = cols["symbol"];
+      // No symbol column: leave the table unfiltered rather than match genes against another column
+      if (idx === undefined) {
+        if (!warnedNoSymbol && window.console) console.warn("gene-list filter: small-variant table has no symbol column; left unfiltered");
+        warnedNoSymbol = true;
+        return true;
+      }
       return window.snvPanelHit(row[idx]);
     }
     return window.svPanelHits(row, window.SV_COLS).length > 0;
@@ -585,6 +601,8 @@ cat("</script>\n")
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(function () {
         state.customGenes = parseCustomGenes(document.getElementById("custom-gene-input").value);
+        // An empty Custom… is no list, so typing into it can change the "more than one list" note
+        if (window.updatePanelNotes) window.updatePanelNotes();
         redraw();
       }, 300);
     });
@@ -605,35 +623,25 @@ cat("</script>\n")
 
 ```{r facet-filter-js, results='asis'}
 # Tickbox column filters, inlined from facet_filter.js (lintable JS, self-contained report); reads window.*_FACETS / *_COLS when a table announces itself
-cat("<script>\n")
-cat(readLines(file.path(params$repo_dir, "assets/js/facet_filter.js")), sep = "\n")
-cat("\n</script>\n")
+inline_js(file.path(params$repo_dir, "assets/js/facet_filter.js"))
 ```
 
 ```{r key-findings-js, results='asis'}
 # Overview interactivity, inlined from key_findings.js the same way; registers through window.registerPanelListener (panel-js-data chunk)
-cat("<script>\n")
-cat(readLines(file.path(params$repo_dir, "assets/js/key_findings.js")), sep = "\n")
-cat("\n</script>\n")
+inline_js(file.path(params$repo_dir, "assets/js/key_findings.js"))
 ```
 
 ```{r full-table-js, results='asis'}
 # Download / show-all for the embedded full small-variant table; after facet_filter.js, whose reload hook it calls
-cat("<script>\n")
-cat(readLines(file.path(params$repo_dir, "assets/js/full_table.js")), sep = "\n")
-cat("\n</script>\n")
+inline_js(file.path(params$repo_dir, "assets/js/full_table.js"))
 ```
 
 ```{r pileup-js, results='asis', eval=identical(PILEUP$status, "ok")}
 # Read views: the reads column, row clicks and the drawing; reads window.PILEUP_INDEX and #pileup-data (sections/_pileup.qmd)
-cat("<script>\n")
-cat(readLines(file.path(params$repo_dir, "assets/js/pileup.js")), sep = "\n")
-cat("\n</script>\n")
+inline_js(file.path(params$repo_dir, "assets/js/pileup.js"))
 ```
 
 ```{r circos-drivers-js, results='asis'}
 # Circos driver labels, inlined after key_findings.js: it reuses window.keyFindings.kfRowMatches
-cat("<script>\n")
-cat(readLines(file.path(params$repo_dir, "assets/js/circos_drivers.js")), sep = "\n")
-cat("\n</script>\n")
+inline_js(file.path(params$repo_dir, "assets/js/circos_drivers.js"))
 ```

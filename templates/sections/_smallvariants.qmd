@@ -18,32 +18,29 @@ if (!is.null(variant_embed) && nrow(variant_embed) > 0) {
     setcolorder(dt_display, "reads", after = after)
   }
   # The panel filter reads the symbol column by name, not by a hard-coded position.
-  cat("<script>window.SNV_COLS = ", js_col_index_map(names(dt_display)), ";</script>\n",
-      sep = "")
+  js_global("SNV_COLS", js_col_index_map(names(dt_display)))
 
   # Tickbox facet values for the SNV table (see js_facet_defs() in R/utils.R), built from the display frame so names match SNV_COLS; the requested list is published too, since knitr swallows the omission message. The prediction-class columns exist only when the VEP run carried them, and js_facet_defs() skips the absent ones
   snv_facet_cols = c("consequence", "impact", "callers",
                      "sift", "polyphen", "am_class", "clinvar", "eve_class")
   # role / mane exist only on some runs (no list with roles; CHM13 has no MANE), so they are requested only when present. A mane facet still needs two distinct values, and most samples carry only Select
   snv_facet_cols = c(snv_facet_cols, intersect(c("role", "mane"), names(dt_display)))
-  cat("<script>window.SNV_FACET_COLS = ", js_vec(snv_facet_cols), ";</script>\n", sep = "")
+  js_global("SNV_FACET_COLS", js_vec(snv_facet_cols))
 
   # The clinvar cell tint tests tokens, not the whole cell, so the class list has to reach the browser
-  cat("<script>window.PATHOGENIC_CLASSES = ", js_vec(PATHOGENIC_CLASSES), ";</script>\n", sep = "")
+  js_global("PATHOGENIC_CLASSES", js_vec(PATHOGENIC_CLASSES))
   snv_facet_seps   = c(consequence = ",", callers = ",", clinvar = ",")
   snv_facet_levels = list(impact = IMPACT_LEVELS)
-  cat("<script>window.SNV_FACETS = ",
-      js_facet_defs(dt_display, cols = snv_facet_cols, seps = snv_facet_seps,
-                    levels = snv_facet_levels),
-      ";</script>\n", sep = "")
+  js_global("SNV_FACETS",
+            js_facet_defs(dt_display, cols = snv_facet_cols, seps = snv_facet_seps,
+                          levels = snv_facet_levels))
 
   # Show all: how to rebuild display rows from the sidecar, and the dropdown values of every row
   if (snv_show_all) {
-    cat("<script>window.SNV_COL_SPEC = ", snv_column_spec(dt_display), ";</script>\n", sep = "")
-    cat("<script>window.SNV_FACETS_FULL = ",
-        js_facet_defs(snv_display_table(variant_table), cols = snv_facet_cols,
-                      seps = snv_facet_seps, levels = snv_facet_levels),
-        ";</script>\n", sep = "")
+    js_global("SNV_COL_SPEC", snv_column_spec(dt_display))
+    js_global("SNV_FACETS_FULL",
+              js_facet_defs(snv_display_table(variant_table), cols = snv_facet_cols,
+                            seps = snv_facet_seps, levels = snv_facet_levels))
   }
 }
 ```
@@ -167,7 +164,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
       columns     = "impact",
       target      = "cell",
       backgroundColor = DT::styleEqual(
-        c("HIGH",     "MODERATE", "LOW",      "MODIFIER"),
+        IMPACT_LEVELS,
         c("#f7e3df",  "#f6edd6",  "#e4efe3",  "#f3f1ea")
       )
     )
@@ -205,9 +202,9 @@ if (is.null(variant_table) || n_full_sv == 0) {
         tagList(
           "VAF, depth, genotype and phase set are joined from ",
           lapply(seq_along(vaf_prov$paths), function(i) {
-            tagList(if (i > 1) ", ", tags$code(vaf_prov$paths[i]))
+            tagList(if (i > 1) ", ", tags$code(vaf_prov$paths[i], .noWS = "after"))
           }),
-          # Punctuation rides with the preceding element (adjacent tagList members render with a space)
+          # Adjacent tagList members render with a space between them; .noWS above drops it after each path, so the "," / ";" / " (" that follows attaches
           if (length(vaf_prov$sources) > 0)
             paste0(" (", paste(vaf_prov$sources, collapse = ", "), ");") else ";",
           "the variant set itself comes from the VEP annotation.",

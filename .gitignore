@@ -9,4 +9,13 @@ work/
 # Rendered reports. These embed real sample data (sample IDs, variant tables),
 # and this repository is public -- never commit them.
 *.html
-._render/
+# bin/render_report.R's per-run work dir (._render_<random>), left only when a copy failed
+._render*/
+
+# What a local container/smoke_test.sh run leaves in the repository root (root-anchored:
+# a bare hmf/ would also hide new files under tests/fixtures/hmf/)
+/render/
+/panels/
+/hmf/
+/v.txt
+/help.txt
