@@ -7,8 +7,11 @@ claim that tests or a render pass or fail.
 
 ## Tests and checks
 
-- CI (`.github/workflows/container.yml`) only builds the image and smoke-renders one tiny
-  fixture. **Neither test suite runs in CI**: `Rscript -e 'testthat::test_dir("tests/testthat")'`
+- CI (`.github/workflows/container.yml`) only checks the dependency lists and the recipe
+  digest, builds the image and runs `container/smoke_test.sh`: `--version`, the `--help`
+  flags, and three renders of the one tiny VEP fixture (plain, with a mounted
+  `--gene-lists-dir`, and with the synthetic `tests/fixtures/hmf/` resources).
+  **Neither test suite runs in CI**: `Rscript -e 'testthat::test_dir("tests/testthat")'`
   and `node tests/js/*.js` are run by hand, plus a render of a real sample. Flag new parsing,
   selection or tiering logic that has no test in `tests/testthat/`, and new pure JS without a
   node test in `tests/js/`.
@@ -34,7 +37,7 @@ Most past bugs produced a plausible report with wrong or empty values, not an er
 
 ## R conventions
 
-- Assignment is `=`, not `<-`. `data.table` first, `dplyr` for display only.
+- Assignment is `=`, not `<-`. Data manipulation is `data.table`.
 - Files in `R/` are `source()`d by the Quarto template, not a package. A new section is a
   module in `R/sections/<id>.R` calling `register_section()` plus `templates/sections/_<id>.qmd`
   (contract in `R/sections.R` and `CLAUDE.md`); flag discovery added to `locate_outputs.R` or
@@ -51,10 +54,12 @@ Most past bugs produced a plausible report with wrong or empty values, not an er
   directory. Flag a discovery pattern that relies on a directory name the staging does not
   reproduce, or that only works on the published layout. A new tool output also needs the
   pipeline's staging channel updated; say so in the summary.
-- Dependencies: `recipe/meta.yaml` is the source of truth and must stay identical to the
-  pipeline's `modules/local/lrsomaticreport/environment.yml`. Flag any new package (including
-  namespaced `pkg::fn` calls, which `library()` greps miss), and any use of one not listed
-  there. `jsonlite` in particular is deliberately not a dependency (see `js_rows()`).
+- Dependencies: `recipe/meta.yaml` is the source of truth, and `container/environment.yml`
+  (the image's pinned copy) must name the same packages — `container/check_deps.py` fails the
+  container workflow when they drift. The pipeline runs the published image and has no conda
+  environment of its own for this tool. Flag any new package added to only one of the two
+  files (including namespaced `pkg::fn` calls, which `library()` greps miss), and any use of
+  one not listed there. `jsonlite` in particular is deliberately not a dependency (see `js_rows()`).
 - Releases: `VERSION` must equal the recipe's version, and the recipe's `sha256` is only
   recorded in a follow-up commit after the tag exists — a release PR keeps the old digest.
 
@@ -62,8 +67,8 @@ Most past bugs produced a plausible report with wrong or empty values, not an er
 
 - Several rules exist twice, in R and in the inline JS, and must change together: the SV
   panel windows (`SV_PANEL_WINDOW_*` / `svPanelHits()`), the `panel_hit` label, the
-  `"__all__"` no-filter sentinel (`bin/render_report.R`, `_gene_filter.qmd`, the search hook
-  in `per_sample.qmd`), and the key-findings row test (`kfRowMatches()`), which other
+  `"__all__"` no-filter sentinel (`bin/render_report.R`, the `params` default and the
+  `DEFAULT_PANELS` emission in `per_sample.qmd`, `_gene_filter.qmd`, `_sv.qmd`), and the key-findings row test (`kfRowMatches()`), which other
   chip-following parts reuse rather than copy. Flag a change to one side only.
 - The JS resolves table columns **by name** (`window.SV_COLS`, `idx0()`), so reordering columns
   is safe but **renaming** one (`chrom_a`, `pos_a`, …) silently breaks the panel filter and
