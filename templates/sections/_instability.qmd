@@ -11,17 +11,14 @@ ec_status = if (is.null(ec) || is.null(ec$status)) "not_run" else ec$status
 ec_neg = ec_status == "detected" && !is.null(ec$amplicons) && nrow(ec$amplicons) > 0 &&
          !isTRUE(ec$n_ecdna > 0) && !isTRUE(ec$n_bfb > 0)
 
-inst_int = function(x) ifelse(is.na(x), "–", formatC(as.numeric(x), format = "d", big.mark = ","))
+# fmt_int() (R/utils.R) with a dash for NA, as in the rest of these tables
+inst_int = function(x) ifelse(is.na(x), "–", fmt_int(x))
 inst_num = function(x, digits = 1) ifelse(is.na(x), "–", formatC(as.numeric(x), format = "f", digits = digits))
 inst_span = function(chrom, start, end) {
   ifelse(is.na(start) | is.na(end), "–",
-         paste0(chrom, ":", formatC(as.numeric(start), format = "d", big.mark = ","), "–",
-                formatC(as.numeric(end), format = "d", big.mark = ",")))
+         paste0(chrom, ":", fmt_int(start), "–", fmt_int(end)))
 }
 inst_verdict = function(text, kind) tags$p(class = paste0("instability-verdict instability-verdict--", kind), text)
-inst_html = function(tag) cat("\n```{=html}\n", as.character(tag), "\n```\n\n", sep = "")
-# Path relative to the sample directory, for provenance lines
-inst_rel = function(p) sample_rel_path(p, sample_dir)
 ```
 
 ### Chromothripsis
@@ -76,7 +73,7 @@ ss_view = function(t) {
                     if (t < SHATTERSEEK_MIN_TIER_DEFAULT) " at this tier" else "", "."))
   )
 }
-inst_html(htmltools::tagList(
+raw_html(htmltools::tagList(
   if (nrow(ss$high) > 0)
     tags$label(class = "ss-tier-control", "Show calls meeting: ", shatterseek_tier_select()),
   lapply(as.integer(names(SHATTERSEEK_MIN_TIERS)), ss_view),
@@ -173,7 +170,7 @@ table_details(
             "copy number is rounded to integers.")
   ),
   tags$p("Source: ", lapply(names(ss$files), function(cb)
-    tags$span(tags$code(inst_rel(ss$files[[cb]])), " (", ss$labels[[cb]], ") ")))
+    tags$span(tags$code(sample_rel_path(ss$files[[cb]], sample_dir)), " (", ss$labels[[cb]], ") ")))
 )
 ```
 
@@ -198,14 +195,14 @@ cat(sprintf('::: {.callout-note collapse="true" title="Amplicon details (%d ampl
 ```
 
 ```{r ecdna-amplicons, results='asis', eval=ec_status %in% c("detected", "unclassified") && nrow(ec$amplicons) > 0}
-# results='asis' + inst_html(): raw HTML, so it survives inside the callout fence above
+# results='asis' + raw_html(): raw HTML, so it survives inside the callout fence above
 a = ec$amplicons
 flag = function(v) {
   if (is.na(v)) tags$span(class = "instability-muted", "–")
   else if (v) tags$span(class = "instability-pill instability-pill--high", "yes")
   else tags$span(class = "instability-muted", "no")
 }
-inst_html(tags$div(class = "instability-scroll",
+raw_html(tags$div(class = "instability-scroll",
   tags$table(class = "instability-table",
     tags$thead(tags$tr(lapply(c("Amplicon", "Class", "ecDNA+", "BFB+", "Location", "Oncogenes",
                                 "Max CN", "Size"), tags$th))),
@@ -234,7 +231,7 @@ plot_caption = function(p) {
   kind = if (grepl("_graph\\.png$", p)) "breakpoint graph and copy number" else "decomposed cycles / paths"
   paste0("Amplicon ", n, ": ", kind, " (CoRAL)")
 }
-inst_html(htmltools::tagList(
+raw_html(htmltools::tagList(
   tags$div(class = "instability-plots",
     lapply(shown, function(p) embed_png(p, max_width = "100%", caption = plot_caption(p)))),
   ecdna_more_plots_note(ec_plots, ec_cap, sample_dir)
@@ -284,6 +281,6 @@ table_details(
     tags$li("ecDNA and BFB calls are computational predictions from read-level breakpoint graphs; confirm",
             "clinically relevant amplifications orthogonally (e.g. FISH) before acting on them.")
   ),
-  tags$p("Source: ", lapply(unname(ec$files), function(p) tags$span(tags$code(inst_rel(p)), " ")))
+  tags$p("Source: ", lapply(unname(ec$files), function(p) tags$span(tags$code(sample_rel_path(p, sample_dir)), " ")))
 )
 ```

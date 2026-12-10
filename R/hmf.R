@@ -189,12 +189,7 @@ hmf_read_hotspots = function(path) {
                                            hs_protein = character(), sources = character()))
   f = tstrsplit(body, "\t", fixed = TRUE, keep = c(1L, 2L, 4L, 5L, 8L))
   info = f[[5]]
-  info_val = function(key) {
-    m = regexpr(paste0("(?:^|;)", key, "=([^;]+)"), info, perl = TRUE)
-    out = rep(NA_character_, length(info))
-    out[m > 0] = sub("^;?[^=]+=", "", regmatches(info, m))
-    out
-  }
+  info_val = function(key) vcf_info_val(info, key)
   inp = strsplit(ifelse(is.na(info_val("input")), "", info_val("input")), "|", fixed = TRUE)
   part = function(i) vapply(inp, function(x) if (length(x) >= i) x[i] else NA_character_, character(1))
   dt = data.table(chrom = ensure_chr_prefix(f[[1]]), pos = as.integer(f[[2]]),
@@ -466,7 +461,7 @@ hmf_cn_calls = function(segments, ploidy, label, res, sex = "female") {
   g[, coverage := fifelse(is.na(covered_bp), 0, pmin(1, covered_bp / exonic_bp))]
   g = merge(g, panel[, .(gene, report_amplification, report_deletion, amp_ratio, role)], by = "gene")
 
-  male = tolower(as.character(sex)) %in% c("male", "xy", "m")
+  male = is_male(sex)
   ploidy = suppressWarnings(as.numeric(ploidy))
   # chrX in a male: PURPLE halves the amplification threshold
   g[, threshold := amp_ratio * ploidy * fifelse(male & chrom == "chrX", 0.5, 1)]

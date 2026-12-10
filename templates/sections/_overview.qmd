@@ -41,7 +41,7 @@ kf_row = function(i, group_loh) {
   lists = strsplit(r$panels, ",", fixed = TRUE)[[1]]
   lists = lists[nzchar(lists)]
   vaf = ov_num(r$vaf)
-  dp = if ("dp" %in% names(r) && !is.na(r$dp)) paste0("DP ", formatC(r$dp, format = "d", big.mark = ",")) else ""
+  dp = if ("dp" %in% names(r) && !is.na(r$dp)) paste0("DP ", fmt_int(r$dp)) else ""
   resc = isTRUE(r$rescued)
   tags$tr(
     class = paste0("kf-row kf-tier-", if (resc) "rescued" else r$tier),
@@ -133,11 +133,11 @@ tags$div(
     tags$span(class = "kf-count")),
   tags$p(class = "kf-custom-note table-footnote", hidden = NA,
     "A Custom… list matches by gene symbol among the findings of the embedded gene lists and ",
-    formatC(n_np, format = "d", big.mark = ","), " small variant", if (n_np == 1) "" else "s",
+    fmt_int(n_np), " small variant", if (n_np == 1) "" else "s",
     " outside them (ClinVar pathogenic / likely pathogenic or HIGH impact",
     if (!is.null(np$total) && np$total > n_np)
-      paste0("; the strongest ", formatC(n_np, format = "d", big.mark = ","), " of ",
-             formatC(np$total, format = "d", big.mark = ",")) else "",
+      paste0("; the strongest ", fmt_int(n_np), " of ",
+             fmt_int(np$total)) else "",
     "). Structural and copy-number changes are only listed for genes on a gene list.")
 )
 ```
@@ -250,17 +250,17 @@ div(class = "metric-group overview-sequencing",
     # Omitted, not "N/A", when there is no phasing (QC > Phasing carries the notice)
     if (!is.null(phasing))
       card("Phased variants",
-           if (!is.na(phasing$phased)) formatC(phasing$phased, format = "d", big.mark = ",")
+           if (!is.na(phasing$phased)) fmt_int(phasing$phased)
            else sprintf("%.1f%%", phasing$fraction * 100),
            "metric-phased",
            subtitle = paste(c(
              if (is.na(phasing$phased) || is.na(phasing$fraction)) NULL
              else if (!is.na(phasing$heterozygous))
                sprintf("%.1f%% of %s heterozygous", phasing$fraction * 100,
-                       formatC(phasing$heterozygous, format = "d", big.mark = ","))
+                       fmt_int(phasing$heterozygous))
              else if (identical(phasing$denominator, "variants") && !is.na(phasing$variants))
                sprintf("%.1f%% of %s variants", phasing$fraction * 100,
-                       formatC(phasing$variants, format = "d", big.mark = ","))
+                       fmt_int(phasing$variants))
              else sprintf("%.1f%% phased", phasing$fraction * 100),
              "germline, WhatsHap"), collapse = " · "))
   )

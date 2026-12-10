@@ -20,24 +20,11 @@ make_vep = function() {
   )
 }
 
-test_that("build_variant_table with NULL panel returns all variants", {
+test_that("build_variant_table returns every variant (panels filter in the browser, not here)", {
   vep = make_vep()
-  result = build_variant_table(vep, NULL, gene_panel = NULL)
+  result = build_variant_table(vep, NULL)
   expect_equal(nrow(result), 3L)
   expect_true(all(c("MYC", "TP53", "KRAS") %in% result$symbol))
-})
-
-test_that("build_variant_table with panel filters to panel genes", {
-  vep = make_vep()
-  result = build_variant_table(vep, NULL, gene_panel = c("MYC", "TP53"))
-  expect_equal(nrow(result), 2L)
-  expect_false("KRAS" %in% result$symbol)
-})
-
-test_that("build_variant_table with empty panel returns empty table", {
-  vep = make_vep()
-  result = build_variant_table(vep, NULL, gene_panel = character(0))
-  expect_equal(nrow(result), 0L)
 })
 
 # --- parse_caller_vcf(): FORMAT tag and sample column -----------------------
@@ -538,4 +525,72 @@ test_that("columns come out in reading order whatever order the annotations were
                             "transcript", "exon", "vaf", "dp", "gt", "ps", "callers", "clinvar", "clinvar_id",
                             "cosmic", "dbsnp", "am_class", "am_score", "sift", "sift_score", "cadd"))
   expect_true(all(names(vt) %in% SNV_DISPLAY_COLUMNS))
+})
+
+# --- variant_id shapes the text path must not misread ------------------------
+
+vep_text_rows = function(rows) {
+  cols = c("Uploaded_variation", "Location", "Allele", "Gene", "Feature", "Feature_type",
+           "Consequence", "cDNA_position", "CDS_position", "Protein_position", "Amino_acids",
+           "Codons", "Existing_variation", "Extra")
+  write_gz(c("## ENSEMBL VARIANT EFFECT PREDICTOR v115.2",
+             paste0("#", paste(cols, collapse = "\t")),
+             vapply(rows, function(r)
+               paste(c(r[1], r[2], r[3], "E1", "T1", "Transcript", "missense_variant",
+                       "-", "-", "-", "-", "-", "-", paste0("IMPACT=MODERATE;SYMBOL=", r[4])),
+                     collapse = "\t"), character(1))))
+}
+
+test_that("an rsID variant_id gives no alleles: alt comes from Allele, ref is unknown", {
+  v = parse_vep_text(vep_text_rows(list(c("rs121913529", "chr12:25245350", "T", "KRAS"),
+                                        c("chr1_100_A/G", "chr1:100", "G", "TP53"))))
+  expect_equal(v$chrom, c("chr12", "chr1"))
+  expect_equal(v$pos, c(25245350L, 100L))
+  expect_equal(v$ref, c(NA, "A"))
+  expect_equal(v$alt, c("T", "G"))
+})
+
+test_that("a multi-allelic variant_id gives each row the ALT its Allele names, and each joins its own VAF", {
+  v = parse_vep_text(vep_text_rows(list(
+    c("chr1_100_A/C/G",    "chr1:100", "C", "TP53"),
+    c("chr1_100_A/C/G",    "chr1:100", "G", "TP53"),
+    # VEP trims the shared first base off indel alleles in Allele: AT/A/ATT -> T/-/TT
+    c("chr2_201_AT/A/ATT", "chr2:201", "-",  "MYC"),
+    c("chr2_201_AT/A/ATT", "chr2:201", "TT", "MYC"),
+    # An Allele matching nothing keeps the old behaviour: the last ALT
+    c("chr3_300_C/A/T",    "chr3:300", "N", "RB1"))))
+  expect_equal(v$ref, c("A", "A", "AT", "AT", "C"))
+  expect_equal(v$alt, c("C", "G", "A", "ATT", "T"))
+
+  # A normalised (split) VCF carries one record per ALT; each VEP row must find its own
+  vaf = data.table(chrom = c("chr1", "chr1", "chr2", "chr2"), pos = c(100L, 100L, 200L, 200L),
+                   ref = c("A", "A", "AT", "AT"), alt = c("C", "G", "A", "ATT"),
+                   vaf = c(0.1, 0.2, 0.3, 0.4), dp = 50L, gt = "0/1", ps = NA_character_)
+  vt = build_variant_table(v, vaf)
+  setkey(vt, chrom, alt)
+  expect_equal(vt[.("chr1", "C")]$vaf, 0.1)
+  expect_equal(vt[.("chr1", "G")]$vaf, 0.2)
+  expect_equal(vt[.("chr2", "A")]$vaf, 0.3)
+  expect_equal(vt[.("chr2", "ATT")]$vaf, 0.4)
+
+  # A homopolymer insertion pair: Allele is trimmed (A/AA/AAA -> A, AA), so "AA" is the second ALT,
+  # not a verbatim hit on the first; both rows must survive with their own ALT
+  expect_equal(vep_pick_alt(rep("chr1_100_A/AA/AAA", 2), c("A", "AA")), c("AA", "AAA"))
+})
+
+test_that("the somatic-caller filter on a CSQ VCF ignores the CALLER tag's case", {
+  head = paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO"), collapse = "\t")
+  rec = function(pos, caller, csq)
+    paste(c("chr1", pos, ".", "A", "G", ".", "PASS", paste0("CALLER=", caller, ";CSQ=", csq)), collapse = "\t")
+  f = write_gz(c(
+    "##fileformat=VCFv4.2",
+    "##INFO=<ID=CALLER,Number=1,Type=String,Description=\"Caller\">",
+    paste0("##INFO=<ID=CSQ,Number=.,Type=String,Description=\"Format: ", csq_base, "\">"),
+    head,
+    rec("100", "ClairS",      "G|missense_variant|MODERATE|TP53|E1"),
+    rec("200", "DeepSomatic", "G|missense_variant|MODERATE|KRAS|E2"),
+    rec("300", "DeepVariant", "G|missense_variant|MODERATE|MYC|E3")))
+  v = parse_vep_vcf(f)
+  expect_equal(v$symbol, c("TP53", "KRAS"))
+  expect_equal(v$caller, c("ClairS", "DeepSomatic"))   # stored as written; only the test ignores case
 })

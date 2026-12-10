@@ -231,3 +231,19 @@ test_that("the Verdict status file is found where the pipeline stages it", {
   on.exit(unlink(empty, recursive = TRUE), add = TRUE)
   expect_null(locate_outputs(empty, "S")$verdict_status)
 })
+
+test_that("among several hits the file named for the sample wins, by a whole-name prefix", {
+  root = make_tree(c("ascat/a/S10.segments_raw.txt", "ascat/b/S1.segments_raw.txt",
+                     "variants/a/OTHER_SOMATIC_VEP.vcf.gz", "variants/b/S1_SOMATIC_VEP.vcf.gz",
+                     "qc/tumor/a/S10_tumor.flagstat", "qc/tumor/b/S1_tumor.flagstat"))
+  on.exit(unlink(root, recursive = TRUE))
+  o = locate_outputs(root, "S1")
+  expect_equal(rel(o$ascat_segments, root), "ascat/b/S1.segments_raw.txt")
+  expect_equal(rel(o$vep_somatic, root), "variants/b/S1_SOMATIC_VEP.vcf.gz")
+  expect_equal(rel(o$flagstat, root), "qc/tumor/b/S1_tumor.flagstat")
+  # No file named for the sample: the first hit, as before
+  expect_equal(rel(locate_outputs(root, "X")$ascat_segments, root), "ascat/a/S10.segments_raw.txt")
+  expect_equal(rel(locate_outputs(root, "X")$flagstat, root), "qc/tumor/a/S10_tumor.flagstat")
+  # The Wakhan fields were never read; the CN section locates Wakhan itself
+  expect_false(any(c("has_wakhan", "wakhan_dir", "wakhan_solutions", "wakhan_heatmap") %in% names(o)))
+})

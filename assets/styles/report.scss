@@ -95,30 +95,13 @@ $border-radius-lg:     8px;
   // One surface for every card, table, plate and menu: background, hairline border, this radius
   --card-radius:  8px;
 
-  // Impact colour tokens (values match formatStyle in _smallvariants.qmd)
-  --impact-high:     #f7e3df;
-  --impact-moderate: #f6edd6;
-  --impact-low:      #e4efe3;
-  --impact-modifier: #f3f1ea;
+  // The impact and svtype table tints are literals in formatStyle() (_smallvariants.qmd,
+  // _sv.qmd), not tokens here. The svtype ones are deliberately NOT hue-matched to
+  // --circos-sv-* below: DUP is green in the table and red on the ring. The circos vars mirror
+  // SV_COLOURS, which is what the plot is drawn with, so a legend that agreed with the table
+  // would lie about it.
 
-  // SV-type colour tokens (values match formatStyle in _sv.qmd). These are the table's
-  // pale row backgrounds and are deliberately NOT hue-matched to --circos-sv-* below:
-  // DUP is green here and red on the ring. The circos vars mirror SV_COLOURS, which is
-  // what the plot is drawn with, so a legend that agreed with these would lie about it.
-  --sv-del:  #dbeafe;
-  --sv-dup:  #dcfce7;
-  --sv-inv:  #fef9c3;
-  --sv-ins:  #fee2e2;
-  --sv-bnd:  #f3e8ff;
-
-  // Circos ring palette, kept in sync with R/circos.R (SNV colours are softened SBS-6)
-  --circos-snv-ca:  #2EBAED;
-  --circos-snv-cg:  #1b1e22;
-  --circos-snv-ct:  #b3402f;
-  --circos-snv-ta:  #c7c2b8;
-  --circos-snv-tc:  #ADCC54;
-  --circos-snv-tg:  #F0D0CE;
-  // SV — must match SV_COLOURS in R/parse_severus.R, which is what the ring is drawn with
+  // Circos ring palette. SV — must match SV_COLOURS in R/parse_severus.R, which is what the ring is drawn with
   --circos-sv-ins:  #f97e02;
   --circos-sv-del:  #020272;
   --circos-sv-inv:  #e7cc02;
@@ -153,13 +136,13 @@ $border-radius-lg:     8px;
   --color-surface-alt:    #21252b;
   --color-border:         #31363d;
   // Circos legend swatches that would be invisible on dark bg — lighten to match --color-text
-  --circos-snv-cg:        #e8e6df;
   --circos-cnv-total:     #e8e6df;
   // Circos plates stay light; only captions and the selected-row tint go dark
 
   body { background: var(--color-bg) !important; color: var(--color-text) !important; }
 
   // DT dark-mode reset (overrides DT inline backgrounds)
+  // Deliberately including the impact/svtype/class tints: those pastels under light text are unreadable
   table.dataTable tbody tr {
     background: var(--color-surface) !important;
     td {
@@ -348,13 +331,6 @@ blockquote {
 // ============================================================
 // Summary metrics — three labelled groups of flat cards
 // ============================================================
-.metric-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  margin: 0 0 30px;
-}
-
 .metric-group__title {
   font-family: var(--font-sans);
   font-size: 0.64rem;
@@ -388,9 +364,6 @@ blockquote {
   text-transform: uppercase;
   color: var(--color-text-muted);
   margin-bottom: 6px;
-
-  // Opt-out of uppercase for a single character (e.g. the trailing "s" in "SNVs")
-  .lc { text-transform: none; }
 }
 
 .metric-card__value {
@@ -657,8 +630,9 @@ table.dataTable {
       padding: 7px 12px !important;
       border-bottom: 1px solid var(--color-border) !important;
       color: var(--color-text) !important;
-      background: var(--color-surface) !important;
     }
+    // Not on cells DT tinted inline (formatStyle(), createdCell .css()): !important would beat their style attribute. Before tr:hover td, which ties on specificity and must win
+    tr td:not([style*="background"]) { background: var(--color-surface) !important; }
     tr td:first-child { font-weight: 500; }
     tr:hover td { background: var(--color-primary-muted) !important; }
   }
@@ -843,7 +817,7 @@ div.dt-buttons {
   text-align: left;
   font-weight: 400;
 
-  // The base rule below sets display, so [hidden] needs saying explicitly.
+  // Nothing here sets display, but a later one would beat the UA [hidden] rule, so it is said explicitly.
   &[hidden] { display: none; }
 }
 
@@ -1092,6 +1066,7 @@ svg.circos-drivers {
   input { margin-right: 0.35rem; }
 }
 .sv-rescue-toggle__note { color: var(--color-text-muted); }
+@media print { .sv-rescue-toggle { display: none; } }
 
 // ReConPlot per-chromosome figures (templates/sections/_reconplot.qmd): two up when the page
 // is wide enough for each to stay readable (1800 px source, text drawn for ~900 px)
@@ -1182,15 +1157,6 @@ svg.circos-drivers {
   gap: 7px;
   color: var(--color-text);
   line-height: 1.3;
-}
-
-// SNV swatches — round dots
-.circos-swatch--dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--_swatch);
 }
 
 // SV / CNV swatches — short horizontal bar

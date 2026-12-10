@@ -3,7 +3,10 @@
 ```{r sv-info}
 # Built from the caller VCF, so it survives a missing VEP SV VCF
 if (is.null(sv_table) || nrow(sv_table) == 0) {
-  section_notice("No somatic structural variants detected.")
+  # $callers lists only the callers whose output was found: empty means nothing ran, not zero calls
+  section_notice(if (length(SECTION_DATA$sv$callers) == 0)
+    "No structural-variant caller output (Severus or SAVANA) was found for this sample."
+    else "No somatic structural variants detected.")
 }
 # Whitelist-rescued rows (Severus INFO/WL_RESCUE) are hidden until shown; the choice is shared
 # with the key findings and the circos labels (window.SV_SHOW_RESCUED, key_findings.js)
@@ -66,9 +69,7 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
 # Payload, then the drawing code inlined from bnd_circos.js (lintable JS, self-contained report)
 if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
   cat(bnd_circos_script(bnd_res), "\n")
-  cat("<script>\n")
-  cat(readLines(file.path(params$repo_dir, "assets/js/bnd_circos.js")), sep = "\n")
-  cat("\n</script>\n")
+  inline_js(file.path(params$repo_dir, "assets/js/bnd_circos.js"))
 }
 ```
 
@@ -87,21 +88,19 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
                                       "vaf", "support", "filter", "wl_rescue",
                                       "consequence", "impact",
                                       sv_padfoot_cols, "caller"), names(sv_display)))
-  cat("<script>window.SV_COLS = ", js_col_index_map(names(sv_display)), ";</script>\n",
-      sep = "")
+  js_global("SV_COLS", js_col_index_map(names(sv_display)))
 
   # Tickbox facet values (facet_filter.js), emitted after setcolorder; a column with one value
   # (`caller` for a single-caller run) keeps its plain text box — js_facet_defs() skips it
   sv_facet_cols = c("svclass", "svtype", "impact", "consequence", "caller",
                     intersect("padfoot_impact", sv_padfoot_cols),
                     if (n_sv_rescued > 0) "filter")
-  cat("<script>window.SV_FACET_COLS = ", js_vec(sv_facet_cols), ";</script>\n", sep = "")
-  cat("<script>window.SV_FACETS = ",
-      js_facet_defs(sv_display,
-                    cols   = sv_facet_cols,
-                    seps   = c(consequence = ","),
-                    levels = list(impact = IMPACT_LEVELS)),
-      ";</script>\n", sep = "")
+  js_global("SV_FACET_COLS", js_vec(sv_facet_cols))
+  js_global("SV_FACETS",
+            js_facet_defs(sv_display,
+                          cols   = sv_facet_cols,
+                          seps   = c(consequence = ","),
+                          levels = list(impact = IMPACT_LEVELS)))
 }
 ```
 
@@ -109,7 +108,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
 # Rescued rows are filtered by one more ext.search predicate, pushed before the panel and facet
 # predicates, so the facet counts and the breakend circos measure the shown rows only
 if (n_sv_rescued > 0) {
-  fmt_n0 = function(x) formatC(as.integer(x), format = "d", big.mark = ",")
+  fmt_n0 = fmt_int
   cat(sprintf(paste0('<p class="sv-rescue-toggle"><label><input type="checkbox" id="sv-show-rescued"> ',
                      'Show the %s whitelist-rescued call%s</label> ',
                      '<span class="sv-rescue-toggle__note">%s of %s rows are calls Severus kept only because ',
@@ -221,13 +220,13 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
         c("#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#f3e8ff", "#f3e8ff")
       )
     )
-  # Padfoot's high-impact classes (HIGH_ONCO, HIGH_TSG, ...): the set is open-ended, so tint
-  # whichever HIGH* values this table actually carries
   rescue_vals = sort(unique(sv_display$wl_rescue[sv_rescued]))
   if (length(rescue_vals) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "wl_rescue", target = "row",
                            fontStyle = DT::styleEqual(rescue_vals, rep("italic", length(rescue_vals))))
   }
+  # Padfoot's high-impact classes (HIGH_ONCO, HIGH_TSG, ...): the set is open-ended, so tint
+  # whichever HIGH* values this table actually carries
   pf_high = if ("padfoot_impact" %in% names(sv_display))
               sort(unique(grep("^HIGH", sv_display$padfoot_impact, value = TRUE))) else character(0)
   if (length(pf_high) > 0) {
@@ -351,8 +350,6 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
 ```{r sv-footnote}
 # Provenance footnote: where the breakend symbols came from, and which panel matching mode, reference and windows are active
 if (!is.null(sv_table) && nrow(sv_table) > 0) {
-  rel = function(p) sample_rel_path(p, sample_dir)
-
   # One HTML string, not a tagList (htmltools' newlines would render as " ,")
   code = function(x) paste0("<code>", htmltools::htmlEscape(x), "</code>")
 
@@ -435,7 +432,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   sv_prov   = SECTION_DATA$sv$callers
   caller_lab = c(severus = "Severus", savana = "SAVANA")
   lab = function(nm) if (nm %in% names(caller_lab)) caller_lab[[nm]] else nm
-  fmt_n = function(x) formatC(as.integer(x), format = "d", big.mark = ",")
+  fmt_n = fmt_int
   caller_note = function(nm) {
     p = sv_prov[[nm]]
     rows = sv_table[caller == nm]
@@ -445,14 +442,14 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     src = if (!is.null(p$vcf))
       sprintf("%s rearrangement%s from the %s record%s of %s%s (%s interchromosomal, %s intra-chromosomal breakend%s).",
               fmt_n(nrow(rows)), if (nrow(rows) == 1) "" else "s",
-              fmt_n(p$n_records), if (p$n_records == 1) "" else "s", code(rel(p$vcf)),
+              fmt_n(p$n_records), if (p$n_records == 1) "" else "s", code(sample_rel_path(p$vcf, sample_dir)),
               if (isTRUE(p$pon_filtered)) ", the panel-of-normals-filtered calls the pipeline fed downstream" else "",
               fmt_n(n_tr), fmt_n(n_in), if (n_in == 1) "" else "s")
     else sprintf("%s rows from the gene-annotated TSV %s (no caller VCF).",
-                 fmt_n(nrow(rows)), code(rel(p$gene_tsv)))
+                 fmt_n(nrow(rows)), code(sample_rel_path(p$gene_tsv, sample_dir)))
     genes = if (!is.null(p$annotation_path) && !is.null(p$vcf))
       sprintf("Breakend genes from %s, joined on record ID: %s of %s rows have an annotation record, %s carry a gene symbol.",
-              code(rel(p$annotation_path)), fmt_n(p$n_annotated), fmt_n(nrow(rows)),
+              code(sample_rel_path(p$annotation_path, sample_dir)), fmt_n(p$n_annotated), fmt_n(nrow(rows)),
               fmt_n(p$n_with_genes))
     else if (!is.null(p$annotation_path)) ""
     else "No VEP SV annotation was found for it, so its gene columns are empty."
@@ -473,10 +470,10 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     typed = if (isTRUE(p$n_typed > 0))
       sprintf(paste("SAVANA writes every rearrangement as a %s mate pair; %s same-chromosome pairs",
                     "are typed here from %s (%s DEL, %s DUP, %s/%s INV) and treated as spans like",
-                    "Severus' own DEL/DUP/INV — sized, 100 kb panel window, no breakend arc.",
+                    "Severus' own DEL/DUP/INV — sized, %s panel window, no breakend arc.",
                     "The hidden %s column keeps %s. Its VAF is %s at the first breakend."),
               code("BND"), fmt_n(p$n_typed), code("BP_NOTATION"), code("+-"), code("-+"),
-              code("++"), code("--"), code("svtype_raw"), code("BND"), code("TUMOUR_AF"))
+              code("++"), code("--"), fmt_bp(SV_PANEL_WINDOW_OTHER), code("svtype_raw"), code("BND"), code("TUMOUR_AF"))
     else if (nm == "savana") sprintf("Its VAF is %s at the first breakend.", code("TUMOUR_AF"))
     else ""
     paste0("<strong>", lab(nm), "</strong>: ", paste(c(src, genes, rescued, failed, typed), collapse = " "))
@@ -497,7 +494,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
             else if (x$key == "locus") "matched on breakend coordinates only — no SV ID agreed, so check a few rows"
             else paste("joined on", x$key)
       sprintf("%s rows from %s (%s Padfoot rows): %s, %s of %s rows annotated.",
-              lab(nm), code(rel(x$path)), fmt_n(x$n_padfoot), how, fmt_n(x$n_joined), fmt_n(x$n_rows))
+              lab(nm), code(sample_rel_path(x$path, sample_dir)), fmt_n(x$n_padfoot), how, fmt_n(x$n_joined), fmt_n(x$n_rows))
     }, character(1))
     sprintf(paste("<br>The %s columns are Padfoot's: %s Callers without a Padfoot file have them",
                   "empty. %s is Padfoot's own impact class (%s values are tinted), not VEP's."),
@@ -558,7 +555,8 @@ window.updatePanelNotes = function () {
   document.querySelectorAll(".sv-panel-note").forEach(function (el) {
     var key = el.getAttribute("data-panel");
     if (key === "__none__")       el.hidden = active.length > 0;
-    else if (key === "__multi__") el.hidden = active.length < 2;
+    // Lists in effect, as svPanelHits() tags them: an empty Custom… does not count
+    else if (key === "__multi__") el.hidden = (window.activePanelDefs ? window.activePanelDefs().length : active.length) < 2;
     else                          el.hidden = active.indexOf(key) < 0;
   });
 };

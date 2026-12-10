@@ -10,20 +10,6 @@ ensure_chr_prefix = function(x) {
   out
 }
 
-strip_chr_prefix = function(x) {
-  sub("^chr", "", x)
-}
-
-# Parse VEP "Extra" key=value semicolon-delimited field into a named character vector
-parse_extra_kv = function(extra_string) {
-  if (is.na(extra_string) || extra_string == "" || extra_string == "-") return(character(0))
-  pairs = strsplit(extra_string, ";", fixed = TRUE)[[1]]
-  kv = strsplit(pairs, "=", fixed = TRUE)
-  keys = vapply(kv, `[`, character(1), 1)
-  vals = vapply(kv, function(x) if (length(x) >= 2) paste(x[-1], collapse = "=") else "", character(1))
-  setNames(vals, keys)
-}
-
 # Vectorised: extract one key from VEP Extra column for each row
 extract_extra_key = function(extra_vec, key) {
   extract_extra_keys(extra_vec, key)[[key]]
@@ -672,4 +658,55 @@ compute_tmb = function(variant_table, denominator_mb = 30) {
     tmb_snv        = if (is.na(n_snv)) NA_real_ else round(n_snv / denominator_mb, 2),
     denominator_mb = denominator_mb
   )
+}
+
+# ---- Shared small helpers (sourced by bin/render_report.R too, so hmf.R and pileup.R can use them) ----
+
+# "1 call" / "3 calls"; `n` is printed as given (format it first for a thousands separator)
+plural = function(n, one, many = paste0(one, "s")) paste(n, if (n == 1) one else many)
+
+# Thousands-separated integer, "NA" for NA; vectorised
+fmt_int = function(x) ifelse(is.na(x), "NA", formatC(as.numeric(x), format = "d", big.mark = ","))
+
+# One INFO sub-field per record, NA where absent; length-preserving (bare regmatches() drops
+# non-matches). The value is everything after the key's first "=", so a value may itself hold "="
+vcf_info_val = function(info, key) {
+  m   = regexpr(paste0("(?:^|;)", key, "=([^;]+)"), info, perl = TRUE)
+  out = rep(NA_character_, length(info))
+  hit = !is.na(m) & m > 0
+  if (any(hit)) out[hit] = sub("^;?[^=]+=", "", regmatches(info, m))
+  out
+}
+
+# Header lines of a (b)gzipped or plain VCF, up to and including the #CHROM line. Reading stops
+# at #CHROM, at the first line not starting with "#" (not returned) or at end of file, so a file
+# without #CHROM is recognisable: its last returned line does not start with "#CHROM"
+read_vcf_header = function(path) {
+  con = gzfile(path, "rb")
+  on.exit(close(con))
+  out = character(0)
+  repeat {
+    lines = readLines(con, n = 1000L, warn = FALSE)
+    if (length(lines) == 0) break
+    stop_at = which(!startsWith(lines, "#") | startsWith(lines, "#CHROM"))
+    if (length(stop_at) > 0) {
+      i = stop_at[1]
+      return(c(out, lines[seq_len(if (startsWith(lines[i], "#CHROM")) i else i - 1L)]))
+    }
+    out = c(out, lines)
+  }
+  out
+}
+
+# Inline a JS asset as a <script> block, from an asis chunk (results='asis')
+inline_js = function(path) {
+  cat("<script>\n")
+  cat(readLines(path), sep = "\n")
+  cat("\n</script>\n")
+}
+
+# Publish one JS global from an asis chunk: <script>window.<name> = <js_value>;</script> and a newline.
+# `js_value` is already a JS literal (js_vec(), js_col_index_map(), js_facet_defs(), ...)
+js_global = function(name, js_value) {
+  cat("<script>window.", name, " = ", js_value, ";</script>\n", sep = "")
 }

@@ -467,3 +467,52 @@ test_that("sample_rel_path strips --sample-dir lexically, so staged symlinks sta
   expect_equal(sample_rel_path(link, root), "variants/somatic.vcf.gz")
   expect_equal(vaf_provenance(link, root)$paths, "variants/somatic.vcf.gz")
 })
+
+# --- shared small helpers -----------------------------------------------------
+
+test_that("plural and fmt_int", {
+  expect_equal(plural(1, "call"), "1 call")
+  expect_equal(plural(0, "call"), "0 calls")
+  expect_equal(plural(2L, "copy", "copies"), "2 copies")
+  expect_equal(fmt_int(c(1234567, NA, 12, 1234.6)), c("1,234,567", "NA", "12", "1,234"))   # truncates, as kf_int did
+})
+
+test_that("vcf_info_val is length-preserving and keeps an '=' inside a value", {
+  info = c("SVTYPE=BND;END=5", "END=7", NA, ".", "input=BRAF|x|p.V600=;sources=a")
+  expect_equal(vcf_info_val(info, "END"), c("5", "7", NA, NA, NA))
+  expect_equal(vcf_info_val(info, "input"), c(NA, NA, NA, NA, "BRAF|x|p.V600="))
+  expect_equal(.info_val(info, "SVTYPE"), c("BND", NA, NA, NA, NA))   # parse_severus.R's name for it
+})
+
+test_that("read_vcf_header stops at #CHROM, and a file without one is recognisable", {
+  gz = function(lines) { p = tempfile(fileext = ".vcf.gz"); con = gzfile(p, "wb"); writeLines(lines, con); close(con); p }
+  ok = gz(c("##fileformat=VCFv4.2", "##source=x", "#CHROM\tPOS", "chr1\t1"))
+  expect_equal(read_vcf_header(ok), c("##fileformat=VCFv4.2", "##source=x", "#CHROM\tPOS"))
+  no_chrom = gz(c("##fileformat=VCFv4.2", "chr1\t1"))
+  expect_equal(read_vcf_header(no_chrom), "##fileformat=VCFv4.2")
+  plain = tempfile(fileext = ".vcf"); writeLines(c("##a", "#CHROM"), plain)
+  expect_equal(read_vcf_header(plain), c("##a", "#CHROM"))
+  # A header longer than one read chunk
+  long = gz(c(sprintf("##contig=<ID=c%d>", 1:2500), "#CHROM", "chr1\t1"))
+  expect_length(read_vcf_header(long), 2501L)
+  empty = tempfile(); file.create(empty)
+  expect_equal(read_vcf_header(empty), character(0))
+})
+
+test_that("inline_js, js_global and raw_html write exactly what the templates wrote by hand", {
+  # Exact bytes written, trailing newline included
+  bytes = function(expr) {
+    f = tempfile(); sink(f); tryCatch(force(expr), finally = sink())
+    readChar(f, file.size(f), useBytes = TRUE)
+  }
+  js = tempfile(fileext = ".js"); writeLines(c("var a = 1;", "var b = 2;"), js)
+  expect_identical(bytes(inline_js(js)),
+                   bytes({ cat("<script>\n"); cat(readLines(js), sep = "\n"); cat("\n</script>\n") }))
+  # cat(sep = "\n") also ends the last line, hence the blank line before </script>
+  expect_identical(bytes(inline_js(js)), "<script>\nvar a = 1;\nvar b = 2;\n\n</script>\n")
+  cols = js_col_index_map(c("id", "x"))
+  expect_identical(bytes(js_global("SV_COLS", cols)),
+                   bytes(cat("<script>window.SV_COLS = ", cols, ";</script>\n", sep = "")))
+  expect_identical(bytes(js_global("A", "[1]")), "<script>window.A = [1];</script>\n")
+  expect_identical(bytes(raw_html(htmltools::tags$b("x"))), "\n```{=html}\n<b>x</b>\n```\n\n")
+})

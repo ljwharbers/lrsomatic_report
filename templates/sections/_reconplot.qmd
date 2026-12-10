@@ -11,13 +11,8 @@ if (is.null(reconplot)) {
 ```
 
 ```{r reconplot-figures, results='asis'}
-# Raw HTML blocks inside markdown (tabset/callout fences), so Pandoc leaves the base64 alone
+# Raw HTML blocks inside markdown (tabset/callout fences), via raw_html() (R/sections.R), so Pandoc leaves the base64 alone
 if (!is.null(reconplot)) {
-  raw_html = function(tag) cat("\n```{=html}\n", as.character(tag), "\n```\n\n", sep = "")
-
-  rp_rel = function(p) sample_rel_path(p, sample_dir)
-  plural = function(n, one, many = paste0(one, "s")) paste(n, if (n == 1) one else many)
-
   full_embed = identical(as.character(embed)[1], "full")
   # Slim mode: per-chromosome figures of chromosomes with a high-impact call only, and no
   # genome-wide figure (reconplot_chromosomes() in R/sections/reconplot.R says which and why)
@@ -80,7 +75,7 @@ if (!is.null(reconplot)) {
       chroms = x$chroms
       # reconplot/<combo>/, which holds genome_wide/ and per_chromosome/
       any_fig = if (length(chroms) > 0) chroms[[1]] else x$genome
-      folder = rp_rel(dirname(dirname(any_fig)))
+      folder = sample_rel_path(dirname(dirname(any_fig)), sample_dir)
 
       if (full_embed) {
         if (!is.null(x$genome))
@@ -131,22 +126,24 @@ if (!is.null(reconplot)) {
 
   # Figures follow the reason tickboxes, the ShatterSeek tier selector (window.ssMinTier, "ss-tier"
   # event, _instability.qmd) and the gene-list chips through the overview's own predicate
-  # (window.keyFindings.kfRowMatches, looked up per call: key_findings.js is inlined later)
-  if (!full_embed && nrow(sel) > 0) raw_html(tags$script(HTML('
+  # (window.keyFindings.kfRowMatches, looked up per call: key_findings.js is inlined later).
+  # The default tier, and the loosest one (which alone shows a figure with no ShatterSeek tier), come from R/sections/shatterseek.R
+  ss_loosest = max(as.integer(names(SHATTERSEEK_MIN_TIERS)))
+  if (!full_embed && nrow(sel) > 0) raw_html(tags$script(HTML(paste0('
 (function () {
   var last = null;
   function apply(s) {
     if (s) last = s;
     var kf = window.keyFindings, on = {};
     document.querySelectorAll(".rp-reason").forEach(function (cb) { on[cb.value] = cb.checked; });
-    var minTier = Number(window.ssMinTier || 3);
+    var minTier = Number(window.ssMinTier || ', SHATTERSEEK_MIN_TIER_DEFAULT, ');
     document.querySelectorAll(".rp-grid").forEach(function (grid) {
       var shown = 0;
       grid.querySelectorAll(".rp-fig").forEach(function (fig) {
         var kinds = (fig.getAttribute("data-kinds") || "").split(",");
         var has = function (k) { return kinds.indexOf(k) >= 0 && on[k] !== false; };
         var t = fig.getAttribute("data-ss-tier");
-        var show = has("chromothripsis") && (t ? Number(t) <= minTier : minTier >= 3);
+        var show = has("chromothripsis") && (t ? Number(t) <= minTier : minTier >= ', ss_loosest, ');
         if (!show) show = has("padfoot");
         if (!show && has("finding") && kf && last) {
           var genes = (fig.getAttribute("data-genes") || "").split(",");
@@ -167,7 +164,7 @@ if (!is.null(reconplot)) {
   if (typeof window.registerPanelListener === "function")
     window.registerPanelListener(function (s) { apply(s); });
   else apply();
-})();')))
+})();'))))
 }
 ```
 

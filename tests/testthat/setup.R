@@ -1,4 +1,5 @@
-# Assumes tests run from repo root (default for testthat::test_dir())
+# Run from the repo root as Rscript -e 'testthat::test_dir("tests/testthat")'; test_dir() sets the
+# working directory to tests/testthat, which is what repo_root below is derived from
 library(testthat)
 suppressPackageStartupMessages({
   library(data.table)
@@ -6,8 +7,7 @@ suppressPackageStartupMessages({
   library(htmltools)
 })
 
-# Source R modules from repo root
-# Use absolute paths to handle testthat::test_dir sourcing context
+# Absolute paths from the repo root, two levels above tests/testthat
 repo_root = dirname(dirname(getwd()))
 # The builtin panel helpers take the gene-lists directory itself (--gene-lists-dir),
 # not the assets root, so tests share one path rather than recomputing it
@@ -19,8 +19,9 @@ source(file.path(repo_root, "R/parse_severus.R"))
 source(file.path(repo_root, "R/parse_padfoot.R"))
 source(file.path(repo_root, "R/parse_ascat.R"))
 # The breakend circos is drawn client-side now, so R/circos_bnd.R only selects and
-# serialises data — no circlize, nothing to skip. (R/circos.R still needs circlize for
-# the genome-wide plot, but nothing under test sources it.)
+# serialises data — no circlize, nothing to skip. R/circos.R needs circlize for the
+# genome-wide plot, so it is not sourced here: test-circos.R sources it itself, behind
+# skip_if_not_installed("circlize").
 source(file.path(repo_root, "R/sections.R"))
 # Every section module, in parse order (register_section() runs at source time, hence
 # after R/sections.R); same helper as the setup chunk of templates/per_sample.qmd
