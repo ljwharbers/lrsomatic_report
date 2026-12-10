@@ -21,7 +21,9 @@ In page order:
     list has.
   - **Genome-wide biomarkers**: purity / ploidy, whole-genome duplication, LOH fraction, coding
     TMB (non-synonymous SNVs per Mb, with the total including indels; each variant counted once),
-    small-variant counts, SV counts per caller (whitelist-rescued calls apart), chromothripsis,
+    small-variant counts (a variant VEP names only by its rsID carries no reference allele, so
+    it is classed by VEP's `VARIANT_CLASS`, else by its location and allele; one that neither
+    classes is shown as "unclassified", never counted as an SNV or an indel), SV counts per caller (whitelist-rescued calls apart), chromothripsis,
     ecDNA / focal amplicons and dominant mutational signatures. A biomarker whose tool did not
     run reads "not run".
   - **Sequencing** cards: mean coverage, read N50, error rate, phased germline variants.

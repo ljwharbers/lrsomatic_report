@@ -609,24 +609,46 @@ resolve_columns = function(dt, spec) {
   out
 }
 
-# Small-variant counts over unique chrom/pos/ref/alt: list(total, snv, indel). An SNV has a
-# single-base ACGT ref and alt; anything else (incl. VEP's dash-form "-"/"A") is an indel.
+# The one SNV rule of both counters below: TRUE for a single-base ACGT ref and alt, FALSE for
+# anything else (incl. VEP's dash-form "-"/"A", MNVs - counted as indels). A row with no ref
+# (VEP text output that names a variant by rsID gives no alleles) is classed by `vep_class`
+# instead (parse_vep_text()'s variant_class: "SNV" is an SNV, any other class is not), and is
+# NA - unclassified - when that is NA or absent: `NA %in% base` is FALSE, which used to file
+# every rsID SNV under indels
+small_variant_is_snv = function(ref, alt, vep_class = NULL) {
+  base = c("A", "C", "G", "T")
+  out  = toupper(as.character(ref)) %in% base & toupper(as.character(alt)) %in% base
+  unk  = is.na(ref)
+  if (any(unk)) {
+    cls = if (is.null(vep_class)) rep(NA_character_, length(ref)) else as.character(vep_class)
+    out[unk] = ifelse(is.na(cls[unk]), NA, cls[unk] == "SNV")
+  }
+  out
+}
+
+# Small-variant counts over unique chrom/pos/ref/alt: list(total, snv, indel, unclassified),
+# by small_variant_is_snv(); unclassified rows (no ref and no VEP class) are in `total` only.
 # NA counts when vep_data is NULL (no VEP file), zeros for an empty table.
 count_small_variants = function(vep_data) {
   if (is.null(vep_data))
-    return(list(total = NA_integer_, snv = NA_integer_, indel = NA_integer_))
-  if (nrow(vep_data) == 0) return(list(total = 0L, snv = 0L, indel = 0L))
-  u = unique(as.data.table(vep_data)[, .(chrom, pos, ref, alt)])
-  base = c("A", "C", "G", "T")
-  is_snv = toupper(as.character(u$ref)) %in% base & toupper(as.character(u$alt)) %in% base
-  list(total = nrow(u), snv = sum(is_snv), indel = nrow(u) - sum(is_snv))
+    return(list(total = NA_integer_, snv = NA_integer_, indel = NA_integer_,
+                unclassified = NA_integer_))
+  if (nrow(vep_data) == 0) return(list(total = 0L, snv = 0L, indel = 0L, unclassified = 0L))
+  cols = intersect(c("chrom", "pos", "ref", "alt", "variant_class"), names(vep_data))
+  u = unique(as.data.table(vep_data)[, ..cols])
+  is_snv = small_variant_is_snv(u$ref, u$alt, u$variant_class)
+  list(total = nrow(u), snv = sum(is_snv %in% TRUE), indel = sum(is_snv %in% FALSE),
+       unclassified = sum(is.na(is_snv)))
 }
 
 # Coding TMB from a variant_table: non-synonymous variants, each counted once however many
 # gene rows it has, over denominator_mb (30). Also split into SNVs and indels (the
-# count_small_variants() rule), because long-read homopolymer indel errors can dominate the
-# total: tmb_snv is the figure to compare across platforms. consequence may be ","/"&"-joined.
-#   returns list(n_nonsyn, n_snv, n_indel, tmb, tmb_snv, denominator_mb)
+# count_small_variants() rule; a row without a ref takes its class from the table's
+# "variant_class" attribute, set by build_variant_table()), because long-read homopolymer
+# indel errors can dominate the total: tmb_snv is the figure to compare across platforms.
+# A variant neither ref nor VEP classes is in n_unclassified, in neither split nor tmb_snv.
+# consequence may be ","/"&"-joined.
+#   returns list(n_nonsyn, n_snv, n_indel, n_unclassified, tmb, tmb_snv, denominator_mb)
 compute_tmb = function(variant_table, denominator_mb = 30) {
   nonsyn_terms = c(
     "missense_variant", "frameshift_variant", "stop_gained", "stop_lost",
@@ -635,25 +657,34 @@ compute_tmb = function(variant_table, denominator_mb = 30) {
   )
   if (is.null(variant_table) || nrow(variant_table) == 0) {
     return(list(n_nonsyn = NA_integer_, n_snv = NA_integer_, n_indel = NA_integer_,
-                tmb = NA_real_, tmb_snv = NA_real_, denominator_mb = denominator_mb))
+                n_unclassified = NA_integer_, tmb = NA_real_, tmb_snv = NA_real_,
+                denominator_mb = denominator_mb))
   }
+  vclass = attr(variant_table, "variant_class")
   vt = as.data.table(variant_table)
   is_nonsyn = vapply(vt$consequence, function(csq) {
     if (is.na(csq) || csq == "") return(FALSE)
     any(trimws(unlist(strsplit(csq, "[,&]"))) %in% nonsyn_terms)
   }, logical(1), USE.NAMES = FALSE)
   key_cols = intersect(c("chrom", "pos", "ref", "alt"), names(vt))
-  u = if (length(key_cols) == 4L) unique(vt[is_nonsyn, ..key_cols]) else vt[is_nonsyn]
-  base = c("A", "C", "G", "T")
-  is_snv = if (length(key_cols) == 4L)
-             toupper(as.character(u$ref)) %in% base & toupper(as.character(u$alt)) %in% base
-           else rep(NA, nrow(u))
+  have_keys = length(key_cols) == 4L
+  u = if (have_keys) unique(vt[is_nonsyn, ..key_cols]) else vt[is_nonsyn]
   n_nonsyn = nrow(u)
-  n_snv = if (anyNA(is_snv)) NA_integer_ else sum(is_snv)
+  # Without alleles there is no split at all; with them, only rows nothing classes are left out
+  if (have_keys) {
+    cls = if (is.null(vclass)) NULL else unname(vclass[snv_row_key(u$chrom, u$pos, u$ref, u$alt)])
+    is_snv  = small_variant_is_snv(u$ref, u$alt, cls)
+    n_snv   = sum(is_snv %in% TRUE)
+    n_indel = sum(is_snv %in% FALSE)
+    n_unc   = sum(is.na(is_snv))
+  } else {
+    n_snv = n_indel = n_unc = NA_integer_
+  }
   list(
     n_nonsyn       = n_nonsyn,
     n_snv          = n_snv,
-    n_indel        = if (is.na(n_snv)) NA_integer_ else n_nonsyn - n_snv,
+    n_indel        = n_indel,
+    n_unclassified = n_unc,
     tmb            = round(n_nonsyn / denominator_mb, 2),
     tmb_snv        = if (is.na(n_snv)) NA_real_ else round(n_snv / denominator_mb, 2),
     denominator_mb = denominator_mb

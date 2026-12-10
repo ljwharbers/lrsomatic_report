@@ -229,8 +229,18 @@ parse_vep_text = function(vep_file) {
   available = union(declared, observed)
 
   # Parse the VEP Extra key=value field in one pass
-  ex = extract_extra_keys(dt$Extra, unique(c("SYMBOL", "IMPACT", "HGVSp", "CANONICAL",
+  ex = extract_extra_keys(dt$Extra, unique(c("SYMBOL", "IMPACT", "HGVSp", "CANONICAL", "VARIANT_CLASS",
                                              intersect(cands, available))))
+  # SNV or not where ref is unknown (rsID rows), for small_variant_is_snv(): VEP's own VARIANT_CLASS (--variant_class) when present, else a single-position Location with a one-base allele is an SNV and any other allele is not (VEP gives an insertion a two-position Location, a deletion the allele "-"); NA when neither says. NA on every row whose ref/alt came from variant_id, which classify themselves
+  loc     = if ("Location" %in% names(dt)) as.character(dt$Location) else rep(NA_character_, nrow(dt))
+  loc_ok  = !is.na(loc) & grepl("^[^:]+:[0-9]+(-[0-9]+)?$", loc)
+  loc_one = loc_ok & !grepl("-", sub("^[^:]+:", "", loc), fixed = TRUE)
+  al      = toupper(as.character(dt$alt))
+  derived = fifelse(is.na(al) | !nzchar(al) | !loc_ok, NA_character_,
+                    fifelse(loc_one & al %in% c("A", "C", "G", "T"), "SNV", "indel"))
+  vclass  = ex$VARIANT_CLASS
+  dt[, variant_class := fifelse(from_vid, NA_character_,
+                                fifelse(!is.na(vclass) & nzchar(vclass), vclass, derived))]
   dt[, symbol := ex$SYMBOL]
   dt[, impact := ex$IMPACT]
   dt[, hgvsp  := ex$HGVSp]
@@ -604,6 +614,15 @@ snv_row_key = function(chrom, pos, ref, alt) {
   paste0(chrom, ":", format(as.integer(pos), scientific = FALSE, trim = TRUE), ":", ref, ">", alt)
 }
 
+# parse_vep_text()'s variant_class of each row without a ref, keyed by snv_row_key(); NA for a key whose rows disagree (an rsID SNV and a one-base insertion at one position with one allele), since a table without the class cannot tell them apart. NULL when there is no such row
+variant_class_lookup = function(dt) {
+  if (is.null(dt) || !all(c("ref", "variant_class") %in% names(dt))) return(NULL)
+  d = unique(as.data.table(dt)[is.na(ref), .(key = snv_row_key(chrom, pos, ref, alt), variant_class)])
+  if (nrow(d) == 0) return(NULL)
+  d = d[, .(cls = if (uniqueN(variant_class) == 1L) variant_class[1] else NA_character_), by = key]
+  setNames(d$cls, d$key)
+}
+
 # "ENST00000288602.11:c.1799T>A" -> "c.1799T>A", "ENSP...:p.Val600Glu" -> "p.Val600Glu"; "%3D" (VEP's escaped "=") -> "=". The transcript the notation is on is the table's own `transcript` column. Idempotent
 short_hgvs = function(x) {
   x = as.character(x)
@@ -642,8 +661,9 @@ build_variant_table = function(vep_data, vaf_data) {
   vep_data[is.na(impact_rank), impact_rank := 5L]
 
   # One row per variant x gene: the highest-impact annotation, and among equals the MANE Select transcript, then the canonical one, then VEP's own order (setorder() is stable). Without the tie-break the c./p. notation sat on whichever transcript VEP happened to list first
-  key_cols = c("chrom", "pos", "ref", "alt", "symbol")
   has = function(col) col %in% names(vep_data)
+  # variant_class is NA wherever ref is known, so it only keeps apart two rsID rows sharing chrom/pos/alt (an SNV and a one-base insertion)
+  key_cols = c("chrom", "pos", "ref", "alt", if (has("variant_class")) "variant_class", "symbol")
   vep_data[, mane_rank  := if (has("mane")) as.integer(is.na(mane) | mane == "") else 1L]
   vep_data[, canon_rank := if (has("canonical")) as.integer(!(canonical %in% "YES")) else 1L]
   setorder(vep_data, impact_rank, mane_rank, canon_rank)
@@ -687,6 +707,8 @@ build_variant_table = function(vep_data, vaf_data) {
   setattr(out, "vep_fields", vep_fields)
   # The space pos/ref/alt are in (see variant_key()); the read views place their windows from it
   setattr(out, "coord_space", vep_space)
+  # VEP's class of each row whose ref is unknown (rsID rows), keyed by snv_row_key(), for compute_tmb(): variant_class is not a display column, and a key survives the row subsetting slim_variant_table() does where a row-aligned vector would not. NULL when every row has a ref
+  setattr(out, "variant_class", variant_class_lookup(vep_data))
   # Rows whose GT was blanked as DeepSomatic's (parse_caller_vcf()), for the provenance footnote
   setattr(out, "n_gt_deepsomatic",
           if ("vcf_caller" %in% names(vep_data)) sum(vep_data$vcf_caller %in% "deepsomatic") else 0L)

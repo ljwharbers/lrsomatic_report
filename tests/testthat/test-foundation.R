@@ -39,14 +39,15 @@ test_that("count_small_variants splits SNVs from indels over unique variants", {
   got = count_small_variants(v)
   # chr1:10 A>G is one variant over two genes; "-"/"T" (VEP dash-form insertion) is an
   # indel; lower-case bases count; N is not an ACGT base
-  expect_equal(got, list(total = 5L, snv = 2L, indel = 3L))
+  expect_equal(got, list(total = 5L, snv = 2L, indel = 3L, unclassified = 0L))
 })
 
 test_that("count_small_variants is NA without a VEP file and zero for an empty one", {
   expect_equal(count_small_variants(NULL),
-               list(total = NA_integer_, snv = NA_integer_, indel = NA_integer_))
+               list(total = NA_integer_, snv = NA_integer_, indel = NA_integer_,
+                    unclassified = NA_integer_))
   empty = data.table(chrom = character(), pos = integer(), ref = character(), alt = character())
-  expect_equal(count_small_variants(empty), list(total = 0L, snv = 0L, indel = 0L))
+  expect_equal(count_small_variants(empty), list(total = 0L, snv = 0L, indel = 0L, unclassified = 0L))
 })
 
 # ---- embed_svg_plot ----------------------------------------------------------------

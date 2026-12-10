@@ -537,7 +537,8 @@ vep_text_rows = function(rows) {
              paste0("#", paste(cols, collapse = "\t")),
              vapply(rows, function(r)
                paste(c(r[1], r[2], r[3], "E1", "T1", "Transcript", "missense_variant",
-                       "-", "-", "-", "-", "-", "-", paste0("IMPACT=MODERATE;SYMBOL=", r[4])),
+                       "-", "-", "-", "-", "-", "-",
+                       paste0("IMPACT=MODERATE;SYMBOL=", r[4], if (length(r) > 4) paste0(";", r[5]))),
                      collapse = "\t"), character(1))))
 }
 
@@ -548,6 +549,61 @@ test_that("an rsID variant_id gives no alleles: alt comes from Allele, ref is un
   expect_equal(v$pos, c(25245350L, 100L))
   expect_equal(v$ref, c(NA, "A"))
   expect_equal(v$alt, c("T", "G"))
+})
+
+test_that("an rsID row is counted as VEP classes it: SNV, indel, or unclassified - never indel by default", {
+  v = parse_vep_text(vep_text_rows(list(
+    c("rs121913529", "chr12:25245350",   "T",  "KRAS"),   # single position, one base: SNV
+    c("rs1",         "chr1:500-502",     "-",  "A1"),     # deletion
+    c("rs2",         "chr2:600-601",     "TT", "A2"),     # insertion: two-position Location
+    c("rs3",         "chr3:700-701",     "G",  "A3"),     # one-base insertion, same allele shape as an SNV
+    c("rs4",         "chr4:800",         "C",  "A4", "VARIANT_CLASS=SNV"),
+    c("rs5",         "chr5:900",         "C",  "A5", "VARIANT_CLASS=insertion"),  # VEP's class wins
+    c("rs6",         "chr6:1000",        "",   "A6"),     # no allele: cannot be classed
+    c("chr1_100_A/G", "chr1:100",        "G",  "TP53"),   # alleles from variant_id, as before
+    c("chr1_200_AT/A", "chr1:201",       "-",  "TP53"))))
+  expect_equal(v$variant_class,
+               c("SNV", "indel", "indel", "indel", "SNV", "insertion", NA, NA, NA))
+  expect_equal(small_variant_is_snv(v$ref, v$alt, v$variant_class),
+               c(TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, NA, TRUE, FALSE))
+
+  # Header card: the rsID SNVs are SNVs, the unclassable row is in neither split
+  expect_equal(count_small_variants(v),
+               list(total = 9L, snv = 3L, indel = 5L, unclassified = 1L))
+
+  # TMB: variant_table drops variant_class, so the class travels as an attribute keyed by row,
+  # and survives slim_variant_table()'s row subsetting
+  vt = build_variant_table(v, NULL)
+  expect_true(all(is.na(vt$ref[vt$symbol %in% c("KRAS", "A1", "A6")])))
+  t = compute_tmb(vt)
+  expect_equal(t[c("n_nonsyn", "n_snv", "n_indel", "n_unclassified")],
+               list(n_nonsyn = 9L, n_snv = 3L, n_indel = 5L, n_unclassified = 1L))
+  expect_equal(t$tmb_snv, round(3 / 30, 2))
+  slim = slim_variant_table(vt, list(), "slim")
+  expect_equal(compute_tmb(slim)$n_snv, 3L)
+  # Without the attribute an rsID row is unclassified, still never an indel
+  bare = copy(vt)
+  setattr(bare, "variant_class", NULL)
+  t0 = compute_tmb(bare)
+  expect_equal(t0[c("n_snv", "n_indel", "n_unclassified")],
+               list(n_snv = 1L, n_indel = 1L, n_unclassified = 7L))
+  b = build_biomarkers(list(), NULL, t, list(small_variants = count_small_variants(v)))
+  expect_match(b$tmb$detail, "3 SNVs + 5 indels + 1 unclassified non-syn", fixed = TRUE)
+  expect_equal(b$small$detail, "3 SNVs · 5 indels · 1 unclassified")
+
+  # An rsID SNV and a one-base insertion with the same chrom/pos/allele stay two rows and two
+  # variants in the header count; the TMB, keyed on chrom/pos/ref/alt alone, sees one variant
+  # whose key holds both classes, and leaves it unclassified rather than guess
+  w = parse_vep_text(vep_text_rows(list(c("rs7", "chr7:100",     "A", "B1"),
+                                        c("rs8", "chr7:100-101", "A", "B1"))))
+  expect_equal(count_small_variants(w)[c("snv", "indel")], list(snv = 1L, indel = 1L))
+  wt = build_variant_table(w, NULL)
+  expect_equal(nrow(wt), 2L)
+  expect_equal(compute_tmb(wt)[c("n_nonsyn", "n_unclassified")],
+               list(n_nonsyn = 1L, n_unclassified = 1L))
+  # variant_key() and the read-view sites take an NA ref without error
+  expect_equal(variant_key("chr12", 25245350L, NA, "T", space = "vep"), "chr12|25245350|NA|NA")
+  expect_equal(nrow(pileup_sites(vt[is.na(ref)])), 0L)
 })
 
 test_that("a multi-allelic variant_id gives each row the ALT its Allele names, and each joins its own VAF", {

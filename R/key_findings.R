@@ -1097,6 +1097,13 @@ kf_pct = function(x, digits = 1) {
   paste0(formatC(100 * as.numeric(x), format = "f", digits = digits), "%")
 }
 
+# " + 3 unclassified" for variants small_variant_is_snv() could not class (no ref, no VEP
+# class), so an SNV/indel split that does not add up says why; "" when there are none
+kf_unclassified = function(n) {
+  if (is.null(n) || length(n) == 0 || is.na(n) || n == 0) return("")
+  paste0(" + ", fmt_int(n), " unclassified")
+}
+
 # Purity disagreement between the callers' top solutions (README "Copy-number calls")
 PURITY_SPREAD_WARN      = 0.2   # --purity-spread-warn default: max - min purity
 PURITY_WGD_PLOIDY_RATIO = 1.6   # max / min ploidy at which the callers disagree about WGD
@@ -1249,7 +1256,8 @@ build_biomarkers = function(section_data, ascat_pp, tmb_info, counts, purity_che
                       if (has_split)
                         paste0(fmt_int(tmb_info$n_snv), " SNV", if (tmb_info$n_snv == 1) "" else "s",
                                " + ", fmt_int(tmb_info$n_indel), " indel",
-                               if (tmb_info$n_indel == 1) "" else "s", " non-syn / ",
+                               if (tmb_info$n_indel == 1) "" else "s",
+                               kf_unclassified(tmb_info$n_unclassified), " non-syn / ",
                                tmb_info$denominator_mb, " Mb · all ", kf_num(tmb_info$tmb), " mut/Mb")
                       else paste0(fmt_int(tmb_info$n_nonsyn), " non-syn / ", tmb_info$denominator_mb, " Mb"))
   } else out$tmb = kf_bm("tmb", "Coding TMB", "not run", "no small-variant calls", "not_run")
@@ -1258,7 +1266,8 @@ build_biomarkers = function(section_data, ascat_pp, tmb_info, counts, purity_che
   smv = counts$small_variants
   if (!is.null(smv) && !is.null(smv$total) && !is.na(smv$total)) {
     out$small = kf_bm("small", "Small variants", fmt_int(smv$total),
-                      paste0(fmt_int(smv$snv), " SNVs · ", fmt_int(smv$indel), " indels"))
+                      paste0(fmt_int(smv$snv), " SNVs · ", fmt_int(smv$indel), " indels",
+                             sub("^ \\+", " ·", kf_unclassified(smv$unclassified))))
   } else out$small = kf_bm("small", "Small variants", "not run", "no VEP output", "not_run")
 
   # SVs per caller: never summed, two callers report the same rearrangements
