@@ -14,7 +14,6 @@ if (any(commandArgs(trailingOnly = TRUE) %in% c("--version", "-V"))) {
 suppressPackageStartupMessages({
   library(optparse)
   library(quarto)
-  library(yaml)
 })
 
 # Source helpers (needed for detect_reference and locate_outputs below)
@@ -30,11 +29,12 @@ option_list = list(
   make_option("--sample-dir",  type = "character", default = NULL,
               help = "Path to the sample output directory (required)"),
   make_option("--sample-id",   type = "character", default = NULL,
-              help = "Sample identifier, e.g. SAMPLE_ID (required)"),
+              help = "Sample identifier, e.g. SAMPLE_ID (default: the --sample-dir directory name)"),
   make_option("--reference",   type = "character", default = "auto",
-              help = "Reference genome: t2t | hg38 | auto (default: auto)"),
+              help = paste("Reference genome: t2t | hg38 | auto, any case; GRCh38 and CHM13 are",
+                           "accepted for hg38 and t2t (default: auto)")),
   make_option("--sex",         type = "character", default = NULL,
-              help = "Biological sex: male | female | XY | XX (required)"),
+              help = "Biological sex: male | female, or XY / M and XX / F, any case (required)"),
   make_option("--gene-panel",  type = "character", default = "none",
               help = paste("Gene panel applied on load: none | builtin name (lymphoid) | path to TSV",
                            "| hmf_driver (with --hmf-driver-panel)",
@@ -116,9 +116,10 @@ option_list = list(
   make_option("--version",     action = "store_true", default = FALSE,
               help = "Print the tool version and exit"),
   make_option("--output",      type = "character", default = NULL,
-              help = "Output HTML path (default: <sample-id>_report.html in current dir)"),
+              help = paste("Output HTML path; a missing directory is created (default:",
+                           "<sample-id>_report.html in current dir)")),
   make_option("--title",       type = "character", default = NULL,
-              help = "Report title (default: 'LRSomatic Report – <sample-id>')")
+              help = "Browser-tab title of the report (default: 'LRSomatic Report – <sample-id>')")
 )
 
 # --gene-panel is repeatable (optparse has no action="append"): strip it from argv before parse_args()
@@ -128,15 +129,30 @@ opt         = parse_args(OptionParser(option_list = option_list), args = gene_pa
 gene_panels = if (length(gene_panel_args$values) == 0) "none" else gene_panel_args$values
 
 # ---- Validate required arguments ----------------------------------------
-abort = function(...) { cat("ERROR:", ..., "\n"); quit(status = 1) }
+# To stderr, so a caller capturing stdout still sees why the run failed. quit() does not
+# unwind, so nothing after the render starts may call this before cleaning up its work dir
+abort = function(...) { message("ERROR: ", paste0(...)); quit(status = 1) }
 
 if (is.null(opt[["sample-dir"]])) abort("--sample-dir is required")
 if (is.null(opt[["sex"]]))        abort("--sex is required")
 
 sample_dir  = normalizePath(opt[["sample-dir"]], mustWork = TRUE)
 sample_id   = if (!is.null(opt[["sample-id"]])) opt[["sample-id"]] else basename(sample_dir)
-sex         = tolower(trimws(opt[["sex"]]))
-sex         = switch(sex, xy = "male", xx = "female", sex)  # normalise XY/XX
+
+# Normalised to male/female here: everything downstream (chromosomes_for_sex(), the CNA
+# sex check) compares against those two words, so an unrecognised value must not get through
+SEX_ALIASES = c(male = "male", m = "male", xy = "male", female = "female", f = "female", xx = "female")
+sex         = unname(SEX_ALIASES[tolower(trimws(opt[["sex"]]))])
+if (is.na(sex))
+  abort(paste0("--sex must be male or female (XY / M and XX / F are accepted, in any case; got '",
+               opt[["sex"]], "')"))
+
+# Checked before anything is located or rendered: an unknown value used to fail only inside
+# Quarto. normalise_reference_name() (R/utils.R) maps GRCh38/CHM13 aliases and lowercases
+reference = normalise_reference_name(opt[["reference"]])
+if (is.na(reference) || !reference %in% c("auto", "t2t", "hg38"))
+  abort(paste0("--reference must be auto, t2t or hg38 (GRCh38 and CHM13 are accepted as ",
+               "aliases; got '", opt[["reference"]], "')"))
 
 embed       = tolower(trimws(opt[["embed"]]))
 if (!embed %in% c("slim", "full"))
@@ -198,6 +214,15 @@ pileup = Filter(Negate(is.null), list(
 
 output     = if (!is.null(opt[["output"]])) opt[["output"]] else
              file.path(getwd(), paste0(sample_id, "_report.html"))
+# The output directory is created now, not after the render: a copy into a missing directory
+# fails, and a render that cannot be delivered should not be started
+out_dir    = dirname(output)
+# dir.create()'s result is not the test: it is FALSE when a parallel render made it first
+if (!dir.exists(out_dir)) suppressWarnings(dir.create(out_dir, recursive = TRUE))
+if (!dir.exists(out_dir)) abort("cannot create the output directory: ", out_dir)
+output     = file.path(normalizePath(out_dir), basename(output))
+# The HTML <title> (browser tab): passed to Quarto as `pagetitle` metadata, so the title line
+# shown on the page (the YAML `title` of templates/per_sample.qmd) is unchanged
 title      = if (!is.null(opt[["title"]])) opt[["title"]] else
              paste0("LRSomatic Report – ", sample_id)
 
@@ -247,7 +272,6 @@ message("Somatic VAF VCF: ", ifelse(is.null(outputs$somatic_vaf_vcf), "NOT FOUND
 message("ASCAT segments: ", ifelse(is.null(outputs$ascat_segments), "NOT FOUND", outputs$ascat_segments))
 
 # ---- Auto-detect reference (before the reference-specific gene panels) ----
-reference = opt[["reference"]]
 if (reference == "auto") {
   # Reuse already-resolved paths rather than a fixed vep/somatic/* glob
   vep_file = outputs$vep_somatic
@@ -335,62 +359,103 @@ message("Gene panels selected on load: ",
         if (identical(default_panels, "__all__")) "none" else paste(default_panels, collapse = ", "))
 
 # ---- Render: copy templates/ and assets/ to a writable dir (the repo may be read-only and Quarto writes next to the .qmd) ----
-work = file.path(getwd(), "._render")
-unlink(work, recursive = TRUE)
-dir.create(work, recursive = TRUE)
-invisible(file.copy(file.path(repo_dir, "templates"), work, recursive = TRUE))
-invisible(file.copy(file.path(repo_dir, "assets"), work, recursive = TRUE))
-template = file.path(work, "templates", "per_sample.qmd")
-if (!file.exists(template)) abort("Quarto template not found: ", template)
+# A unique name in the current directory: a fixed one let two renders started from the same
+# directory delete each other's copy mid-render
+work = tempfile("._render_", tmpdir = getwd())
+if (!dir.create(work)) abort("cannot create the render work directory: ", work)
 
-message("Rendering report to: ", output)
-quarto::quarto_render(
-  input          = template,
-  output_file    = basename(output),
-  output_format  = "html",
-  execute_params = list(
-    sample_id     = sample_id,
-    sample_dir    = sample_dir,
-    reference     = reference,
-    sex           = sex,
-    default_panels = default_panels,
-    all_panels    = all_panels,
-    title         = title,
-    repo_dir      = repo_dir,
-    outputs       = outputs,
-    embed         = embed,
-    embed_full_table = embed_full_table,
-    embed_full_table_max_mb = embed_full_table_max_mb,
-    purity_spread_warn = purity_spread_warn,
-    # NULL (section off) or a named list of paths; plain strings survive the YAML round trip
-    hmf           = if (length(hmf_files) > 0) hmf_files else NULL,
-    # Read views (R/pileup.R): mode, input paths and caps
-    pileup        = pileup
-  ),
-  quiet = FALSE
-)
-
-# Move a file Quarto/knitr wrote next to the template to `dest`
+# Move a file Quarto/knitr wrote next to the template to `dest`. "absent" (nothing was written)
+# is told apart from "failed" (written, but the copy did not land), because only the latter
+# leaves the work dir holding the one copy of a finished file
 move_out = function(rendered, dest) {
-  if (!file.exists(rendered)) return(invisible(FALSE))
+  if (!file.exists(rendered)) return("absent")
   if (normalizePath(rendered, mustWork = FALSE) == normalizePath(dest, mustWork = FALSE))
-    return(invisible(TRUE))
-  ok = file.copy(rendered, dest, overwrite = TRUE)
-  if (ok) file.remove(rendered)
-  invisible(ok)
+    return("moved")
+  if (!isTRUE(file.copy(rendered, dest, overwrite = TRUE))) return("failed")
+  file.remove(rendered)
+  "moved"
 }
 
-# Move output if Quarto wrote it next to the template
-move_out(file.path(dirname(template), basename(output)), output)
+# Returns list(ok, keep, msg) rather than calling abort(): quit() does not unwind, so an
+# abort() in here would skip the cleanup below. `keep` holds the work dir back from cleanup
+# when it is the only place a finished file ended up
+render_in = function(work) {
+  invisible(file.copy(file.path(repo_dir, "templates"), work, recursive = TRUE))
+  invisible(file.copy(file.path(repo_dir, "assets"), work, recursive = TRUE))
+  template = file.path(work, "templates", "per_sample.qmd")
+  if (!file.exists(template))
+    return(list(ok = FALSE, keep = FALSE, msg = paste0("Quarto template not found: ", template)))
 
-# The full small-variant table sidecar, written by the setup chunk next to the template
-sidecar = paste0(sample_id, "_small_variants.tsv.gz")
-if (move_out(file.path(dirname(template), sidecar), file.path(dirname(output), sidecar)))
-  message("Full small-variant table written to: ", file.path(dirname(output), sidecar))
-unlink(work, recursive = TRUE)
+  message("Rendering report to: ", output)
+  quarto::quarto_render(
+    input          = template,
+    output_file    = basename(output),
+    output_format  = "html",
+    # --title becomes the HTML <title>; the page's visible title line stays the template's own
+    metadata       = list(pagetitle = title),
+    execute_params = list(
+      sample_id     = sample_id,
+      sample_dir    = sample_dir,
+      reference     = reference,
+      sex           = sex,
+      default_panels = default_panels,
+      all_panels    = all_panels,
+      repo_dir      = repo_dir,
+      outputs       = outputs,
+      embed         = embed,
+      embed_full_table = embed_full_table,
+      embed_full_table_max_mb = embed_full_table_max_mb,
+      purity_spread_warn = purity_spread_warn,
+      # NULL (section off) or a named list of paths; plain strings survive the YAML round trip
+      hmf           = if (length(hmf_files) > 0) hmf_files else NULL,
+      # Read views (R/pileup.R): mode, input paths and caps
+      pileup        = pileup
+    ),
+    quiet = FALSE
+  )
 
-if (file.exists(output)) {
+  rendered = file.path(dirname(template), basename(output))
+  moved = move_out(rendered, output)
+  if (moved == "absent")
+    return(list(ok = FALSE, keep = FALSE,
+                msg = paste0("Rendering completed but Quarto wrote no report at: ", rendered)))
+  if (moved == "failed")
+    return(list(ok = FALSE, keep = TRUE,
+                msg = paste0("could not copy the report to ", output,
+                             "; the rendered report is left at ", rendered)))
   message("Report written to: ", output)
-} else {
-  abort("Rendering completed but output file not found at: ", output)
+
+  # The full small-variant table sidecar, written by the setup chunk next to the template
+  keep    = FALSE
+  sidecar = paste0(sample_id, "_small_variants.tsv.gz")
+  src     = file.path(dirname(template), sidecar)
+  dest    = file.path(dirname(output), sidecar)
+  sc      = move_out(src, dest)
+  if (sc == "moved") {
+    message("Full small-variant table written to: ", dest)
+  } else if (sc == "failed") {
+    keep = TRUE
+    message("WARNING: could not copy the full small-variant table to ", dest, "; it is left at ", src)
+  } else if (file.exists(dest)) {
+    # This render wrote none, so one already beside the report is from an earlier run and would
+    # pass for this report's table. Removed only after a successful render, and only this name
+    file.remove(dest)
+    message("Removed ", dest, ": left by an earlier render; this one wrote no small-variant table")
+  }
+  list(ok = TRUE, keep = keep, msg = NULL)
 }
+
+# Cleanup after tryCatch() rather than on.exit(), which does nothing at the top level of a
+# script: an error inside Quarto, or an interrupt, still removes the work dir
+result = tryCatch(
+  render_in(work),
+  error     = function(e) list(ok = FALSE, keep = FALSE,
+                               msg = paste0("rendering failed: ", conditionMessage(e))),
+  interrupt = function(e) list(ok = FALSE, keep = FALSE, msg = "interrupted")
+)
+if (isTRUE(result$keep)) {
+  message("Keeping the render work directory, which holds the file above: ", work)
+} else {
+  unlink(work, recursive = TRUE)
+}
+if (!isTRUE(result$ok)) abort(result$msg)
