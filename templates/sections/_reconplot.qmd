@@ -1,3 +1,5 @@
+<!-- Collapsed by default, like the QC blocks: the figures are secondary to the SV table and circos -->
+::: {.callout-note collapse="true"}
 ### ReConPlot
 
 ```{r reconplot-info}
@@ -48,8 +50,8 @@ if (!is.null(reconplot)) {
 
   chrom_combos = names(combos)[vapply(combos, function(x) length(x$chroms) > 0 || !is.null(x$genome), logical(1))]
   if (length(chrom_combos) > 0) {
-    if (has_focus)
-      cat('::: {.callout-note collapse="true" title="Chromosomes with a call (automatic selection)"}\n\n')
+    # A plain heading, not a callout: the whole section already sits in a collapsed one
+    if (has_focus) cat("#### Chromosomes with a call (automatic selection)\n\n")
 
     cat('<p class="report-figure__caption">Copy number (total and minor allele) with SV arcs',
         'coloured by type, from ReConPlot; one figure set per SV caller / copy-number source.',
@@ -74,7 +76,7 @@ if (!is.null(reconplot)) {
     if (length(chrom_combos) > 1) cat("::: {.panel-tabset}\n\n")
     for (cb in chrom_combos) {
       x = combos[[cb]]
-      if (length(chrom_combos) > 1) cat("#### ", label(cb), "\n\n", sep = "")
+      if (length(chrom_combos) > 1) cat(if (has_focus) "##### " else "#### ", label(cb), "\n\n", sep = "")
       chroms = x$chroms
       # reconplot/<combo>/, which holds genome_wide/ and per_chromosome/
       any_fig = if (length(chroms) > 0) chroms[[1]] else x$genome
@@ -125,7 +127,6 @@ if (!is.null(reconplot)) {
       }
     }
     if (length(chrom_combos) > 1) cat(":::\n\n")
-    if (has_focus) cat(":::\n\n")
   }
 
   # Figures follow the reason tickboxes, the ShatterSeek tier selector (window.ssMinTier, "ss-tier"
@@ -169,3 +170,5 @@ if (!is.null(reconplot)) {
 })();')))
 }
 ```
+
+:::

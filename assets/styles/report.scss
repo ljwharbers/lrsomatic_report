@@ -1117,6 +1117,7 @@ svg.circos-drivers {
   .rp-reasons__label { font-weight: 600; }
   .rp-reasons__item { cursor: pointer; margin: 0; }
 }
+@media print { .rp-reasons { display: none; } }
 
 @include dark-mode {
   .circos-container, .bnd-circos { border-color: #4a4540; }

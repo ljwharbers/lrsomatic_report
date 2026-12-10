@@ -49,7 +49,7 @@ In page order:
   embedded in the HTML, so a report shared on its own still holds every row.
 - **Structural variants** — one row per rearrangement from **Severus** and, where it ran,
   **SAVANA** (listed side by side, never merged), with VEP breakend genes, **Padfoot**
-  annotations, a breakend circos that follows the table filter, and **ReConPlot** figures.
+  annotations, a breakend circos that follows the table filter, and **ReConPlot** figures (in a block that is collapsed until you open it).
 - **QC details** — mosdepth coverage, samtools flagstat, cramino read statistics and WhatsHap
   phasing statistics (germline).
 
@@ -400,7 +400,9 @@ one of them. Slim mode embeds:
   (chromothripsis, Padfoot, tier-1 then tier-2 findings); the footnote names the rest;
 - every ReConPlot **focus** figure (`reconplot/<combination>/focus/`, the regions and genes the
   pipeline was asked to draw), as a "Your regions" block that opens the ReConPlot section; the
-  automatic per-chromosome figures then follow in a collapsed block;
+  automatic per-chromosome figures then follow under their own heading. The whole ReConPlot
+  section is collapsed by default (click its title to expand it), so none of its figures
+  print unless it is open;
 - the first six CoRAL amplicon plots;
 - no ASCAT diagnostic plots (GC correction, tumour separation).
 
