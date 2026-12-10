@@ -413,9 +413,7 @@ test_that("a matcher that errors is carried in `failed`, not read as nothing fou
   del = data.table(svtype = "DEL", chrom_a = "chr9", pos_a = 1L, chrom_b = "chr9", pos_b = 1e7L,
                    orient_a = 1L, orient_b = -1L, vaf = 0.3)
   bad_sv = suppressMessages(build_hmf(hmf_files(), vep_rows(), NULL, list(sv = list(table = del)), list()))
-  # The message is not pinned: with dplyr attached (as setup.R does) a missing `id`
-  # column resolves to dplyr::id and fails on a list column, not with "object 'id' not found"
-  expect_true(is.character(bad_sv$failed$cn) && nzchar(bad_sv$failed$cn))
+  expect_match(bad_sv$failed$cn, "'id' not found")
   expect_null(bad_sv$cn)
   expect_false(is.null(bad_sv$small))
   expect_null(bad_sv$failed$small)

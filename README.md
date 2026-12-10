@@ -122,7 +122,7 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --output          Output HTML path  (default: <sample-id>_report.html in current dir); a
                   missing directory is created. The small-variant TSV is written to the same
                   directory; if a render writes none, an older <sample-id>_small_variants.tsv.gz
-                  found there is removed so it cannot pass for this report's table.
+                  found there is left in place with a warning that it does not belong to this report.
 --title           Browser-tab title of the HTML (default: "LRSomatic Report – <sample-id>").
                   The title line on the page itself does not change
 --version, -V     Print the version and exit
