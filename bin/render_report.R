@@ -438,9 +438,9 @@ render_in = function(work) {
     message("WARNING: could not copy the full small-variant table to ", dest, "; it is left at ", src)
   } else if (file.exists(dest)) {
     # This render wrote none, so one already beside the report is from an earlier run and would
-    # pass for this report's table. Removed only after a successful render, and only this name
-    file.remove(dest)
-    message("Removed ", dest, ": left by an earlier render; this one wrote no small-variant table")
+    # pass for this report's table. Warned about, never deleted: it is the user's file
+    message("WARNING: ", dest, " was left by an earlier render; this one wrote no small-variant ",
+            "table, so that file does not belong to this report")
   }
   list(ok = TRUE, keep = keep, msg = NULL)
 }

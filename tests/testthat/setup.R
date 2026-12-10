@@ -3,7 +3,6 @@
 library(testthat)
 suppressPackageStartupMessages({
   library(data.table)
-  library(dplyr)
   library(htmltools)
 })
 
