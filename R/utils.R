@@ -314,6 +314,55 @@ panel_roles = function(panel) {
   data.table(gene = g, role = r)
 }
 
+# One role per gene over `panels` (a list of panel lists; non-lists are skipped):
+# data.table(gene (upper), role). Panels that disagree (oncogene in one, tsg in another) give
+# "both", which applies no tier adjustment in the key findings. Shared by the key findings
+# (kf_gene_roles()) and the table columns (table_gene_roles()), so both read one rule
+gene_roles = function(panels) {
+  empty = data.table(gene = character(), role = character())
+  r = rbindlist(c(list(empty), lapply(panels, function(p) if (is.list(p)) panel_roles(p))))
+  if (nrow(r) == 0) return(empty)
+  r = r[nzchar(role) & !is.na(role)]
+  r[, gene := toupper(gene)]
+  r[, .(role = if (uniqueN(role) == 1) role[1] else "both"), by = gene]
+}
+
+# Role code ("oncogene" | "tsg" | "both") of each gene in a gene_roles() table; "" when none
+role_of = function(genes, roles) {
+  out = roles$role[match(toupper(genes), roles$gene)]
+  out[is.na(out)] = ""
+  out
+}
+
+# How a role code reads wherever a role is printed (overview, variant tables)
+ROLE_LABELS = c(oncogene = "oncogene", tsg = "TSG", both = "oncogene/TSG")
+
+# Display label per role code; NA, "" and an unknown code read "". Vectorised, unnamed
+role_label = function(x) {
+  out = unname(ROLE_LABELS[as.character(x)])
+  out[is.na(out)] = ""
+  out
+}
+
+# Is this the gene list built from --hmf-driver-panel? bin/render_report.R sets `hmf = TRUE`
+# on it, and the flag survives the execute_params YAML round trip
+is_hmf_panel = function(p) is.list(p) && isTRUE(as.logical(unlist(p$hmf)))
+
+# Roles for the table columns (small-variant `role`, window.GENE_ROLES): the curated lists
+# merged by gene_roles(), then the HMF-built list filling only genes no curated list gives a
+# role. HMF's catalogue never overrides or blends into a curated call (a curated oncogene that
+# HMF calls TSG stays oncogene, not "both"). Unlike build_findings(), this does not depend on
+# whether HMF loaded: the key findings use the HMF list's rows instead of its roles, the tables
+# only label genes. The overview keeps its curated-only table, so tiers are unaffected
+table_gene_roles = function(panels) {
+  if (is.null(panels) || length(panels) == 0) return(gene_roles(list()))
+  panels = panels[vapply(panels, is.list, logical(1))]
+  hmf = vapply(panels, is_hmf_panel, logical(1))
+  curated = gene_roles(panels[!hmf])
+  fill = gene_roles(panels[hmf])
+  rbind(curated, fill[!gene %in% curated$gene])
+}
+
 # Is a --gene-panel argument the "no filtering" sentinel?
 is_no_gene_panel = function(panel_arg) {
   is.null(panel_arg) || length(panel_arg) != 1 || is.na(panel_arg) ||
@@ -462,6 +511,35 @@ js_rows = function(dt, cols) {
   cells = lapply(cols, function(cl) .js_cell(dt[[cl]]))
   rows = do.call(paste, c(cells, sep = ","))
   paste0("[[", paste(rows, collapse = "],["), "]]")
+}
+
+# JS string literal for text that may come from a user's file (a gene list symbol), safe
+# inside an inline <script>: js_quote() escapes only '"'. Backslash first, so the escapes added
+# after it are not doubled; control characters and U+2028/9 (line breaks to JS) as \uXXXX;
+# "<" as <, so a "</script>" in the text cannot end the script element. NA -> null
+js_string = function(x) {
+  x = as.character(x)
+  na = is.na(x)
+  x[na] = ""
+  x = gsub("\\", "\\\\", x, fixed = TRUE)
+  x = gsub('"', '\\"', x, fixed = TRUE)
+  x = gsub("<", "\\u003c", x, fixed = TRUE)
+  # Fixed-string passes, not a regex class: PCRE runs byte-wise on unmarked (ASCII) input and rejects \x{2028}
+  for (cp in c(1:31, 0x2028, 0x2029)) {
+    ch = intToUtf8(cp)
+    if (any(grepl(ch, x, fixed = TRUE))) x = gsub(ch, sprintf("\\u%04x", cp), x, fixed = TRUE)
+  }
+  out = paste0('"', x, '"')
+  out[na] = "null"
+  out
+}
+
+# JS object literal {"KEY":"value",...} from parallel character vectors, both sides through
+# js_string(); "{}" when empty. A later duplicate key wins, as in JS itself
+js_object = function(keys, values) {
+  if (length(keys) == 0) return("{}")
+  stopifnot(length(keys) == length(values))
+  paste0("{", paste0(js_string(keys), ":", js_string(values), collapse = ","), "}")
 }
 
 # VEP impact severity order, as used by the styleEqual() palettes

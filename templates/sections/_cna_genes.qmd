@@ -91,6 +91,8 @@ trs = lapply(seq_len(nrow(cna_rows)), function(i) {
     `data-gene` = toupper(r$gene), `data-panels` = r$panels,
     `data-flagged` = if (r$flagged) "1" else "0",
     tags$td(class = "cna-genes__gene", r$gene),
+    # Role next to the gene, printed as the other tables print it (role_label(), R/utils.R)
+    tags$td(role_label(r$role)),
     tags$td(gsub(",", ", ", r$panels, fixed = TRUE)),
     tags$td(class = "cna-genes__locus", locus[i],
             if (!is.na(r$span_from)) tags$span(class = "cna-genes__span-from",
@@ -103,7 +105,6 @@ trs = lapply(seq_len(nrow(cna_rows)), function(i) {
                       if (is.na(r$call)) "no segment" else r$call),
             if (isTRUE(r$partial)) tags$span(class = "cna-genes__partial", "partial")),
     tags$td(if (isTRUE(r$loh)) tags$span(class = "cna-loh", "LOH") else ""),
-    tags$td(if (is.na(r$role)) "" else r$role),
     tags$td(class = "cna-genes__source", cna_label(r$source))
   )
 })
@@ -120,8 +121,8 @@ tags$div(id = "cna-genes", class = "cna-genes",
     # Opt out of Quarto's table post-processing (Bootstrap classes, odd/even striping that
     # would not follow the rows the filter hides)
     tags$table(class = "cna-genes__table", `data-quarto-disable-processing` = "true",
-      tags$thead(tags$tr(lapply(c("Gene", "Panel", "Locus", "Total CN", "Minor CN", "Call",
-                                  "LOH", "Role", "Source"), tags$th))),
+      tags$thead(tags$tr(lapply(c("Gene", "Role", "Panel", "Locus", "Total CN", "Minor CN",
+                                  "Call", "LOH", "Source"), tags$th))),
       tags$tbody(trs)
     )
   ),

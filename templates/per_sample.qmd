@@ -71,6 +71,11 @@ sample_dir = params$sample_dir
 embed = if (!is.null(params$embed)) as.character(params$embed) else "slim"
 all_panels = if (!is.null(params$all_panels) && length(params$all_panels) > 0)
                params$all_panels else list()
+# Gene roles for the table columns: data.table(gene (upper), role code), curated lists first,
+# the HMF list filling the rest (table_gene_roles(), R/utils.R). Zero rows when no embedded
+# list has a `role` column, which is what leaves the tables without a role column. The
+# overview builds its own, curated-only roles (build_findings()), so tiers do not move
+GENE_ROLES = table_gene_roles(all_panels)
 
 # Load reference data (before the sections, so ctx can carry it)
 cytobands    = load_cytobands(params$reference, file.path(repo_dir, "assets"))
@@ -130,7 +135,7 @@ vaf_data = parse_caller_vcf(outputs$somatic_vaf_vcf, "somatic", sample_id = para
 vaf_prov = vaf_provenance(outputs$somatic_vaf_vcf, sample_dir, sample_id = params$sample_id)
 
 # variant_table is the FULL table: TMB, n_vaf, n_multi, header counts and the overview read it
-variant_table = build_variant_table(vep_data, vaf_data)
+variant_table = build_variant_table(vep_data, vaf_data, roles = GENE_ROLES)
 tmb_info = compute_tmb(variant_table)
 
 # Small-variant counts (SNV vs indel) for the header card. NB: "sv" = small variants here,
@@ -267,6 +272,10 @@ cat("const DEFAULT_PANELS = ", js_vec(default_panels), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_BND = ",   format(SV_PANEL_WINDOW_BND,   scientific = FALSE), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_OTHER = ", format(SV_PANEL_WINDOW_OTHER, scientific = FALSE), ";\n", sep = "")
 cat("const BND_SVTYPES = [", paste(js_quote(BND_SVTYPES), collapse = ","), "];\n", sep = "")
+# Upper-case symbol -> role label ("oncogene" | "TSG" | "oncogene/TSG"), from GENE_ROLES (the
+# R table keeps the codes); {} when no list carries roles. Read with hasOwnProperty: it is a
+# plain object. js_object(): symbols come from users' TSVs, so they are escaped properly
+cat("window.GENE_ROLES = ", js_object(GENE_ROLES$gene, role_label(GENE_ROLES$role)), ";\n", sep = "")
 cat(r"----(
 // Checked panels, shared by the filter hook, row counter, panel_hit renderer and SV footnote; column maps come from R (window.*_COLS). Empty `panels` is the unfiltered state
 window.svPanelState = { panels: DEFAULT_PANELS.slice(), customGenes: new Set() };
@@ -381,9 +390,40 @@ function snvPanelHit(symbolCell) {
   });
 }
 
+function svEscapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// Role of the gene(s) one svPanelHits() label names, from window.GENE_ROLES: "oncogene" for a
+// one-gene label, "MYC: oncogene, PVT1: TSG" for a symbol-only label naming several; "" when none.
+// The gene part ends at " (" — the same rule rowGenes() in _sv.qmd parses the label with
+function svPanelHitRole(label) {
+  const roles = window.GENE_ROLES || {};
+  const genes = String(label).split(" (")[0].split(",")
+    .map(function (g) { return g.trim().toUpperCase(); })
+    .filter(function (g) { return g.length > 0; });
+  const has = genes.filter(function (g) { return Object.prototype.hasOwnProperty.call(roles, g); });
+  if (!has.length) return "";
+  if (genes.length === 1) return roles[has[0]];
+  return has.map(function (g) { return g + ": " + roles[g]; }).join(", ");
+}
+
+// The panel_hit cell as shown: each label escaped, its role appended as a muted .cell-pill. For the
+// DataTables 'display' render only; sort, filter, export, the row filter, rowGenes() and the
+// breakend circos all read the bare labels of svPanelHits() / svPanelHitLabel()
+function svPanelHitHtml(row, cols) {
+  return svPanelHits(row, cols).map(function (lab) {
+    const role = svPanelHitRole(lab);
+    return svEscapeHtml(lab) + (role ? ' <span class="cell-pill">' + svEscapeHtml(role) + "</span>" : "");
+  }).join(", ");
+}
+
 window.activePanelDefs = activePanelDefs;
 window.svPanelHits     = svPanelHits;
 window.svPanelHitLabel = function (row, cols) { return svPanelHits(row, cols).join(", "); };
+window.svPanelHitRole  = svPanelHitRole;
+window.svPanelHitHtml  = svPanelHitHtml;
 window.snvPanelHit     = snvPanelHit;
 
 // Panel listeners: anything outside the two tables that follows the panel chips (the

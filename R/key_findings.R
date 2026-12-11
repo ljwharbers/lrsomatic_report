@@ -200,22 +200,10 @@ kf_panel_sv = function(p) {
   unique(g[!is.na(g) & nzchar(g)])
 }
 
-# One role per gene over every panel: data.table(gene (upper), role). Panels that disagree
-# (oncogene in one, tsg in another) give "both", which applies no adjustment.
-kf_gene_roles = function(all_panels) {
-  r = rbindlist(c(list(data.table(gene = character(), role = character())),
-                  lapply(all_panels, function(p) if (is.list(p)) panel_roles(p))))
-  if (nrow(r) == 0) return(data.table(gene = character(), role = character()))
-  r = r[nzchar(role) & !is.na(role)]
-  r[, gene := toupper(gene)]
-  r[, .(role = if (uniqueN(role) == 1) role[1] else "both"), by = gene]
-}
-
-kf_role_of = function(genes, roles) {
-  out = roles$role[match(toupper(genes), roles$gene)]
-  out[is.na(out)] = ""
-  out
-}
+# One role per gene over every panel, and a gene's role in it: gene_roles() / role_of() in
+# R/utils.R, which the variant tables share. The kf_* names stay for the callers here
+kf_gene_roles = function(all_panels) gene_roles(all_panels)
+kf_role_of = function(genes, roles) role_of(genes, roles)
 
 # Comma-joined names of the panels whose set (named list of upper-case vectors) has each gene
 kf_panels_of = function(genes, sets) {
@@ -882,7 +870,7 @@ kf_cna_rows = function(cna, roles, reference) {
 # One row per gene and call (copy number) or per fusion pair and type, merging sources and
 # callers. A fusion of two genes is "FIVE–THREE" (5′ first), the same en-dash form
 # kf_merge_sv_partners() gives a rearrangement joining two listed genes.
-kf_is_hmf_panel = function(p) isTRUE(as.logical(unlist(p$hmf)))
+kf_is_hmf_panel = function(p) is_hmf_panel(p)   # R/utils.R; table_gene_roles() uses it too
 
 kf_hmf_rows = function(hmf, panel_names) {
   out = empty_findings()

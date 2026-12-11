@@ -84,10 +84,18 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   if (sv_has_reads) sv_display[, reads := ""]
   # Readable locus/size/gene columns; the raw bedpe columns stay (hidden, exported, read by the JS). See sv_display_columns()
   sv_display = cbind(sv_display, sv_display_columns(sv_display, chromosomes))
+  # Roles of the breakend genes (GENE_ROLES, setup chunk). Added here rather than in the section
+  # module, whose parse() cannot see the report's gene lists, and absent when no list carries roles.
+  # panel_hit gets its roles in the browser instead (svPanelHitHtml(), per_sample.qmd)
+  # ... and absent when no breakend gene has one: a permanently blank column is not information
+  if (nrow(GENE_ROLES) > 0) {
+    sv_role = sv_gene_roles(sv_display$gene_a, sv_display$gene_b, GENE_ROLES)
+    if (any(nzchar(sv_role))) sv_display[, role := sv_role]
+  }
   # Padfoot columns exist only when a Padfoot file was found (R/sections/sv.R)
   sv_padfoot_cols = intersect(PADFOOT_COLS, names(sv_display))
   setcolorder(sv_display, intersect(c("id", "panel_hit", "svclass", "svtype",
-                                      "locus", "size", "genes",
+                                      "locus", "size", "genes", "role",
                                       "vaf", "support", "reads", "filter", "wl_rescue",
                                       "consequence", "impact",
                                       sv_padfoot_cols, "caller"), names(sv_display)))
@@ -162,9 +170,23 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   # Same predicate as the row filter. Agreement is not free, though: this runs once per row
   # node, so redraw() in per_sample.qmd has to invalidate() for a ticked panel to reach the
   # cells of rows that were already drawn
+  # Display adds each gene's role (window.GENE_ROLES) as a pill; every other type returns the bare
+  # label, so the search box, sorting and the CSV never see the role or the markup
   panel_hit_render = JS(
     "function(data, type, row) {",
+    "  if (type === 'display' && window.svPanelHitHtml) return window.svPanelHitHtml(row, window.SV_COLS);",
     "  return window.svPanelHitLabel ? window.svPanelHitLabel(row, window.SV_COLS) : '';",
+    "}")
+
+  # A large span lists many genes, so `role` truncates like `genes`, but on its own " · " separator.
+  # `data` is already HTML-escaped by DT; the title only needs its quotes stripped
+  role_render = JS(
+    "function(data, type) {",
+    "  if (type !== 'display' || !data) return data;",
+    "  const r = String(data).split(' · ');",
+    "  if (r.length <= 4) return data;",
+    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' +",
+    "         r.slice(0, 4).join(' · ') + ' +' + (r.length - 4) + ' more</span>';",
     "}")
 
   # Sort `locus`/`size` on their hidden numeric keys; display/filter/export keep the readable string
@@ -186,6 +208,24 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   exp_opts = list(orthogonal = "export",
                   columns    = seq_len(ncol(sv_display)) - 1L)
 
+  col_defs = list(
+    list(targets = idx0("panel_hit"), render = panel_hit_render),
+    list(targets = c(idx0("genes"), idx0("padfoot_genes")), render = gene_render),
+    list(targets = idx0("locus"),     render = orthogonal_render("locus_sort")),
+    list(targets = idx0("size"),      render = orthogonal_render("size_bp")),
+    list(targets = vapply(hidden, idx0, integer(1), USE.NAMES = FALSE),
+         visible = FALSE)
+  )
+  # `role` exists only when some embedded list carries roles
+  if ("role" %in% names(sv_display))
+    col_defs = c(col_defs, list(list(targets = idx0("role"), render = role_render)))
+  # Read evidence per row, e.g. "T 18 · 21/30 ref · HP2 · N 0" (svReadsCell() in assets/js/sv_view.js); sorts on the supporting reads
+  if (sv_has_reads)
+    col_defs = c(col_defs, list(list(targets = idx0("reads"), searchable = FALSE, render = JS(
+      "function(d, type, row) {",
+      "  return window.svReadsCell ? window.svReadsCell(row, type) : (type === 'display' ? '' : d);",
+      "}"))))
+
   dtbl = DT::datatable(
     sv_display,
     rownames   = FALSE,
@@ -204,19 +244,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
       scroller  = TRUE,
       deferRender = TRUE,
       pageLength = 25,
-      columnDefs = c(list(
-        list(targets = idx0("panel_hit"), render = panel_hit_render),
-        list(targets = c(idx0("genes"), idx0("padfoot_genes")), render = gene_render),
-        list(targets = idx0("locus"),     render = orthogonal_render("locus_sort")),
-        list(targets = idx0("size"),      render = orthogonal_render("size_bp")),
-        list(targets = vapply(hidden, idx0, integer(1), USE.NAMES = FALSE),
-             visible = FALSE)
-      ),
-      # Read evidence per row, e.g. "T 18 · 21/30 ref · HP2 · N 0" (svReadsCell() in assets/js/sv_view.js); sorts on the supporting reads
-      if (sv_has_reads) list(list(targets = idx0("reads"), searchable = FALSE, render = JS(
-        "function(d, type, row) {",
-        "  return window.svReadsCell ? window.svReadsCell(row, type) : (type === 'display' ? '' : d);",
-        "}")))),
+      columnDefs = col_defs,
       initComplete = JS("function() { window.svTableElem = this.api().table().node(); }")
     )
   ) |>
@@ -533,6 +561,26 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
                              code("pos_b"), sep = ", "),
                        code("genes"), code("A:"), code("B:"))
 
+  # Gene roles (only when some embedded list carries them), and why there is no MANE column here
+  sv_role_hmf = any(vapply(all_panels, is_hmf_panel, logical(1)))
+  role_note = if ("role" %in% names(sv_display))
+    sprintf(paste("%s lists the breakend genes that have a role (oncogene / TSG) in the %s",
+                  "column of the embedded gene lists — lists that disagree read oncogene/TSG%s —",
+                  "and each %s entry carries its gene's role the same way, which covers",
+                  "breakends VEP did not annotate. It is not Padfoot's own %s."),
+            code("role"), code("role"),
+            if (sv_role_hmf) "; the HMF driver catalogue only fills genes no other list gives a role" else "",
+            code("panel_hit"), code("padfoot_role"))
+  else if (nrow(GENE_ROLES) > 0)
+    # No breakend gene has a role, so there is no column — but panel_hit entries still carry one
+    sprintf(paste("No breakend gene here has a role (oncogene / TSG) in the embedded gene lists,",
+                  "so there is no %s column; a %s entry still carries its gene's role."),
+            code("role"), code("panel_hit"))
+  else NULL
+  mane_note = paste("There is no MANE or transcript column, by design: VEP annotates an SV once per",
+                    "gene it touches — thousands for a large span — and writes no HGVSc, so no single",
+                    "transcript describes a row.")
+
   # What the circos shows, only when there is a plot
   circos_note = if (!is.null(bnd_res) && !is.null(bnd_res$data))
     sprintf(paste("The circos above draws one arc per breakend with both loci mapped, and",
@@ -556,7 +604,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     HTML(paste(
       sprintf("%s row%s, one per rearrangement — both callers write each side of a breakend as its own record, and mate pairs are collapsed here.",
               fmt_n(nrow(sv_table)), if (nrow(sv_table) == 1) "" else "s"),
-      paste0(annot_note, "<br>"), locus_note, panel_note, circos_note))
+      paste0(annot_note, "<br>"), locus_note, role_note, mane_note, panel_note, circos_note))
   ))
 }
 ```
