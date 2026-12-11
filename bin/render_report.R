@@ -23,6 +23,8 @@ source(file.path(repo_dir, "R/locate_outputs.R"))
 source(file.path(repo_dir, "R/hmf.R"))
 # Only its constants are read here (option defaults); the template sources it again with its dependencies
 source(file.path(repo_dir, "R/pileup.R"))
+# Only for the SVVIEW_* defaults in --help
+source(file.path(repo_dir, "R/sv_view.R"))
 
 # ---- CLI argument parsing -----------------------------------------------
 option_list = list(
@@ -113,6 +115,13 @@ option_list = list(
   make_option("--pileup-max-mb", type = "character", default = as.character(PILEUP_MAX_MB),
               help = paste("Size budget (MB) of the embedded read views; variants past it keep their",
                            "read counts but no drawing (default: %default).")),
+  make_option("--sv-reads-max-svs", type = "character", default = as.character(SVVIEW_MAX_SVS),
+              help = paste("Most structural variants reads are extracted for (SV views; needs the alignments,",
+                           "but no --fasta unless they are CRAM), key findings first; --pileup none turns the",
+                           "SV read evidence off as well (default: %default).")),
+  make_option("--sv-reads-max-mb", type = "character", default = as.character(SVVIEW_MAX_MB),
+              help = paste("Size budget (MB) of the embedded SV read views; SVs past it keep their read",
+                           "counts but no drawing (default: %default).")),
   make_option("--version",     action = "store_true", default = FALSE,
               help = "Print the tool version and exit"),
   make_option("--output",      type = "character", default = NULL,
@@ -209,7 +218,10 @@ pileup = Filter(Negate(is.null), list(
   window       = pileup_num("pileup-window", 10, 500),
   max_reads    = pileup_num("pileup-max-reads", 10, 2000),
   max_variants = pileup_num("pileup-max-variants", 1, 100000),
-  max_mb       = pileup_num("pileup-max-mb", 0.01, 1000, integer = FALSE)
+  max_mb       = pileup_num("pileup-max-mb", 0.01, 1000, integer = FALSE),
+  # SV views (R/sv_view.R) share the alignments and the mode
+  sv_max_svs   = pileup_num("sv-reads-max-svs", 1, 100000),
+  sv_max_mb    = pileup_num("sv-reads-max-mb", 0.01, 1000, integer = FALSE)
 ))
 
 output     = if (!is.null(opt[["output"]])) opt[["output"]] else

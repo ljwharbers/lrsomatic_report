@@ -1,0 +1,181 @@
+// SV views (assets/js/sv_view.js): the `reads` evidence cell of the SV table and the rearrangement
+// panel under it (#sv-view-panel, templates/sections/_sv.qmd). The SVG carries classes only, never
+// colours, so every fill comes from these tokens and a theme switch needs no redraw. Light tokens
+// on :root, dark ones through the dark-mode mixin (which scopes to html).
+
+:root {
+  --svv-a:        #1f7a8c;   // kept side and breakpoint of end A
+  --svv-b:        #b8621b;   // of end B
+  --svv-chrom:    #dfe2e6;   // reference bar outside the kept side
+  --svv-gene:     #3b4a6b;   // intron line and exon boxes
+  --svv-junction: #1b1e22;
+  --svv-del:      #d6262b;   // deleted segment on the reference
+  --svv-dup:      #1f5fd1;   // duplicated segment on the reference
+  --svv-unknown:  #b9bdc4;   // unplaced sequence of a single breakend
+  --svv-inserted: #7b3fb0;
+  --svv-read-sup:   #d9480f; // read supporting the junction
+  --svv-read-ref:   #9aa0a8; // read running through a breakpoint untouched
+  --svv-read-other: #dcdfe4;
+  --svv-read-hp1:   #e0a458;
+  --svv-read-hp2:   #5fb3a5;
+  --svv-clip:       #1b1e22; // clipped alignment edge
+  --svv-reads-bg:   #f6f7f8;
+}
+
+@include dark-mode {
+  --svv-a:        #5cc7e0;
+  --svv-b:        #f0a35e;
+  --svv-chrom:    #3a3f47;
+  --svv-gene:     #9db0d8;
+  --svv-junction: #e8e6df;
+  --svv-del:      #ff6060;
+  --svv-dup:      #6b98ff;
+  --svv-unknown:  #6b7280;
+  --svv-inserted: #c08bf0;
+  --svv-read-sup:   #ff8a4c;
+  --svv-read-ref:   #7c838d;
+  --svv-read-other: #41464e;
+  --svv-read-hp1:   #c98f45;
+  --svv-read-hp2:   #4f9d90;
+  --svv-clip:       #f2f0ea;
+  --svv-reads-bg:   #23262b;
+}
+
+// ── The `reads` cell ──
+.svview-cell {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  &--none, &--na { color: var(--color-text-muted); }
+}
+.svview-cell__warn {
+  display: inline-block;
+  min-width: 1.05em;
+  padding: 0 0.25em;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.72rem;
+  text-align: center;
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  cursor: help;
+}
+
+.svview-hint { font-size: 0.85rem; color: var(--color-text-muted); margin: 0.2rem 0 0.5rem; }
+
+// ── Rows ──
+#sv-table table.dataTable tbody tr { cursor: pointer; }
+// The viewed row; the circos selection (.bnd-selected, report.scss) keeps its own left accent
+#sv-table table.dataTable tbody tr.svview-selected td { background: var(--color-primary-muted) !important; }
+#sv-table table.dataTable tbody tr.svview-selected td:first-child { box-shadow: inset 3px 0 0 var(--color-primary); }
+
+// ── Panel ──
+.svview-panel {
+  margin: 0.8rem 0 1.2rem;
+  padding: 0.7rem 0.9rem 0.6rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--card-radius);
+}
+.svview-panel[hidden] { display: none !important; }
+.svview-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+.svview-panel__title { font-weight: 600; font-size: 0.95rem; overflow-wrap: anywhere; }
+.svview-panel__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; font-size: 0.8rem; }
+.svview-panel__close {
+  font: inherit;
+  padding: 0.1rem 0.6rem;
+  color: var(--color-text);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.svview-panel__facts {
+  margin: 0.5rem 0 0.4rem;
+  padding-left: 1.1rem;
+  font-size: 0.86rem;
+  li { margin: 0.15rem 0; }
+}
+.svview-panel__hmf, .svview-panel__reads { color: var(--color-text-muted); }
+.svview-panel__figure { overflow-x: auto; }
+.svview-panel__caveat { margin: 0.3rem 0 0; font-size: 0.75rem; color: var(--color-text-muted); }
+.svview-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin-top: 0.3rem;
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+.svv-sw {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  border-radius: 2px;
+  vertical-align: -0.08em;
+  &.svv-a { background: var(--svv-a); }
+  &.svv-b { background: var(--svv-b); }
+  &.svv-exon { background: var(--svv-gene); }
+  &.svv-read--sup { background: var(--svv-read-sup); }
+  &.svv-read--ref { background: var(--svv-read-ref); }
+  &.svv-read--other { background: var(--svv-read-other); }
+  &.svv-read--hp1 { background: var(--svv-read-hp1); }
+  &.svv-read--hp2 { background: var(--svv-read-hp2); }
+  &.svv-read--hp0 { background: var(--svv-read-other); }
+  &.svv-clip { background: var(--svv-clip); width: 0.25em; }
+  &.svv-ins { background: var(--svv-inserted); width: 0.25em; }
+}
+
+// ── The drawing ──
+.svview-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  font-family: var(--font-sans, sans-serif);
+
+  text { fill: var(--color-text); font-size: 10.5px; }
+  .svv-head { font-size: 11.5px; font-weight: 700; }
+  .svv-sub, .svv-muted { fill: var(--color-text-muted); font-size: 10px; }
+  .svv-gene-name { font-size: 10.5px; font-style: italic; }
+  .svv-bp-label { font-size: 10px; font-weight: 600; }
+  text.svv-a { fill: var(--svv-a); }
+  text.svv-b { fill: var(--svv-b); }
+
+  .svv-chrom { fill: var(--svv-chrom); }
+  rect.svv-keep.svv-a, rect.svv-piece.svv-a { fill: var(--svv-a); }
+  rect.svv-keep.svv-b, rect.svv-piece.svv-b { fill: var(--svv-b); }
+  .svv-span { fill-opacity: 0.16; stroke-width: 1; stroke-dasharray: 3 2; }
+  .svv-span--del { fill: var(--svv-del); stroke: var(--svv-del); }
+  .svv-span--dup { fill: var(--svv-dup); stroke: var(--svv-dup); }
+  line.svv-bp { stroke-width: 1.4; stroke-dasharray: 4 2; }
+  line.svv-bp.svv-a { stroke: var(--svv-a); }
+  line.svv-bp.svv-b { stroke: var(--svv-b); }
+  .svv-junction { stroke: var(--svv-junction); stroke-width: 1.6; }
+  .svv-gene-line { stroke: var(--svv-gene); stroke-width: 1; }
+  .svv-exon { fill: var(--svv-gene); }
+  .svv-unknown { fill: var(--svv-unknown); fill-opacity: 0.6; stroke: var(--svv-unknown); stroke-dasharray: 3 2; }
+  .svv-inserted { fill: var(--svv-inserted); }
+
+  .svv-reads-bg { fill: var(--svv-reads-bg); }
+  .svv-read--sup { fill: var(--svv-read-sup); }
+  .svv-read--ref { fill: var(--svv-read-ref); }
+  .svv-read--other, .svv-read--hp0 { fill: var(--svv-read-other); }
+  .svv-read--hp1 { fill: var(--svv-read-hp1); }
+  .svv-read--hp2 { fill: var(--svv-read-hp2); }
+  .svv-read--lowmq { fill-opacity: 0.45; }
+  .svv-read--supp { stroke: var(--svv-clip); stroke-width: 0.4; stroke-dasharray: 2 1; }
+  .svv-clip { fill: var(--svv-clip); }
+  .svv-del { fill: var(--svv-clip); }
+  .svv-ins { fill: var(--svv-inserted); }
+}
+
+@media print {
+  .svview-hint, .svview-panel__controls { display: none !important; }
+  .svview-panel { break-inside: avoid; }
+}
