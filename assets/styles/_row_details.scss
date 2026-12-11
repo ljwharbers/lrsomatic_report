@@ -1,0 +1,159 @@
+// Row buttons and the row details panel (assets/js/row_details.js): the first column of a table
+// rendered with class "has-row-actions" (templates/sections/_smallvariants.qmd), and the
+// <section class="row-details"> under it (row_details_panel(), R/utils.R). Table-agnostic, so
+// the SV table can use the same classes. Tokens on :root, dark ones through the dark-mode mixin.
+
+:root {
+  --row-details-accent: #a9781a;   // selected-row frame; ochre, apart from the read view's teal
+  --row-details-na:     #9aa0a6;   // the dash of an empty value
+}
+
+@include dark-mode {
+  --row-details-accent: #d6a23c;
+  --row-details-na:     #6a6f76;
+}
+
+// ── The buttons column ──
+// Compact, and no taller than a line of cell text: Scroller assumes every row has one height
+table.dataTable tbody tr td.row-actions {
+  width: 1%;
+  white-space: nowrap;
+  padding-left: 6px !important;
+  padding-right: 4px !important;
+}
+// report.scss sets the first cell's weight for the gene symbol, which now sits second
+table.has-row-actions tbody tr td.row-actions + td { font-weight: 500; }
+.row-btns {
+  display: inline-flex;
+  gap: 3px;
+  vertical-align: middle;
+}
+.row-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.15rem;
+  margin: -0.1rem 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+
+  svg { display: block; }
+  &:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); }
+  &:disabled { opacity: 0.4; cursor: default; }
+  &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+  &[aria-expanded="true"] {
+    border-color: var(--row-details-accent);
+    color: var(--row-details-accent);
+  }
+}
+
+// The buttons column is neither searchable nor sortable; DT still draws a disabled filter box
+// above it, which would read as a broken filter
+table.has-row-actions thead tr:last-child td:first-child > * { display: none !important; }
+
+// ── Selected row: a frame in the accent, apart from the read view's teal fill and stripe ──
+table.dataTable tbody tr.row-details-selected > td {
+  box-shadow: inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
+}
+table.dataTable tbody tr.row-details-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--row-details-accent), inset 0 1px 0 var(--row-details-accent),
+              inset 0 -1px 0 var(--row-details-accent);
+}
+// Both open on one row: the read view's stripe outside, the details frame inside
+#snv-table table.dataTable tbody tr.pileup-selected.row-details-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-primary), inset 6px 0 0 var(--row-details-accent),
+              inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
+}
+
+// ── Panel ──
+.row-details {
+  margin: 0.8rem 0 1.2rem;
+  padding: 0.7rem 0.9rem 0.8rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--row-details-accent);
+  border-radius: var(--card-radius);
+
+  &:focus { outline: none; }
+}
+.row-details[hidden] { display: none !important; }
+
+.row-details__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  margin-bottom: 0.6rem;
+}
+.row-details__title {
+  font-size: 0.95rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+
+  code { font-size: 0.78rem; color: var(--color-text-muted); }
+}
+.row-details__sub { font-family: var(--font-mono); font-size: 0.85rem; }
+.row-details__controls { display: flex; gap: 0.35rem; }
+.row-details__btn {
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 0.8rem;
+  cursor: pointer;
+
+  &:hover { border-color: var(--color-primary); }
+  &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+}
+
+.row-details__body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.6rem 1.4rem;
+}
+.row-details__group-title {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 0.15rem;
+  margin-bottom: 0.3rem;
+}
+.row-details__list { margin: 0; }
+.row-details__item {
+  display: grid;
+  grid-template-columns: minmax(7rem, 40%) 1fr;
+  gap: 0 0.6rem;
+  padding: 0.08rem 0;
+  font-size: 0.8rem;
+
+  dt { font-weight: 500; color: var(--color-text-muted); }
+  dd { margin: 0; font-family: var(--font-mono); font-size: 0.78rem; overflow-wrap: anywhere; }
+}
+.row-details__na { color: var(--row-details-na); }
+
+// ── Print: an open panel prints without its controls; the buttons column does not print ──
+@media print {
+  .row-details {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-color: #bbb;
+    border-left-color: #555;
+  }
+  .row-details__controls { display: none !important; }
+  table.dataTable th.row-actions, table.dataTable td.row-actions,
+  table.has-row-actions thead tr:last-child td:first-child { display: none !important; }
+}

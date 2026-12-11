@@ -17,8 +17,41 @@ if (!is.null(variant_embed) && nrow(variant_embed) > 0) {
     after = intersect(c("dp", "VAF%", "alt"), names(dt_display))[1]
     setcolorder(dt_display, "reads", after = after)
   }
+  # Row buttons (details, and the read view when there are read views): an empty first column whose render draws them (col_defs below). Empty in the sidecar too, so "Show all" rows get null here, which the render ignores
+  dt_display[, actions := NA_character_]
+  setcolorder(dt_display, "actions")
   # The panel filter reads the symbol column by name, not by a hard-coded position.
   js_global("SNV_COLS", js_col_index_map(names(dt_display)))
+  # Details panel (assets/js/row_details.js): the columns grouped and labelled; any column not named here is listed under "Other"
+  js_global("SNV_DETAIL_GROUPS", detail_groups_js(snv_detail_groups(names(dt_display))))
+  cat(r"--(<script>
+(window.rowDetailsQueue = window.rowDetailsQueue || []).push({
+  tableId: "snv-table",
+  cols: function () { return window.SNV_COLS; },
+  groups: function () { return window.SNV_DETAIL_GROUPS; },
+  // One row is one variant in one gene, so the gene is part of the key
+  keyColumns: ["symbol", "chrom", "pos", "ref", "alt"],
+  // Cell values arrive HTML-escaped (DT; full_table.js for Show all), so they are inserted as they are
+  title: function (row, cols) {
+    var v = function (n) {
+      var x = cols[n] === undefined ? null : row[cols[n]];
+      return x === null || x === undefined || x === "" ? "" : String(x);
+    };
+    var change = v("hgvsp") || v("hgvsc") || v("consequence");
+    var locus = v("chrom") && v("pos") ? v("chrom") + ":" + Number(v("pos")).toLocaleString("en-US") +
+                (v("ref") || v("alt") ? " " + v("ref") + "&gt;" + v("alt") : "") : "";
+    return "<strong>" + (v("symbol") || "—") + "</strong>" +
+           (change ? ' <span class="row-details__sub">' + change + "</span>" : "") +
+           (locus ? " <code>" + locus + "</code>" : "");
+  },
+  links: { clinvar_id: "clinvar", dbsnp: "dbsnp", cosmic: "cosmic" },
+  // The reads cell's own text and warnings (assets/js/pileup.js); null without read views
+  render: { reads: function (row) { return window.pileupCell ? window.pileupCell(row, "display") : null; } },
+  exclude: ["actions"],
+  actions: { "row-btn--reads": function (tr) { if (window.pileupOpenRow) window.pileupOpenRow(tr); } }
+});
+</script>
+)--")
 
   # Tickbox facet values for the SNV table (see js_facet_defs() in R/utils.R), built from the display frame so names match SNV_COLS; the requested list is published too, since knitr swallows the omission message. The prediction-class columns exist only when the VEP run carried them, and js_facet_defs() skips the absent ones
   snv_facet_cols = c("consequence", "impact", "callers",
@@ -80,7 +113,29 @@ if (is.null(variant_table) || n_full_sv == 0) {
   # c./p. notation: clipped to the column with the full string as the cell's title. Listed before the "_all" entry, which would otherwise win the className
   hgvs_idx = match(c("hgvsc", "hgvsp"), names(dt_display)) - 1L
   hgvs_idx = hgvs_idx[!is.na(hgvs_idx)]
+  # Row buttons, first so its className beats "_all". Constant markup apart from the read-view button's state, which comes from the row alone (window.pileupViewState, assets/js/pileup.js): DT renders a cell once per <tr>, and pileup.js re-renders every created row once it has loaded. Every other type is "", so the column sorts, filters and exports as nothing
+  actions_idx = match("actions", names(dt_display)) - 1L
+  snv_has_reads = identical(PILEUP$status, "ok")
+  actions_render = JS(paste0(r"--(function (d, type, row) {
+  if (type !== "display") return "";
+  var html = '<button type="button" class="row-btn row-btn--details" title="All details for this variant"' +
+    ' aria-label="Show all details for this variant" aria-expanded="false">' +
+    '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">' +
+    '<path fill="currentColor" d="M1 2.5h3v3H1zM6 3h9v2H6zM1 6.5h3v3H1zM6 7h9v2H6zM1 10.5h3v3H1zM6 11h9v2H6z"/></svg></button>';)--",
+    if (snv_has_reads) r"--(
+  var st = window.pileupViewState ? window.pileupViewState(row) : null;
+  var ok = !!(st && st.ok), why = st ? st.why : "Read views are still loading";
+  why = String(why).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  html += '<button type="button" class="row-btn row-btn--reads" title="' + why + '"' +
+    ' aria-label="' + (ok ? "Open the read view for this variant" : why) + '"' + (ok ? "" : " disabled") + '>' +
+    '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">' +
+    '<path fill="currentColor" d="M1 2h10v2.5H1zM4 6.75h11v2.5H4zM2 11.5h9V14H2z"/></svg></button>';)--",
+    r"--(
+  return '<span class="row-btns">' + html + '</span>';
+})--"))
   col_defs = c(
+    list(list(targets = actions_idx, title = "", orderable = FALSE, searchable = FALSE,
+              className = "row-actions", render = actions_render)),
     if (length(hgvs_idx) > 0) list(list(
       targets = as.list(hgvs_idx), className = "dt-left snv-hgvs",
       createdCell = JS("function(td) { if (td.textContent) td.title = td.textContent; }"))),
@@ -140,17 +195,24 @@ if (is.null(variant_table) || n_full_sv == 0) {
                       "}"))))
   }
 
+  snv_exp_opts = list(orthogonal = "export",
+                      columns = as.list(setdiff(seq_len(ncol(dt_display)) - 1L, actions_idx)))
+
   snv_dt = DT::datatable(
     dt_display,
     rownames    = FALSE,
-    # Row clicks open the read view (assets/js/pileup.js), which keeps its own selection: Scroller recycles <tr> nodes
+    # Row clicks open the read view (assets/js/pileup.js), which keeps its own selection: Scroller recycles <tr> nodes; the details panel keeps its own the same way (assets/js/row_details.js)
     selection   = "none",
     filter      = "top",
     elementId   = "snv-table",
+    # has-row-actions: the stylesheet hides the first column's (disabled) filter box and, in print, the buttons column
+    class       = "display has-row-actions",
     extensions  = c("Buttons", "Scroller"),
     options     = list(
       dom        = "Bfrtip",
-      buttons    = c("copy", "csv"),
+      # Every column but the buttons; "export" falls through every render here to the plain value (the reads render gives its text form)
+      buttons    = list(list(extend = "copy", exportOptions = snv_exp_opts),
+                        list(extend = "csv",  exportOptions = snv_exp_opts)),
       scrollX    = TRUE,
       scrollY    = "400px",
       scroller   = TRUE,
@@ -306,7 +368,8 @@ if (is.null(variant_table) || n_full_sv == 0) {
     )
   }
 
-  tagList(slim_note, pileup_hint(PILEUP), snv_dt, pileup_panel(PILEUP), footnote, pileup_footnote(PILEUP), ann_note)
+  tagList(slim_note, pileup_hint(PILEUP), snv_dt, row_details_panel("snv-table"), pileup_panel(PILEUP),
+          footnote, pileup_footnote(PILEUP), ann_note)
 }
 ```
 

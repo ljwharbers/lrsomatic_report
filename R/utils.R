@@ -542,6 +542,27 @@ js_object = function(keys, values) {
   paste0("{", paste0(js_string(keys), ":", js_string(values), collapse = ","), "}")
 }
 
+# Details-panel groups (snv_detail_groups() and its SV twin) as the JS literal
+# assets/js/row_details.js reads: [{"label":..,"columns":[{"name":..,"label":..},..]},..].
+# Through js_string(), since a label may be anything; "[]" when there is no group
+detail_groups_js = function(groups) {
+  if (is.null(groups) || length(groups) == 0) return("[]")
+  ents = vapply(groups, function(g) {
+    cols = g$columns
+    cs = if (is.null(cols) || nrow(cols) == 0) "" else
+      paste0("{\"name\":", js_string(cols$name), ",\"label\":", js_string(cols$label), "}", collapse = ",")
+    paste0("{\"label\":", js_string(g$label), ",\"columns\":[", cs, "]}")
+  }, character(1))
+  paste0("[", paste(ents, collapse = ","), "]")
+}
+
+# The host assets/js/row_details.js fills for the table whose widget id is `table_id`, placed
+# directly under that table. Found by its data-table attribute, so it needs no id of its own
+row_details_panel = function(table_id) {
+  htmltools::tags$section(class = "row-details", `data-table` = table_id, hidden = NA,
+                          `aria-live` = "polite", `aria-label` = "Row details")
+}
+
 # VEP impact severity order, as used by the styleEqual() palettes
 IMPACT_LEVELS = c("HIGH", "MODERATE", "LOW", "MODIFIER")
 

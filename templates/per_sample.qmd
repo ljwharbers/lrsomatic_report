@@ -135,6 +135,8 @@ vaf_prov = vaf_provenance(outputs$somatic_vaf_vcf, sample_dir, sample_id = param
 
 # variant_table is the FULL table: TMB, n_vaf, n_multi, header counts and the overview read it
 variant_table = build_variant_table(vep_data, vaf_data, roles = GENE_ROLES)
+# Predicted-pathogenicity order (R/parse_smallvariants.R), before slimming and the sidecar, so the embedded rows, the sidecar and "Show all" share it; the DT is given no `order` of its own
+variant_table = order_variants_by_pathogenicity(variant_table, chromosomes)
 tmb_info = compute_tmb(variant_table)
 
 # Small-variant counts (SNV vs indel) for the header card. NB: "sv" = small variants here,
@@ -634,6 +636,11 @@ inline_js(file.path(params$repo_dir, "assets/js/key_findings.js"))
 ```{r full-table-js, results='asis'}
 # Download / show-all for the embedded full small-variant table; after facet_filter.js, whose reload hook it calls
 inline_js(file.path(params$repo_dir, "assets/js/full_table.js"))
+```
+
+```{r row-details-js, results='asis'}
+# Row details panels (the details button in a table's first column); tables register through window.rowDetailsQueue from their own section, before or after this runs
+inline_js(file.path(params$repo_dir, "assets/js/row_details.js"))
 ```
 
 ```{r pileup-js, results='asis', eval=identical(PILEUP$status, "ok")}

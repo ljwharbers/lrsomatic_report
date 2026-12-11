@@ -113,6 +113,18 @@
       ? "Site lies in " + (/^(8|11|18)/.test(String(rep)) ? "an " : "a ") + rep + "-bp homopolymer — indel calls here are error-prone." : "";
   }
 
+  // Whether a row's read-view button can draw reads: {ok, why} from its PILEUP_INDEX entry (null = no
+  // entry). `why` is the button's tooltip. Counts without a drawing (no blob: size budget or
+  // --pileup key) still disable it; clicking the row shows those counts
+  function viewAvailability(e) {
+    if (!e) return { ok: false, why: "No read view: reads were not extracted for this variant" };
+    if (Number(e.status) !== 1) return { ok: false, why: "No read view: read extraction failed for this variant" };
+    if (!Number(e.blob)) {
+      return { ok: false, why: "No read view embedded for this variant (size budget or --pileup mode); click the row for its read counts" };
+    }
+    return { ok: true, why: "Show the reads around this variant" };
+  }
+
   // The `reads` cell: {text (filter/export), html (display), warn: [sentences], sort: alt fraction or -1}
   function fmtEvidence(e, hasNormal) {
     if (!e) {
@@ -584,7 +596,7 @@
               runDrawn: runDrawn, COLOUR_BY: COLOUR_BY, ORDER_BY: ORDER_BY,
               blobSupported: blobSupported, modCodes: modCodes, tickedCodes: tickedCodes,
               modStatusNote: modStatusNote, readMods: readMods, modClass: modClass, modNote: modNote,
-              MOD_LABEL: MOD_LABEL };
+              MOD_LABEL: MOD_LABEL, viewAvailability: viewAvailability };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -610,6 +622,15 @@
       return type === "display" ? f.html : numeric ? f.sort : f.text;
     } catch (err) {
       return numeric ? -1 : "";
+    }
+  };
+  // The read-view button of the row buttons column (_smallvariants.qmd): {ok, why}, or null before PILEUP_INDEX exists. Pure in the row, like pileupCell, since DT renders a cell once per <tr>
+  window.pileupViewState = function (row) {
+    try {
+      if (!window.PILEUP_INDEX) return null;
+      return viewAvailability(evidenceFor(rowKey(row, window.SNV_COLS)).entry);
+    } catch (err) {
+      return null;
     }
   };
   window.pileupOpen = function (key) { if (window.PILEUP_INDEX && key) open(String(key), null); };
@@ -1110,6 +1131,10 @@
     var p = document.getElementById("pileup-panel");
     if (key === state.key && p && !p.hidden) close(false); else open(key, d);
   }
+  // The read-view button (row buttons column) goes through here: the same toggle as a row click
+  window.pileupOpenRow = function (tr) {
+    if (window.PILEUP_INDEX && tr && tr.closest && tr.closest("#snv-table tbody")) activateRow(tr);
+  };
   document.addEventListener("click", function (e) {
     if (!window.PILEUP_INDEX || !e.target.closest) return;
     var tr = e.target.closest("#snv-table tbody tr");
