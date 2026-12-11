@@ -220,6 +220,25 @@ test_that("a known pair is placed on exons and phase-checked", {
   expect_equal(nrow(hmf_fusions(sv_row("b3", "chr22", 1350L, -1L, "chr12", 1350L, 1L), hmf_res())), 0L)
 })
 
+test_that("a mixed-orientation Severus pair reaches the fusion matcher the way its reads lie", {
+  # Severus writes the ALT brackets of a +- junction with the two roles exchanged; STRANDS is right. Read by
+  # the brackets this EWSR1-ATF1 junction is the b3 case above (ATF1 as the 5' partner, no fusion)
+  v = tempfile(fileext = ".vcf")
+  on.exit(unlink(v))
+  rec = function(chrom, pos, id, alt, mate)
+    paste(chrom, pos, id, "N", alt, "60", "PASS", sprintf("SVTYPE=BND;MATE_ID=%s;STRANDS=-+", mate), "GT:VAF", "0/1:0.3", sep = "\t")
+  writeLines(c("##fileformat=VCFv4.2", "##source=Severus_test",
+               paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"), collapse = "\t"),
+               rec("chr12", 1350, "severus_BND9_1", "N[chr22:1350[", "severus_BND9_2"),
+               rec("chr22", 1350, "severus_BND9_2", "]chr12:1350]N", "severus_BND9_1")), v)
+  sv = parse_sv_vcf(v, "severus")
+  expect_equal(sv[, .(chrom_a, orient_a, chrom_b, orient_b)],
+               data.table(chrom_a = "chr12", orient_a = -1L, chrom_b = "chr22", orient_b = 1L))
+  sv[, `:=`(caller = "severus", gene_a = NA_character_, gene_b = NA_character_)]
+  fu = hmf_fusions(sv, hmf_res())
+  expect_equal(fu[, .(five_gene, three_gene, reported)], data.table(five_gene = "EWSR1", three_gene = "ATF1", reported = TRUE))
+})
+
 test_that("a promiscuous 3' partner fuses with any gene, within its exon range", {
   # EML4 (+) intron 2 -> ALK (-) intron 2, so ALK's exon 3: inside the 3;4 range
   fu = hmf_fusions(sv_row("p1", "chr2", 1350L, 1L, "chr2", 5450L, 1L), hmf_res())
