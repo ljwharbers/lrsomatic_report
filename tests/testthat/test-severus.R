@@ -559,3 +559,15 @@ test_that("--circos-sv-* in report.scss mirrors SV_COLOURS", {
   for (nm in names(SV_COLOURS))
     expect_equal(declared(tolower(nm)), tolower(unname(SV_COLOURS[[nm]])), info = nm)
 })
+
+test_that("Severus breakend pairs take their orientation from STRANDS, by record order", {
+  # `]p]N` on a +- junction: by the specification own -1 / partner +1, by STRANDS (and the reads) the reverse
+  alt = c("]chr7:500]N", "N[chr7:100[", "N]chr3:9]", "]chr3:9]N")
+  ids = c("severus_BND1_1", "severus_BND1_2", "severus_BND2_1", "odd_id")
+  ori = .sv_orientation_strands(.sv_orientation(alt, rep("BND", 4)), ids, rep("BND", 4), c("+-", "+-", "++", "+-"))
+  expect_equal(ori$own,     c(1L, -1L, 1L, -1L))
+  expect_equal(ori$partner, c(-1L, 1L, 1L, 1L))
+  # No STRANDS: the ALT reading stands
+  keep = .sv_orientation_strands(.sv_orientation(alt, rep("BND", 4)), ids, rep("BND", 4), rep(NA_character_, 4))
+  expect_equal(keep$own, c(-1L, 1L, 1L, -1L))
+})

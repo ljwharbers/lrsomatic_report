@@ -79,6 +79,9 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   sv_display = copy(sv_table)
   # Populated client-side by the panel filter (svPanelHits()), including on load
   sv_display[, panel_hit := ""]
+  # Read evidence (R/sv_view.R): an empty column the browser fills from window.SV_VIEW_INDEX by id
+  sv_has_reads = identical(SVVIEW$reads$status, "ok")
+  if (sv_has_reads) sv_display[, reads := ""]
   # Readable locus/size/gene columns; the raw bedpe columns stay (hidden, exported, read by the JS). See sv_display_columns()
   sv_display = cbind(sv_display, sv_display_columns(sv_display, chromosomes))
   # Roles of the breakend genes (GENE_ROLES, setup chunk). Added here rather than in the section
@@ -93,7 +96,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   sv_padfoot_cols = intersect(PADFOOT_COLS, names(sv_display))
   setcolorder(sv_display, intersect(c("id", "panel_hit", "svclass", "svtype",
                                       "locus", "size", "genes", "role",
-                                      "vaf", "support", "filter", "wl_rescue",
+                                      "vaf", "support", "reads", "filter", "wl_rescue",
                                       "consequence", "impact",
                                       sv_padfoot_cols, "caller"), names(sv_display)))
   js_global("SV_COLS", js_col_index_map(names(sv_display)))
@@ -216,6 +219,12 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   # `role` exists only when some embedded list carries roles
   if ("role" %in% names(sv_display))
     col_defs = c(col_defs, list(list(targets = idx0("role"), render = role_render)))
+  # Read evidence per row, e.g. "T 18 · 21/30 ref · HP2 · N 0" (svReadsCell() in assets/js/sv_view.js); sorts on the supporting reads
+  if (sv_has_reads)
+    col_defs = c(col_defs, list(list(targets = idx0("reads"), searchable = FALSE, render = JS(
+      "function(d, type, row) {",
+      "  return window.svReadsCell ? window.svReadsCell(row, type) : (type === 'display' ? '' : d);",
+      "}"))))
 
   dtbl = DT::datatable(
     sv_display,
@@ -260,8 +269,14 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "padfoot_impact", target = "cell",
                            backgroundColor = DT::styleEqual(pf_high, rep("#fee2e2", length(pf_high))))
   }
-  dtbl
+  # The view opens under the table on a row click (assets/js/sv_view.js)
+  tagList(sv_view_hint(SVVIEW), dtbl, sv_view_panel())
 }
+```
+
+```{r sv-view-data, results='asis', eval=!is.null(sv_table) && nrow(sv_table) > 0}
+# SV views (R/sv_view.R): gene models for the schematics, and with read evidence the counts per SV and one compressed read view each in an inert element
+cat(sv_view_scripts(SVVIEW))
 ```
 
 ```{r sv-bnd-circos-js, results='asis'}
@@ -584,13 +599,13 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
                                                    "draw, so the %s whitelist-rescued breakends have no arc."),
                                              fmt_n(bnd_rescued_left_out)))
 
-  table_details(
+  tagList(sv_view_footnote(SVVIEW), table_details(
     summary = "How these rows and this plot are built",
     HTML(paste(
       sprintf("%s row%s, one per rearrangement — both callers write each side of a breakend as its own record, and mate pairs are collapsed here.",
               fmt_n(nrow(sv_table)), if (nrow(sv_table) == 1) "" else "s"),
       paste0(annot_note, "<br>"), locus_note, role_note, mane_note, panel_note, circos_note))
-  )
+  ))
 }
 ```
 

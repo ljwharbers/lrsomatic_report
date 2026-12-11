@@ -262,3 +262,17 @@ test_that("--output creates a missing directory up front, and aborts early when 
   expect_false(any(grepl("ERROR", out, fixed = TRUE)))
   expect_length(render_work_dirs(), 0)
 })
+
+test_that("the SV read-view caps are validated before anything renders", {
+  d = tempfile("sample"); dir.create(d)
+  for (bad in list(c("--sv-reads-max-svs", "0"), c("--sv-reads-max-svs", "many"), c("--sv-reads-max-mb", "0"))) {
+    out = run_cli("--sample-dir", d, "--sex", "male", bad)
+    expect_equal(attr(out, "status"), 1L, info = paste(bad, collapse = " "))
+    expect_true(any(grepl(bad[1], out, fixed = TRUE)), info = paste(bad, collapse = " "))
+  }
+  # Accepted values reach the last check before the render
+  out = run_cli("--sample-dir", d, "--sex", "male", "--sv-reads-max-svs", "25", "--sv-reads-max-mb", "0.5", no_such_panel)
+  expect_true(any(grepl("no_such_panel_xyz", out, fixed = TRUE)))
+  help = suppressWarnings(system2("Rscript", c(render_report, "--help"), stdout = TRUE, stderr = TRUE))
+  for (flag in c("--sv-reads-max-svs", "--sv-reads-max-mb")) expect_true(has_flag(help, flag), info = flag)
+})

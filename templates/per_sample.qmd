@@ -63,6 +63,7 @@ for (f in section_files(file.path(repo_dir, "R/sections"))) {
 source(file.path(repo_dir, "R/key_findings.R"))
 source(file.path(repo_dir, "R/hmf.R"))
 source(file.path(repo_dir, "R/pileup.R"))
+source(file.path(repo_dir, "R/sv_view.R"))
 
 outputs = params$outputs
 sample_id = params$sample_id
@@ -203,6 +204,9 @@ OVERVIEW = build_overview(variant_table, SECTION_DATA, all_panels, ascat_pp, tmb
 PILEUP = if (!is.null(params$pileup))
            build_pileups(variant_table, all_panels, OVERVIEW$findings, params$pileup, ctx) else
            pileup_off("off", "not requested")
+
+# SV views (R/sv_view.R): gene models for the rearrangement schematics (always) and, when alignments are found, the reads at the breakpoints. After the overview for the same reason; never stops the render
+SVVIEW = build_sv_views(sv_table, all_panels, OVERVIEW$findings, HMF, params$pileup, ctx)
 
 # Genome circos, after the overview: its driver labels are the overview's tier 1-2 findings
 # (circos_driver_rows() in R/key_findings.R). Drawn to a temp SVG that sections/_circos.qmd
@@ -639,6 +643,11 @@ inline_js(file.path(params$repo_dir, "assets/js/full_table.js"))
 ```{r pileup-js, results='asis', eval=identical(PILEUP$status, "ok")}
 # Read views: the reads column, row clicks and the drawing; reads window.PILEUP_INDEX and #pileup-data (sections/_pileup.qmd)
 inline_js(file.path(params$repo_dir, "assets/js/pileup.js"))
+```
+
+```{r sv-view-js, results='asis', eval=!is.null(sv_table) && nrow(sv_table) > 0}
+# SV views: the rearrangement panel, row clicks and the reads cell; reads window.SV_VIEW_* (sections/_sv.qmd)
+inline_js(file.path(params$repo_dir, "assets/js/sv_view.js"))
 ```
 
 ```{r circos-drivers-js, results='asis'}

@@ -101,6 +101,27 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
   list(own = own, partner = partner)
 }
 
+# Severus breakend pairs: orientation from INFO/STRANDS, not from the ALT brackets. STRANDS names
+# the junction in record order (first character the `_1` record's side, second the `_2`
+# record's; `+` = the retained sequence ends at the breakend), and it is what the reads show.
+# Severus 1.6 writes the brackets with the two roles exchanged -- its own side in the bracket
+# direction, the partner's in the position of the base -- so `]p]N` on a `+-` junction reads,
+# by the VCF specification, as the opposite orientation on both sides. Same-orientation
+# junctions (`++`, `--`) are unaffected; of 18 `+-`/`-+` pairs in COLO829-ONT the split reads
+# were on the STRANDS side for all 18 and on the bracket side for none (CCS15-PB: 27 of 27, and
+# 3 with a reciprocal junction as well). A record without a two-character STRANDS or a `_1`/`_2`
+# id keeps the ALT reading
+.sv_orientation_strands = function(ori, id, svtype, strands) {
+  ok = svtype %in% BND_SVTYPES & !is.na(strands) & grepl("^[-+][-+]$", strands) & grepl("_[12]$", id)
+  if (!any(ok)) return(ori)
+  first = grepl("_1$", id[ok])
+  val = function(ch) ifelse(ch == "+", 1L, -1L)
+  s1 = val(substr(strands[ok], 1, 1)); s2 = val(substr(strands[ok], 2, 2))
+  ori$own[ok]     = ifelse(first, s1, s2)
+  ori$partner[ok] = ifelse(first, s2, s1)
+  ori
+}
+
 # Per-caller VCF dialect. Both callers write one record per breakend and link mates by an
 # INFO key, but they disagree on its name, on where the allele fraction and read support live,
 # and on whether a deletion is a DEL record at all (SAVANA writes every rearrangement as a BND
@@ -112,10 +133,11 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
 #   support_format  FORMAT key for supporting reads (Severus DV), or NA
 #   support_info    INFO key for it (SAVANA TUMOUR_READ_SUPPORT), or NA
 #   orientation     INFO key typing same-chromosome BND pairs (see SV_ORIENTATION_TYPES), or NA
+#   strands_by_suffix  TRUE: breakend orientation from INFO/STRANDS (.sv_orientation_strands())
 SV_CALLER_DIALECTS = list(
   severus = list(mate_key = "MATE_ID", vaf_format = "VAF", vaf_info = NA_character_,
                  support_format = "DV", support_info = NA_character_,
-                 orientation = NA_character_),
+                 orientation = NA_character_, strands_by_suffix = TRUE),
   savana  = list(mate_key = "MATEID", vaf_format = NA_character_, vaf_info = "TUMOUR_AF",
                  support_format = NA_character_, support_info = "TUMOUR_READ_SUPPORT",
                  orientation = "BP_NOTATION")
@@ -187,7 +209,9 @@ parse_sv_vcf = function(vcf_file, caller = "severus") {
   dt[, mate_id := .info_val(INFO, d$mate_key)]
 
   # Orientation of this record's side and its partner's (.sv_orientation())
-  ori = .sv_orientation(dt$ALT, dt$SVTYPE, .info_val(dt$INFO, "STRANDS"))
+  strands = .info_val(dt$INFO, "STRANDS")
+  ori = .sv_orientation(dt$ALT, dt$SVTYPE, strands)
+  if (isTRUE(d$strands_by_suffix)) ori = .sv_orientation_strands(ori, dt$ID, dt$SVTYPE, strands)
   dt[, `:=`(orient_a = ori$own, orient_b = ori$partner)]
 
   # Group mates on the unordered {ID, MATE_ID} pair (fallback for a breakend: shared `_1`/`_2`

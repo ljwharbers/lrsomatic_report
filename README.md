@@ -52,6 +52,9 @@ In page order:
 - **Structural variants** — one row per rearrangement from **Severus** and, where it ran,
   **SAVANA** (listed side by side, never merged), with VEP breakend genes, **Padfoot**
   annotations, a breakend circos that follows the table filter, and **ReConPlot** figures (in a block that is collapsed until you open it).
+  Clicking a row opens its **SV view**: a schematic of which side of each breakpoint is kept and
+  how the kept pieces are joined, with the exons on them, and, when alignments are available,
+  the reads at the breakpoints (see [SV views](#sv-views)).
 - **QC details** — mosdepth coverage, samtools flagstat, cramino read statistics and WhatsHap
   phasing statistics (germline).
 
@@ -121,6 +124,10 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --pileup-max-reads  Reads drawn per sample in a read view (default: 150).
 --pileup-max-variants  Most variants reads are extracted for (default: 1000).
 --pileup-max-mb   Size budget of the embedded read views, MB (default: 2).
+--sv-reads-max-svs  Most SVs reads are extracted for (SV views), key findings first
+                  (default: 300). Needs the alignments but no --fasta, unless they are CRAM;
+                  --pileup none turns the SV read evidence off as well.
+--sv-reads-max-mb  Size budget of the embedded SV read views, MB (default: 1).
 --output          Output HTML path  (default: <sample-id>_report.html in current dir); a
                   missing directory is created. The small-variant TSV is written to the same
                   directory; if a render writes none, an older <sample-id>_small_variants.tsv.gz
@@ -336,7 +343,8 @@ No call is dropped: a **Show** switch above the copy-number and fusion tables tu
 (ASCAT, Wakhan, Severus SV, SAVANA SV; Severus, SAVANA) off and on in the browser.
 
 **Fusions** (`--hmf-known-fusions`). Each SV — Severus and SAVANA separately — is placed on
-canonical transcripts using its breakend orientation (from the VCF bracket notation): a gene is
+canonical transcripts using its breakend orientation (from the VCF bracket notation; for a
+Severus breakend pair from `INFO/STRANDS`, see [SV views](#sv-views)): a gene is
 the 5′ partner when its strand equals the orientation; a 5′ breakend must lie inside its gene, a
 3′ one inside or upstream of a coding gene with at least two exons, and not in its 3′UTR. As in
 LINX: breakend in intron *k* → fused exon *k* on the 5′ side, *k* + 1 on the 3′ side; a 3′
@@ -834,6 +842,131 @@ flanking sequence can still reveal germline variants, so treat a report with rea
 you would the alignments' region around each reported variant. `--pileup none` leaves them
 out.
 
+## SV views
+
+Clicking a row of the structural-variant table opens a panel under it (clicking the row again,
+or *Close*, shuts it; the row's arc on the breakend circos is toggled by the same click, as
+before). The panel has two parts, and the first needs nothing but the caller's VCF, so it is
+in every report.
+
+**The schematic.** *Reference* shows each breakpoint on its chromosome with the gene models
+there, the side that is kept shaded (end A in one colour, end B in another). *Result* shows the
+kept pieces joined: the left piece ends at the junction and the right piece starts there, and a
+piece whose kept side points the other way is drawn reversed and labelled so, its genes'
+arrows mirrored with it. A deletion is the join of its two flanks, a tandem duplication the
+join of the segment's end to its start, an insertion a block of the called length between the
+two flanks, a single breakend a join to "unplaced sequence". The sentences above the drawing
+say the same in words: which side of each breakpoint is kept, where the breakpoint falls in a
+gene (exon or intron number), which whole exons lie on the kept side, which exons lie inside a
+deleted or duplicated segment, and, when a breakpoint falls in a gene on each side, whether the
+two genes read in the same direction across the junction and which comes first.
+
+What it deliberately does not do:
+
+- **It never guesses an orientation.** Orientation is `orient_a` / `orient_b` of the SV table:
+  +1 when the kept sequence ends at the breakpoint, −1 when it starts there. An insertion has
+  none, nor has an inversion whose `STRANDS` does not state one, nor a row from the
+  gene-annotated TSV fallback; those are drawn as loci only, with no *Result*, and the text says
+  the caller did not state which side is kept. A deletion or duplication is oriented by its type.
+- **It states no reading frame**, and does not use the words 5′ and 3′. When
+  `--hmf-known-fusions` is given and HMF's rules call a fusion on that SV, that call is quoted
+  beside the sentences, labelled as HMF's.
+- **One junction per row.** The reciprocal junction of a balanced rearrangement is its own row.
+- It is not to scale between loci (each lane states how much it shows), and the gene models are
+  the bundled one transcript per gene (MANE Select, else Ensembl canonical, else longest CDS),
+  matched by position: not necessarily the transcript another annotation is on. At most three
+  models are drawn per breakpoint, the row's own annotated genes first; the text counts the
+  rest. For a deletion, duplication or inversion the models looked up are those in the span and
+  within 35 % of its length either side (at least 10 kb), which is as far as the drawing
+  reaches; those only in that proportional flank come after every model in or beside the span. Models are embedded for as many rows as fit in 300 kB, key findings first; a row past
+  that is drawn without exons.
+
+**Severus breakend orientation comes from `INFO/STRANDS`.** Severus (seen in 1.6) writes the
+ALT brackets of a breakend pair with the two roles exchanged, so that a `+-` or `-+` junction
+read by the VCF specification comes out with both sides inverted. `STRANDS` (first character
+the `_1` record, second the `_2` record; `+` = the kept sequence ends at the breakend) is what
+the reads show: on COLO829-ONT every one of 18 such pairs had its split reads on the `STRANDS`
+side and none on the bracket side; on CCS15-PB all 27 had them on the `STRANDS` side (3 also
+carry reads of the opposite orientation, a reciprocal junction at the same place). Same-orientation
+junctions (`++`, `--`) read the same either way. SAVANA's brackets follow the specification
+and are read as written. This also decides the 5′ and 3′ partner in the HMF fusion matching.
+
+**Read evidence** (optional). When a tumour alignment is found — `<sample-id>_tumor.{cram,bam}`
+under `--sample-dir`, or `--tumour-bam`; the same discovery as the read views, but a BAM needs
+no `--fasta` — reads are extracted for up to `--sv-reads-max-svs` rows (300): tier 1–2 SV key
+findings first, then Padfoot `HIGH_` ratings, then rows hitting any gene list, then the rest
+by caller support; a whitelist-rescued row only when it is a key finding. Only the
+alignments' positions, CIGAR and the `SA` / `HP` tags are read (`samtools view --keep-tag`,
+samtools 1.12 or later, and `awk`); no sequence leaves samtools.
+
+Each read in the ±500 bp window of a breakpoint (two breakpoints within 2 kb share a window)
+gets one of three classes, decided once at render time:
+
+- **supports the junction**: one of its alignments ends within 50 bp of a breakpoint, on the
+  side the orientation names (either side without one), with at least 30 bp clipped there, and
+  another alignment of the same read (from its `SA` tag) does the same at the partner
+  breakpoint. A single breakend needs only the clipped edge. For a deletion, duplication or
+  insertion it also counts when the gaps and insertions of 10 bp and longer in the alignment,
+  over the call and up to the event's own length either side of it (at least 50 bp, at most
+  500 bp, since an aligner may place it anywhere in a tandem repeat), add up to the called
+  length within 20 % (at least 10 bp). The sum is taken because an aligner often writes one
+  event as several smaller gaps, and the caller reports them as one;
+- **runs through a breakpoint**: aligned from at least 50 bp before it to 50 bp after, with no
+  clipped edge in the window;
+- **other**: everything else in the window, the reads of a reciprocal junction among them.
+
+The `reads` column shows, for example, `T 18 · 21/30 ref · HP2 · N 0`: 18 tumour reads support
+the junction, 21 and 30 run through breakpoints A and B, the supporting reads are on
+haplotype 2 (the 90 % / 25 % rule of the small-variant read views, from 3 tagged reads), and no
+read supports it in the normal (two or more are flagged). `n/a` means the extraction failed,
+which is not a count of zero. The view draws at most 150 reads per sample, supporting reads
+first and on the same line in both windows, clipped edges and large insertions marked; the
+counts use every read. Views are embedded until `--sv-reads-max-mb` (1 MB) is used up; rows
+past it keep their counts.
+
+**A deletion, duplication or insertion is one read panel across the whole event**, not one
+window per breakpoint (an inversion-type row too, up to 1 Mb between its breakpoints; a longer
+one keeps the two windows, since nothing between them is lost and the reads would be under a
+pixel wide). The panel runs a fifth of the event's length past either breakpoint (at least
+500 bp), and from top to bottom shows: the first gene model whole, with the panel's extent
+outlined on it, when that gene runs past the panel; the gene models in the panel (the same at
+most three the schematic has); a ruler; and the tumour and normal reads. The event is marked
+across all of it: a red band labelled `deleted · 3 kb` with the exons wholly inside it drawn
+red, a blue band for a duplication, a grey band labelled `between the breakpoints` for an
+inversion-type row (one row is one junction, so nothing is called inverted), a labelled line
+for an insertion. A read whose alignment is split by the event is one row, its two parts
+joined by a thin line: solid in a deletion, where the read skips that stretch (a read carrying
+the deletion as a gap in one alignment shows the gap the same way), dashed in a duplication or
+an inversion-type row, where the read turns back there and the line only says "same read".
+
+This changes the drawing only. The reads are the same ones (those within 500 bp of a
+breakpoint, classified against those windows as above, so no count differs) drawn at their
+full length inside the panel instead of cut to the window. The ruler marks where they were
+collected: a stretch of a long event without reads was not sampled, which is not a coverage of
+zero, and the panel says so. On a megabase-scale deletion the reads are short marks at either
+end joined by lines; the counts are in the text.
+
+No mapping-quality filter is applied and the rule above is not the caller's, so the counts can
+differ from the `support` column; the footnote under the table says for how many extracted rows
+they differ by more than 3 reads and 50 %. Measured: on CCS15-PB (HiFi, Severus + SAVANA) 204 of
+222 rows were within that, all 47 Severus breakend pairs and 20 of SAVANA's 21 among them; on
+COLO829-ONT 120 of 154, all but one of the 35 breakend pairs; on AITL6 (HiFi, CHM13,
+tumour-only) 163 of 211, 35 of 36 breakend pairs. The rest are deletions and insertions in
+tandem repeats: there this rule counts every read carrying an event of that length, the
+normal's included (a row reading `T 101 · … · N 99` against a caller support of 12 is a repeat
+allele both samples carry), and it misses reads whose event the aligner spread over gaps
+shorter than 10 bp or placed further from the call.
+
+**What is embedded.** Per alignment in view: its extent in the window (in the whole panel, for
+a row drawn as one, so up to the read's full length), strand, mapping quality,
+haplotype, whether it is supplementary, its clipped edges and its large insertions and
+deletions. No sequence, no read names, no base qualities, no methylation. That is still
+read-level data of the patient; `--pileup none` leaves it out (the schematic stays).
+
+**Not checked in a browser.** The drawing (the one-panel read view included, in light and dark
+colours) was rendered to an image outside a browser and looked at; clicking, the panel and print
+were not.
+
 ## Gene panels
 
 A gene list ("panel") does two jobs: it filters the two variant tables, and it is the set of
@@ -1079,7 +1212,8 @@ lrsomatic_report/
 │   │                            ecdna, reconplot, signatures
 │   ├── key_findings.R           Clinical overview: key findings and biomarkers
 │   ├── hmf.R                    Optional HMF driver annotation (--hmf-*)
-│   └── pileup.R                 Read views of the small variants (--fasta)
+│   ├── pileup.R                 Read views of the small variants (--fasta)
+│   └── sv_view.R                SV views: rearrangement schematic and breakpoint reads
 ├── templates/                   per_sample.qmd + sections/_*.qmd (Quarto)
 ├── assets/
 │   ├── references/{t2t,hg38}/  Cytobands, chrom lengths and one-transcript-per-gene exon
@@ -1089,7 +1223,7 @@ lrsomatic_report/
 │   ├── signatures/             COSMIC aetiology lookup
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
-│                               full_table.js, key_findings.js, pileup.js — inlined at
+│                               full_table.js, key_findings.js, pileup.js, sv_view.js — inlined at
 │                               render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout
