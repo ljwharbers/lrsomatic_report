@@ -262,11 +262,19 @@ Above ploidy 2.7 the deletion threshold can be met with copies left (CN 1 at plo
 such a call reads **deep deletion**, and only a total CN of 0 reads homozygous deletion. Both
 are tier 1 key findings.
 
-Otherwise a gene is a **gain** or **loss** against the expected copy number, round(ploidy) —
-and on chrX/chrY in a male, max(1, round(ploidy / 2)). A gene spanning several segments is
-called amplified on its highest segment and homozygously deleted on its lowest, and marked
-*partial* when its segments disagree. **LOH** means no minor allele on a non-zero segment
-where two alleles are expected. A gene that no segment overlaps has no call. If ASCAT
+Otherwise a gene is a **gain** or a **heterozygous loss** against the expected copy number,
+round(ploidy) — and on chrX/chrY in a male, max(1, round(ploidy / 2)). Heterozygous loss means a
+total CN below the expected one with at least one copy left; above ploidy 2.7 that can be more
+than one copy lost. (Internally the call is still `loss`; only the label changed.)
+
+A gene is listed when it is on an embedded gene list and has coordinates: its own, borrowed
+from another list, or the segment Wakhan's per-gene file places it in. It takes its call from
+every segment overlapping its span by at least 1 bp — no minimum fraction of the gene is
+required, and a part of the gene that no segment covers is ignored. With several segments the
+most severe call wins (amplified on its highest segment, deleted on its lowest), and the gene
+is marked *partial* when its segments disagree. A gene that no segment overlaps has no call and
+reads **no segment**. The same explanation is printed under the table. **LOH** means no minor
+allele on a non-zero segment where two alleles are expected. If ASCAT
 inferred a different sex from the one passed with `--sex`, the section warns that the chrX/chrY
 calls may be wrong.
 

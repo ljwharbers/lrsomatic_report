@@ -102,7 +102,7 @@ trs = lapply(seq_len(nrow(cna_rows)), function(i) {
     tags$td(class = "cna-genes__num", if (is.na(r$min_minor)) "–" else cna_fmt(r$min_minor)),
     tags$td(tags$span(class = paste0("cna-call cna-call--", call_slug[i]),
                       title = paste0("expected CN ", cna_fmt(r$expected)),
-                      if (is.na(r$call)) "no segment" else r$call),
+                      cna_call_label(r$call)),
             if (isTRUE(r$partial)) tags$span(class = "cna-genes__partial", "partial")),
     tags$td(if (isTRUE(r$loh)) tags$span(class = "cna-loh", "LOH") else ""),
     tags$td(class = "cna-genes__source", cna_label(r$source))
@@ -126,6 +126,11 @@ tags$div(id = "cna-genes", class = "cna-genes",
       tags$tbody(trs)
     )
   ),
+  # How a gene gets a row and a call (cna_gene_calls(), R/sections/cna.R); kept visible, and printed
+  tags$p(class = "cna-genes__note table-footnote",
+         "A gene is listed when it is on an embedded gene list and has coordinates: its own, borrowed from another list, or the segment Wakhan's per-gene file places it in. ",
+         "It takes its call from every segment overlapping its span by at least 1 bp, with no minimum fraction of the gene required; with several segments the most severe call wins (amplified on its highest segment, deleted on its lowest), and “partial” marks a gene whose segments disagree. ",
+         "A part of the gene that no segment covers is ignored, and “no segment” means no segment overlaps it at all."),
   tags$p(class = "cna-genes__empty section-notice", hidden = NA,
          if (n_flagged == 0) "No panel gene has a copy-number change or LOH. Tick “Show all panel genes” to list them all."
          else "No gene of the selected panel(s) has a copy-number change or LOH. Tick “Show all panel genes” to list them all.")
@@ -150,11 +155,13 @@ table_details(
   tags$p("Calls follow the COSMIC Cancer Gene Census CNA definition and are made on the total copy number ",
          "of the segments overlapping each gene's span (", seg_txt, "). This sample: ploidy ",
          cna_fmt(pl), " (", cna_label(cna$source), if (isTRUE(cna$ploidy_estimated)) ", estimated as the length-weighted mean CN — no solutions table" else "",
-         "), ", thr, " Otherwise gain or loss against the expected CN, round(ploidy) = ",
+         "), ", thr, " Otherwise gain or heterozygous loss against the expected CN, round(ploidy) = ",
          if (is.na(pl)) "NA" else round(pl),
          if (male) paste0(" (chrX/chrY: ", if (is.na(pl)) "NA" else max(1, round(pl / 2)), ")") else "", "."),
-  tags$p("A gene spanning several segments is called amplified on its highest segment and homozygously ",
-         "deleted on its lowest; “partial” marks a gene whose segments disagree, and Total CN then shows the range. ",
+  tags$p("Heterozygous loss = total CN below the expected copy number with at least one copy left ",
+         "(above ploidy ", CNA_PLOIDY_SPLIT, " that can be more than one copy lost). ",
+         "A gene spanning several segments is called amplified on its highest segment and deleted on its ",
+         "lowest; “partial” marks a gene whose segments disagree, and Total CN then shows the range. ",
          "LOH = no minor allele on a non-zero segment where two alleles are expected. ",
          "Neutral genes are hidden unless “Show all panel genes” is ticked; the table follows the panel selection above."),
   tags$p("Purity / ploidy by source: ", pp_txt,

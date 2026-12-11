@@ -65,6 +65,24 @@ CNA_PROFILE_MIN_FRAC = 0.001  # profile only: segments narrower than this genome
 CNA_CALL_LEVELS      = c("amplification", "homozygous deletion", "deep deletion", "loss", "gain",
                          "neutral")
 
+# Display label per call token. The tokens themselves (key findings, tiers, ReConPlot captions,
+# the .cna-call--<token> CSS slugs) never change; only the table cell and its footnote print
+# these. "loss" is any total CN below the expected one with at least one copy left, which above
+# ploidy 2.7 can be more than one copy lost
+CNA_CALL_LABELS = c(amplification = "amplification", `homozygous deletion` = "homozygous deletion",
+                    `deep deletion` = "deep deletion", loss = "heterozygous loss",
+                    gain = "gain", neutral = "neutral")
+
+# Vectorised, unnamed: NA reads "no segment", an unknown token falls through unchanged
+cna_call_label = function(call) {
+  call = as.character(call)
+  out = unname(CNA_CALL_LABELS[call])
+  unknown = is.na(out) & !is.na(call)
+  out[unknown] = call[unknown]
+  out[is.na(call)] = "no segment"
+  out
+}
+
 # Expected total CN per segment: round(ploidy); halved (min 1) on chrX/chrY in a male
 cna_expected_cn = function(chrom, ploidy, sex = "female") {
   male = is_male(sex)

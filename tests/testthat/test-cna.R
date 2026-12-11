@@ -66,6 +66,17 @@ cna_ctx = function(sex = "female", panels = list()) {
        chrom_lens = setNames(rep(5e6, 24), c(paste0("chr", 1:22), "chrX", "chrY")))
 }
 
+test_that("cna_call_label labels every call level, NA and an unknown token", {
+  expect_setequal(names(CNA_CALL_LABELS), CNA_CALL_LEVELS)
+  expect_equal(cna_call_label(CNA_CALL_LEVELS),
+               c("amplification", "homozygous deletion", "deep deletion", "heterozygous loss",
+                 "gain", "neutral"))
+  expect_equal(cna_call_label(NA), "no segment")
+  expect_equal(cna_call_label(c("loss", NA, "weird")), c("heterozygous loss", "no segment", "weird"))
+  expect_null(names(cna_call_label(c("gain", "loss"))))
+  expect_equal(cna_call_label(character(0)), character(0))
+})
+
 test_that("cna_call applies the COSMIC thresholds on both sides of ploidy 2.7", {
   # ploidy 2: amp >= 5, homdel == 0, else vs expected 2
   low = cna_call(total = c(0, 1, 2, 3, 4, 5, 12), minor = 1, ploidy = 2, expected = 2)
