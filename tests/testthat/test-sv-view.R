@@ -8,7 +8,7 @@ sv_row = function(id, svclass, svtype, ca, pa, cb = NA, pb = NA, oa = NA, ob = N
 }
 svx_table = function() rbind(
   sv_row("tra", "translocation", "BND", "chrT", 1000, "chrU", 2000, 1, -1, support = 3),
-  sv_row("del", "DEL", "DEL", "chrT", 3000, "chrT", 3200, 1, -1, len = 200, support = 2),
+  sv_row("del", "DEL", "DEL", "chrT", 3000, "chrT", 3200, 1, -1, len = 200, support = 3),
   sv_row("ins", "INS", "INS", "chrT", 4000, "chrT", 4000, len = 100, support = 1),
   sv_row("sgl", "single breakend", "sBND", "chrU", 4000, oa = 1, support = 1))
 
@@ -29,6 +29,8 @@ svx_fixture = function(dir = tempfile("svx_")) {
     # The 200 bp deletion at chrT:3000, twice; one read with a deletion of another length
     rd("del1", 0, "chrT", 2701, "300M200D300M"), rd("del2", 16, "chrT", 2711, "290M200D300M"),
     rd("del_other", 0, "chrT", 2701, "300M120D300M"),
+    # ... and the same 200 bp written by the aligner as two gaps
+    rd("del_split", 0, "chrT", 2701, "300M110D20M90D280M"),
     # The 100 bp insertion at chrT:4000, and a shorter one
     rd("ins1", 0, "chrT", 3801, "200M100I200M"), rd("ins_other", 0, "chrT", 3801, "200M40I200M"),
     # A single breakend at chrU:4000, kept on its left
@@ -108,8 +110,9 @@ test_that("reads are classed against the junction, by orientation", {
   expect_equal(c(s("tra", "sup"), s("tra", "ref_a"), s("tra", "ref_b")), c(3L, 2L, 1L))
   expect_equal(x$reads[id == "tra" & qname == "recip", cls], 0L)
   expect_equal(c(s("tra", "sup_hp1"), s("tra", "sup_hp2"), s("tra", "sup_hp0")), c(2L, 0L, 1L))
-  # The deletion and insertion of the called length only
-  expect_equal(c(s("del", "sup"), s("ins", "sup"), s("sgl", "sup")), c(2L, 1L, 1L))
+  # The deletion and insertion of the called length only; a deletion written as two gaps counts by their sum
+  expect_equal(c(s("del", "sup"), s("ins", "sup"), s("sgl", "sup")), c(3L, 1L, 1L))
+  expect_equal(x$reads[id == "del" & qname == "del_split", cls], 2L)
   expect_equal(x$reads[id == "del" & qname == "del_other", cls], 1L)
   expect_equal(x$reads[id == "ins" & qname == "ins_other", cls], 1L)
 
@@ -150,6 +153,7 @@ test_that("end to end: counts, blobs without read names, budget, failures", {
   expect_match(j, '[0,220,820,1,60,2,1,4]', fixed = TRUE)
   # A CIGAR deletion in view: its first deleted base is 3001, offset 501
   expect_match(svx_json(R$blobs[["del"]]), ',[501,-200]]', fixed = TRUE)
+  expect_match(svx_json(R$blobs[["del"]]), ',[501,-110,631,-90]]', fixed = TRUE)
 
   # Past the byte budget the counts stay and the blob goes
   tiny = svx_reads(sv, fx, list(mode = "auto", sv_max_mb = 0.0001))
@@ -224,6 +228,8 @@ test_that("gene models: by breakpoint, the row's own genes first, within the byt
   expect_equal(names(small$by), "del")
   expect_setequal(names(small$tx), c("T1", "T2"))
   expect_equal(small$n_dropped, 1L)
+  # The dropped row is named, so the browser can tell "past the budget" from "no gene there" (`off`)
+  expect_equal(small$dropped, "tra")
   expect_equal(sv_view_genes(sv, tx, max_bytes = 1)$n_dropped, 2L)
   expect_null(sv_view_genes(sv, NULL))
 })
@@ -233,7 +239,7 @@ test_that("the payload scripts carry the schematic's models always and the reads
                         tx = c(T1 = '["AAA",1,1,9,null,null,[1],[9],"MANE Select"]'), source = "toy"),
            reads = sv_view_off("off"), fusions = c(x = "A exon 1 – B exon 2, in frame"))
   s = sv_view_scripts(V)
-  expect_match(s, 'window.SV_VIEW_GENES = {source:"toy",tx:{"T1":["AAA",1,1,9,null,null,[1],[9],"MANE Select"]},by:{"x":[["T1"],[],2]}};', fixed = TRUE)
+  expect_match(s, 'window.SV_VIEW_GENES = {source:"toy",tx:{"T1":["AAA",1,1,9,null,null,[1],[9],"MANE Select"]},by:{"x":[["T1"],[],2]},dropped:[]};', fixed = TRUE)
   expect_match(s, 'window.SV_VIEW_FUSIONS = {"x":"A exon 1 – B exon 2, in frame"};', fixed = TRUE)
   expect_false(grepl("SV_VIEW_INDEX|sv-view-data", s))
   V$reads = list(status = "ok", index = list(x = c(1, 3, 2, NA, 2, 0, 1, NA, NA, NA, 1)), blobs = c(x = "QUJD"),

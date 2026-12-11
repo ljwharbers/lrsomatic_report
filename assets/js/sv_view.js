@@ -4,7 +4,8 @@
 //
 // Inlined at the end of templates/per_sample.qmd; reads what R/sv_view.R emits:
 //   window.SV_COLS          name -> index of the SV table's row arrays (orient_a / orient_b are hidden columns)
-//   window.SV_VIEW_GENES    {source, tx: {id: model}, by: {svId: [[ids near A], [ids near B], more]}} | null
+//   window.SV_VIEW_GENES    {source, tx: {id: model}, by: {svId: [[ids near A], [ids near B], more]},
+//                            dropped: [svIds past the model budget]} | null (no models for this reference)
 //   window.SV_VIEW_FUSIONS  {svId: text} | null   HMF's fusion call, quoted, never derived here
 //   window.SV_VIEW_META     {v, window, maxReads, hasNormal, tol, fields}     only with read evidence
 //   window.SV_VIEW_INDEX    {svId: [counts named by META.fields]}
@@ -62,7 +63,9 @@
              cdsStart: num(a[4]), cdsEnd: num(a[5]), starts: a[6] || [], ends: a[7] || [], choice: a[8] || "" };
   }
   function genesFor(G, id) {
-    if (!G || !G.by || !G.tx || !Object.prototype.hasOwnProperty.call(G.by, id)) return { a: [], b: [], more: 0, known: false };
+    // known: the models were looked up for this row (none near it is then a finding, not a gap in the payload)
+    if (!G || !G.by || !G.tx) return { a: [], b: [], more: 0, known: false };
+    if (!Object.prototype.hasOwnProperty.call(G.by, id)) return { a: [], b: [], more: 0, known: (G.dropped || []).indexOf(id) < 0 };
     var e = G.by[id], get = function (ids) {
       return (ids || []).map(function (t) { return modelOf(G.tx[t], t); }).filter(Boolean);
     };
@@ -383,7 +386,7 @@
     model.lanes.forEach(function (L, li) {
       y += 16;
       text(ML, y, L.chrom + ":" + fmtInt(L.from) + "–" + fmtInt(L.to) + " (" + fmtBp(L.to - L.from) + " shown)", "svv-sub");
-      y += 20;
+      y += 30;
       var X = function (g) { return ML + (g - L.from) / (L.to - L.from) * inner; };
       rect(ML, y, inner, 8, "svv-chrom");
       L.bps.forEach(function (bp) {
@@ -397,9 +400,14 @@
              model.sv.svtype === "DEL" ? "svv-span svv-span--del" : "svv-span svv-span--dup",
              model.sv.svtype === "DEL" ? "deleted" : "duplicated");
       L.bps.forEach(function (bp, bi) {
-        var x = X(bp.pos), right = x > ML + inner - 120, up = L.bps.length === 2 && bi === 1;
-        line(x, y - 9, x, y + 17, "svv-bp " + endCls(bp.end));
-        text(x + (right ? -4 : 4), up ? y - 12 : y - 3, bp.end + " " + fmtInt(bp.pos), "svv-bp-label " + endCls(bp.end), right ? "end" : "start");
+        // Two breakpoints in one lane: the first label goes left of its line and the second right of its own,
+        // so they cannot run into each other; a first one too near the margin for that stays right, and the
+        // second is then raised when it would land on it
+        var x = X(bp.pos), both = L.bps.length === 2, x0 = both ? X(L.bps[0].pos) : x, firstFits = x0 >= ML + 110;
+        var right = both ? (bi === 0 && firstFits) : x > ML + inner - 120;
+        var up = both && bi === 1 && !firstFits && x - x0 < 110;
+        line(x, y - (up ? 20 : 9), x, y + 17, "svv-bp " + endCls(bp.end));
+        text(x + (right ? -4 : 4), up ? y - 14 : y - 3, bp.end + " " + fmtInt(bp.pos), "svv-bp-label " + endCls(bp.end), right ? "end" : "start");
       });
       y += 14;
       L.genes.forEach(function (m) { gene(m, X, L.from, L.to, y, false, ML, ML + inner); y += 26; });

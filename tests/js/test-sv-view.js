@@ -32,7 +32,8 @@ check("rowSv reads by name, orientation as a sign",
       sv.rowSv(row("x", "translocation", "BND", "chr1", 4000, "chr2", 24000, 1, -1), COLS),
       { id: "x", svclass: "translocation", svtype: "BND", ca: "chr1", pa: 4000, cb: "chr2", pb: 24000, oa: 1, ob: -1, len: null, support: 5, vaf: null, caller: "severus" });
 check("rowSv: a missing orientation is null, never 0", sv.rowSv(row("x", "INS", "INS", "chr1", 5, "chr1", 5, null, ""), COLS).oa, null);
-check("genesFor: unknown id", sv.genesFor(G, "nope").known, false);
+check("genesFor: no model near a row is known; past the budget, or without a payload, is not",
+      [sv.genesFor(G, "nope").known, sv.genesFor(Object.assign({ dropped: ["nope"] }, G), "nope").known, sv.genesFor(null, "tra").known], [true, false, false]);
 check("genesFor: models per side", sv.genesFor(G, "tra").a.map((m) => m.gene).concat(sv.genesFor(G, "tra").b.map((m) => m.gene)), ["FWD", "REV"]);
 
 const fwd = sv.modelOf(FWD, "F"), rev = sv.modelOf(REV, "R");
@@ -142,6 +143,9 @@ truthy("CIGAR events are drawn", /class="svv-del"/.test(svg) && /class="svv-ins"
 truthy("text is escaped", sv.renderSvg(sv.svModel(Object.assign(sv.rowSv(row("a<b", "translocation", "BND", "chr1", 4000, "chr2", 24000, 1, -1), COLS)), null), null, {}).indexOf("a&lt;b") >= 0);
 truthy("no reads, no read panel", sv.renderSvg(tra, null, {}).indexOf("svv-reads-bg") < 0);
 truthy("unoriented draws no result", sv.renderSvg(unor, null, {}).indexOf(">Result<") < 0);
+truthy("a lane without models says which case it is",
+       sv.renderSvg(sv.svModel(sv.rowSv(row("nope", "translocation", "BND", "chr1", 4000, "chr2", 24000, 1, -1), COLS), sv.genesFor(G, "nope")), null, {}).indexOf("no gene model here") >= 0 &&
+       sv.renderSvg(sv.svModel(sv.rowSv(row("nope", "translocation", "BND", "chr1", 4000, "chr2", 24000, 1, -1), COLS), sv.genesFor(null, "nope")), null, {}).indexOf("gene models not embedded for this row") >= 0);
 check("legend follows the colour mode", sv.legendItems(tra, true, "haplotype").map((x) => x[1]).filter((t) => /HP|untagged/.test(t)), ["HP1", "HP2", "untagged"]);
 
 if (failed) { console.error(failed + " failed"); process.exit(1); }

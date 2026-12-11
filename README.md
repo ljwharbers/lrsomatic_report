@@ -880,10 +880,11 @@ gets one of three classes, decided once at render time:
   side the orientation names (either side without one), with at least 30 bp clipped there, and
   another alignment of the same read (from its `SA` tag) does the same at the partner
   breakpoint. A single breakend needs only the clipped edge. For a deletion, duplication or
-  insertion it also counts when the alignment itself carries a gap or insertion (30 bp or
-  longer) of the called length, within 20 % and at least 10 bp, no further from the call than
-  the event's own length (at least 50 bp, at most 500 bp, since an aligner may place it
-  anywhere in a tandem repeat);
+  insertion it also counts when the gaps and insertions of 10 bp and longer in the alignment,
+  over the call and up to the event's own length either side of it (at least 50 bp, at most
+  500 bp, since an aligner may place it anywhere in a tandem repeat), add up to the called
+  length within 20 % (at least 10 bp). The sum is taken because an aligner often writes one
+  event as several smaller gaps, and the caller reports them as one;
 - **runs through a breakpoint**: aligned from at least 50 bp before it to 50 bp after, with no
   clipped edge in the window;
 - **other**: everything else in the window, the reads of a reciprocal junction among them.
@@ -901,11 +902,12 @@ No mapping-quality filter is applied and the rule above is not the caller's, so 
 differ from the `support` column; the footnote under the table says for how many extracted rows
 they differ by more than 3 reads and 50 %. Measured: on CCS15-PB (HiFi, Severus + SAVANA) 204 of
 222 rows were within that, all 47 Severus breakend pairs and 20 of SAVANA's 21 among them; on
-COLO829-ONT 118 of 154, all but one of the 35 breakend pairs. The rest are short deletions and insertions in
-tandem repeats, where this rule counts every read carrying an event of that length there, the
-normal's included: a row reading `T 101 · … · N 99` against a caller support of 12 is a repeat
-allele both samples carry. An event the aligner split into several smaller gaps is
-under-counted.
+COLO829-ONT 120 of 154, all but one of the 35 breakend pairs; on AITL6 (HiFi, CHM13,
+tumour-only) 163 of 211, 35 of 36 breakend pairs. The rest are deletions and insertions in
+tandem repeats: there this rule counts every read carrying an event of that length, the
+normal's included (a row reading `T 101 · … · N 99` against a caller support of 12 is a repeat
+allele both samples carry), and it misses reads whose event the aligner spread over gaps
+shorter than 10 bp or placed further from the call.
 
 **What is embedded.** Per alignment in view: its extent in the window, strand, mapping quality,
 haplotype, whether it is supplementary, its clipped edges and its large insertions and

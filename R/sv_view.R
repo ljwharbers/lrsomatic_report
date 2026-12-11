@@ -8,9 +8,9 @@ SVVIEW_MAX_MB        = 1      # base64 bytes of SV read views embedded
 SVVIEW_CHUNK         = 50L    # SVs per samtools call
 SVVIEW_BP_TOL        = 50L    # bp an alignment edge may sit from the called breakpoint
 SVVIEW_MIN_CLIP      = 30L    # clipped bases that make an alignment edge a candidate junction
-SVVIEW_MIN_INDEL     = 30L    # CIGAR insertions / deletions kept (bp)
-SVVIEW_INDEL_POS_MAX = 500L   # a CIGAR indel may sit up to min(its length, this) from the call (tandem repeats), at least SVVIEW_BP_TOL
-SVVIEW_LEN_TOL       = 0.2    # relative length tolerance of a CIGAR indel against the called length (at least 10 bp)
+SVVIEW_MIN_INDEL     = 10L    # CIGAR insertions / deletions kept (bp)
+SVVIEW_INDEL_POS_MAX = 500L   # CIGAR indels count up to min(the called length, this) outside the call (tandem repeats), at least SVVIEW_BP_TOL
+SVVIEW_LEN_TOL       = 0.2    # relative tolerance of the net CIGAR length change against the called length (at least 10 bp)
 SVVIEW_DISAGREE_ABS  = 3L     # supporting reads vs the caller's support: a difference above this ...
 SVVIEW_DISAGREE_REL  = 0.5    # ... and above this fraction of the caller's support counts as a disagreement
 SVVIEW_GENES_MAX_KB  = 300    # transcript models embedded for the schematics
@@ -50,7 +50,7 @@ sv_view_order = function(sv_table, prio) {
 
 # ---- gene models for the schematic -------------------------------------------------
 
-# Which transcript models each SV's schematic may draw: those within SVVIEW_GENE_FLANK of a breakpoint, or overlapping the span of a DEL/DUP/INV; the row's own annotated genes first, then models holding a breakpoint, coding before non-coding, the longer first; at most SVVIEW_MAX_GENE_LANES per side (side B is empty for a span, whose models all sit in A). `sv` must be in budget order. Returns list(by = id -> list(a, b, more), tx = models used, source, n_dropped), or NULL
+# Which transcript models each SV's schematic may draw: those within SVVIEW_GENE_FLANK of a breakpoint, or overlapping the span of a DEL/DUP/INV; the row's own annotated genes first, then models holding a breakpoint, coding before non-coding, the longer first; at most SVVIEW_MAX_GENE_LANES per side (side B is empty for a span, whose models all sit in A). `sv` must be in budget order. Returns list(by = id -> list(a, b, more), tx = models used, source, n_dropped, dropped = ids past the budget: an id in neither has no model nearby), or NULL
 sv_view_genes = function(sv, tx, max_bytes = SVVIEW_GENES_MAX_KB * 1024) {
   if (is.null(tx) || nrow(tx) == 0 || is.null(sv) || nrow(sv) == 0) return(NULL)
   sv = as.data.table(sv)
@@ -88,15 +88,16 @@ sv_view_genes = function(sv, tx, max_bytes = SVVIEW_GENES_MAX_KB * 1024) {
   first[, cum := cumsum(nchar(json[transcript]) + nchar(transcript) + 4L)]
   fits = first[cum <= max_bytes, transcript]
   ok_rows = ov[, .(ok = all(transcript %in% fits)), by = row][ok == TRUE, row]
-  n_dropped = uniqueN(ov$row) - length(ok_rows)
+  dropped = as.character(sv$id[setdiff(unique(ov$row), ok_rows)])
+  n_dropped = length(dropped)
   ov = ov[row %in% ok_rows]
-  if (nrow(ov) == 0) return(list(by = list(), tx = character(0), source = attr(tx, "source"), n_dropped = n_dropped))
+  if (nrow(ov) == 0) return(list(by = list(), tx = character(0), source = attr(tx, "source"), n_dropped = n_dropped, dropped = dropped))
   by = lapply(split(ov, ov$row), function(d) {
     list(a = d$transcript[d$side == 1L], b = d$transcript[d$side == 2L],
          more = { x = more$more[more$row == d$row[1]]; if (length(x)) x else 0L })
   })
   names(by) = sv$id[as.integer(names(by))]
-  list(by = by, tx = json[names(json) %in% ov$transcript], source = attr(tx, "source"), n_dropped = n_dropped)
+  list(by = by, tx = json[names(json) %in% ov$transcript], source = attr(tx, "source"), n_dropped = n_dropped, dropped = dropped)
 }
 
 # ---- read windows ----------------------------------------------------------------
@@ -244,7 +245,7 @@ sv_view_split = function(rid, x, sep, cols, types) {
 }
 
 # Classify one sample's records against the SVs they overlap. `rec`: sv_view_read_records(); `sides`: sv_view_sides(); `sv`: id, svtype, sv_len (and positions, for the called length). Returns one row per record per window it overlaps: id, side, rid, qname, pos, end, flag, mapq, hp, lc, rc, sup (the record itself shows the junction), ref1 / ref2 (it runs through breakpoint 1 / 2 of the window untouched), wstart, wend
-# A record supports the SV when it has a junction edge at one breakpoint and another segment of the same read (its SA tag lists them all) has one at the other; with one breakpoint, the edge alone; or, for DEL / DUP / INS, when its CIGAR carries an insertion or deletion of the called length (SVVIEW_LEN_TOL) near the call
+# A record supports the SV when it has a junction edge at one breakpoint and another segment of the same read (its SA tag lists them all) has one at the other; with one breakpoint, the edge alone; or, for DEL / DUP / INS, when the insertions and deletions in its CIGAR over the call add up to the called length (SVVIEW_LEN_TOL)
 sv_view_classify = function(rec, sides, sv) {
   empty = data.table(id = character(), side = integer(), rid = integer(), qname = character(), pos = integer(),
                      end = integer(), flag = integer(), mapq = integer(), hp = integer(), lc = integer(),
@@ -300,12 +301,12 @@ sv_view_classify = function(rec, sides, sv) {
     j = merge(unique(x[id %in% svd$id, .(id, rid, pos)]), ind, by = "rid", allow.cartesian = TRUE)
     j = merge(j, svd, by = "id")
     j[, `:=`(at = pos + off, ptol = pmax(SVVIEW_BP_TOL, pmin(L, SVVIEW_INDEL_POS_MAX)),
-             ltol = pmax(SVVIEW_LEN_TOL * L, 10))]
-    lo = pmin(j$pa, j$pb, na.rm = TRUE); hi = pmax(j$pa, j$pb, na.rm = TRUE)
-    j = j[abs(abs(v) - L) <= ltol &
-          ((svtype == "DEL" & v < 0 & abs(at - lo) <= ptol) |
-           (svtype == "INS" & v > 0 & abs(at - pa) <= ptol) |
-           (svtype == "DUP" & v > 0 & at >= lo - ptol & at <= hi + ptol))]
+             lo = fifelse(svtype == "INS", pa, pmin(pa, pb, na.rm = TRUE)),
+             hi = fifelse(svtype == "INS", pa, pmax(pa, pb, na.rm = TRUE)))]
+    # The net length change of the alignment over the call and its surroundings: an aligner often writes one event as several smaller gaps, and the caller reports their sum
+    j = j[at >= lo - ptol & at <= hi + ptol,
+          .(net = sum(v), L = L[1], svtype = svtype[1]), by = .(id, rid)]
+    j = j[abs(fifelse(svtype == "DEL", -net, net) - L) <= pmax(SVVIEW_LEN_TOL * L, 10)]
     if (nrow(j) > 0) x[unique(j[, .(id, rid)]), on = .(id, rid), sup := TRUE]
   }
   # Through a breakpoint untouched: aligned across it with no clipped edge in the window (a read of the reciprocal junction ends a few bases past this one, and is not evidence for the reference)
@@ -506,11 +507,11 @@ build_sv_reads_ = function(sv, ord, opts, ctx) {
 # window.SV_VIEW_GENES / SV_VIEW_FUSIONS (always, when there are SVs), and with read evidence window.SV_VIEW_META / SV_VIEW_INDEX plus the inert blob element (see assets/js/sv_view.js for the reader)
 sv_view_scripts = function(V) {
   g = V$genes
-  genes = if (!is.null(g) && identical(g$status, "ok") && length(g$tx) > 0) {
+  genes = if (!is.null(g) && identical(g$status, "ok")) {
     by = vapply(g$by, function(b) sprintf("[%s,%s,%d]", js_vec(b$a), js_vec(b$b), as.integer(b$more)), character(1))
-    sprintf("{source:%s,tx:{%s},by:{%s}}", js_quote(if (is.null(g$source) || is.na(g$source)) "" else g$source),
-            paste0(js_quote(names(g$tx)), ":", unname(g$tx), collapse = ","),
-            paste0(js_quote(names(by)), ":", by, collapse = ","))
+    pairs = function(k, v) if (length(k) > 0) paste0(js_quote(k), ":", v, collapse = ",") else ""
+    sprintf("{source:%s,tx:{%s},by:{%s},dropped:%s}", js_quote(if (is.null(g$source) || is.na(g$source)) "" else g$source),
+            pairs(names(g$tx), unname(g$tx)), pairs(names(by), by), js_vec(as.character(unlist(g$dropped))))
   } else "null"
   fu = V$fusions
   fus = if (length(fu) > 0) paste0("{", paste0(js_quote(names(fu)), ":", js_quote(unname(fu)), collapse = ","), "}") else "null"
@@ -534,11 +535,10 @@ sv_view_hint = function(V) {
   R = V$reads
   has_reads = identical(R$status, "ok")
   tagList(
-    tags$p(class = "svview-hint",
-           "Click a row to see how that rearrangement joins the genome",
-           if (has_reads) tagList(" and the reads at its breakpoints; the ", tags$em("reads"),
-                                  " column counts the reads supporting the junction against those running through it untouched.")
-           else "."),
+    if (has_reads)
+      tags$p(class = "svview-hint", "Click a row to see how that rearrangement joins the genome and the reads at its breakpoints; the ",
+             tags$em("reads"), " column counts the reads supporting the junction against those running through it untouched.")
+    else tags$p(class = "svview-hint", "Click a row to see how that rearrangement joins the genome."),
     if (!has_reads && !is.null(R$status) && !R$status %in% c("off", "ok"))
       section_notice(paste0("Read evidence for the SVs is not available: ", R$reason, "."), warn = TRUE))
 }
@@ -587,12 +587,11 @@ sv_view_footnote = function(V) {
               m$window, m$max_reads),
       sprintf("A read supports the junction when one of its alignments ends within %d bp of a breakpoint, on the side the caller's orientation names, with at least %d bp clipped there, and another alignment of the same read (from its SA tag) does the same at the partner breakpoint;",
               SVVIEW_BP_TOL, SVVIEW_MIN_CLIP),
-      sprintf("or, for a deletion, duplication or insertion, when its alignment carries a gap or insertion of the called length (within %d%%) near the call.",
-              round(100 * SVVIEW_LEN_TOL)),
+      sprintf("or, for a deletion, duplication or insertion, when the gaps and insertions of %d bp and longer in its alignment over the call add up to the called length (within %d%%).",
+              SVVIEW_MIN_INDEL, round(100 * SVVIEW_LEN_TOL)),
       "A reference read is aligned across a breakpoint with no clipped edge in view. No mapping-quality filter is applied, so these counts can differ from the caller's:",
       sprintf("of %s extracted SVs with a caller support count, %s differ by more than %d reads and %d%%.",
               n(s$n_compared), n(s$n_disagree), SVVIEW_DISAGREE_ABS, round(100 * SVVIEW_DISAGREE_REL)),
-      "An event the aligner split into several smaller gaps is under-counted here.",
       tags$br(),
       "The views embed read-level data from this patient: per alignment its extent in the window, strand, mapping quality,",
       "haplotype, clipping and large insertions or deletions. No sequence, read names or base qualities are embedded. Render with ",
