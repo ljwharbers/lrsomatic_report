@@ -476,6 +476,92 @@ sv_gene_roles = function(gene_a, gene_b, roles) {
   out
 }
 
+# SV table columns in reading order, clinician first: the row buttons, the genes and what they
+# are, what the event is and where, the panel hit, how strongly it is seen, what Padfoot and VEP
+# say, then the caller detail. Applied by _sv.qmd through intersect(), so a column absent from a
+# run (role, padfoot_*) is skipped, and every column not named here (the hidden raw bedpe columns
+# and sort keys) follows in its existing order. Every JS consumer resolves columns by name
+# (SV_COLS, idx0()), so reordering is free and renaming is the hazard
+SV_DISPLAY_COLUMNS = c(
+  "actions", "genes", "role", "svclass", "locus", "size", "panel_hit",
+  "vaf", "support",
+  "padfoot_impact", "impact", "consequence",
+  "padfoot_role", "padfoot_genes", "padfoot_type", "padfoot_score",
+  "svtype", "filter", "wl_rescue", "caller", "id"
+)
+
+# SV rows in predicted-pathogenicity order, so the table opens on the rearrangements a reader
+# should see first (the DT itself is given no `order`): 1 a Padfoot cancer-gene rating
+# (padfoot_impact ^HIGH_: HIGH_ONCO, HIGH_TSG, open-ended), 2 Padfoot plain HIGH or VEP impact
+# HIGH, 3 MODERATE (either source), 4 LOW (either), 5 everything else. Within a rank:
+# padfoot_score descending (it rises with Padfoot's class: 0 unrated, 1-2 LOW, 2 MODERATE,
+# 3 HIGH, 4/6 HIGH_ONCO on every real file checked, so it only splits rows within a class; 0,
+# "not rated", counts as no score), then read support descending, then locus_sort ascending (sv_display_columns()); NA last throughout.
+# Every rule cannot fire when its column is absent or NA. For the display frame of _sv.qmd only:
+# SECTION_DATA$sv$table keeps its own order. Reorders `sv` in place (setorderv() on temporary
+# columns, removed again) and returns it; NULL or 0-row input is returned as is
+order_svs_by_pathogenicity = function(sv) {
+  if (is.null(sv) || nrow(sv) == 0) return(sv)
+  if (!is.data.table(sv)) sv = as.data.table(sv)
+  n = nrow(sv)
+  has = function(nm) nm %in% names(sv)
+  up = function(nm) if (has(nm)) toupper(trimws(as.character(sv[[nm]]))) else rep(NA_character_, n)
+  num = function(nm) if (has(nm)) suppressWarnings(as.numeric(sv[[nm]])) else rep(NA_real_, n)
+  pf  = up("padfoot_impact")
+  vep = up("impact")
+
+  rank = rep(5L, n)
+  rank[pf %in% "LOW" | vep %in% "LOW"] = 4L
+  rank[pf %in% "MODERATE" | vep %in% "MODERATE"] = 3L
+  rank[grepl("^HIGH", pf) | vep %in% "HIGH"] = 2L
+  rank[grepl("^HIGH_", pf)] = 1L
+
+  locus = if (has("locus_sort")) as.character(sv$locus_sort) else rep(NA_character_, n)
+  # sv_display_columns() writes "" for a row without a position: last, not first
+  locus[!is.na(locus) & !nzchar(locus)] = NA_character_
+
+  # Score 0 is Padfoot's "seen, not rated" (blank class): no evidence either way, so like a row
+  # Padfoot never joined it leaves the tie to read support rather than sorting ahead of it
+  score = num("padfoot_score")
+  score[!is.na(score) & score <= 0] = NA_real_
+
+  tmp = c(".ord_rank", ".ord_score", ".ord_support", ".ord_locus")
+  set(sv, j = tmp, value = list(rank, score, num("support"), locus))
+  # na.last applies whatever the direction, so a row without a score sorts after every score
+  setorderv(sv, tmp, order = c(1L, -1L, -1L, 1L), na.last = TRUE)
+  set(sv, j = tmp, value = NULL)
+  sv[]
+}
+
+# Groups of the SV details panel (assets/js/row_details.js), by column name with a reader's
+# label; the twin of SNV_DETAIL_GROUPS (R/parse_smallvariants.R) and built by the same
+# snv_detail_groups(). A column named in no group lands in the panel's trailing "Other" group;
+# the sort keys (locus_sort, size_bp, and sv_len, which `size` already states) and the row
+# buttons are excluded by the registration in _sv.qmd instead. `reads` is listed ahead of the
+# read-evidence column, and is skipped while the table has none
+SV_DETAIL_GROUPS = list(
+  list(label = "Event", columns = c(
+    svclass = "Class", svtype = "SV type", svtype_raw = "SV type in the VCF", locus = "Locus",
+    size = "Size", caller = "Caller", id = "Record ID")),
+  list(label = "Breakends", columns = c(
+    chrom_a = "Chromosome A", pos_a = "Position A", orient_a = "Orientation A", gene_a = "Genes A",
+    chrom_b = "Chromosome B", pos_b = "Position B", orient_b = "Orientation B", gene_b = "Genes B")),
+  list(label = "Genes", columns = c(
+    genes = "Breakend genes", role = "Gene role", panel_hit = "Panel hit")),
+  list(label = "Evidence", columns = c(
+    vaf = "VAF", support = "Supporting reads", reads = "Reads", filter = "FILTER",
+    wl_rescue = "Whitelist rescue")),
+  list(label = "Annotation (VEP)", columns = c(
+    consequence = "Consequence", impact = "Impact")),
+  list(label = "Padfoot", columns = c(
+    padfoot_impact = "Impact class", padfoot_score = "Score", padfoot_role = "Role in cancer",
+    padfoot_genes = "Genes (position in gene)", padfoot_type = "Type"))
+)
+
+# SV_DETAIL_GROUPS restricted to the columns present in `cols` (the display frame's names), in
+# group order; empty groups dropped. Serialised by detail_groups_js() (R/utils.R)
+sv_detail_groups = function(cols, groups = SV_DETAIL_GROUPS) snv_detail_groups(cols, groups)
+
 # Panel hits per SV row as "GENE (side, how)" labels ("" = none): coordinate panels match within the windows, symbol-only panels on VEP symbols; several panels union and add a " [name]" suffix. Mirrored by svPanelHits() in templates/per_sample.qmd. Built on sv_panel_hit_table(), the long form
 sv_panel_hits = function(sv_table, panels,
                          bnd_window = SV_PANEL_WINDOW_BND,

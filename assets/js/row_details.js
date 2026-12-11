@@ -1,6 +1,6 @@
 // Row details: every column of one table row, grouped, in a panel under the table. Table-agnostic;
-// the small-variant table registers from templates/sections/_smallvariants.qmd and any other
-// DataTables widget can do the same.
+// the small-variant table registers from templates/sections/_smallvariants.qmd, the SV table from
+// templates/sections/_sv.qmd, and any other DataTables widget can do the same.
 //
 // Registration (before or after this script runs, so a section can register from its own chunk):
 //   (window.rowDetailsQueue = window.rowDetailsQueue || []).push({
@@ -13,7 +13,10 @@
 //     links:      { clinvar_id: "clinvar", dbsnp: "dbsnp", cosmic: "cosmic" },  // LINKS kinds
 //     render:     { reads: function (row, cols) { return html or null; } },     // per-column HTML
 //     exclude:    ["actions"],              // never listed (default ["actions"])
-//     actions:    { "row-btn--reads": function (tr, row, api) {} }  // other row buttons, by class
+//     actions:    { "row-btn--reads": function (tr, row, api) {} }, // other row buttons, by class
+//     refresh:    true                      // optional: re-render the open panel after each draw
+//                                           // when its HTML changed (a render reading state outside
+//                                           // the row, e.g. the SV table's panel_hit)
 //   });
 // Markup it expects:
 //   - a details button in each row, rendered by the table's own column render:
@@ -167,9 +170,22 @@
     }).filter(Boolean).join(" ");
   }
 
+  // The panel's title and body HTML for one row under a registration `cfg` (groups already
+  // resolved): what open() writes, and what a refresh compares against
+  function panelParts(cfg, row, cols, groups) {
+    var title = "";
+    try { title = typeof cfg.title === "function" ? cfg.title(row, cols) : ""; } catch (err) { title = ""; }
+    return {
+      title: title || defaultTitle(row, cols, cfg.keyColumns) || "Row details",
+      body: detailsHtml(row, cols, groups, { links: cfg.links, render: cfg.render,
+                                             exclude: cfg.exclude || ["actions"] })
+    };
+  }
+
   var api = { esc: esc, plain: plain, isMissing: isMissing, fmtValue: fmtValue, LINKS: LINKS,
               linkify: linkify, buildGroups: buildGroups, detailsHtml: detailsHtml,
-              rowKeyOf: rowKeyOf, neighbour: neighbour, defaultTitle: defaultTitle, MISSING: MISSING };
+              rowKeyOf: rowKeyOf, neighbour: neighbour, defaultTitle: defaultTitle,
+              panelParts: panelParts, MISSING: MISSING };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
@@ -205,7 +221,7 @@
 
   function register(cfg) {
     if (!cfg || !cfg.tableId) return;
-    REG[cfg.tableId] = { cfg: cfg, key: null, ui: null };
+    REG[cfg.tableId] = { cfg: cfg, key: null, ui: null, row: null, html: null };
   }
 
   function h(tag, cls, parent, text) {
@@ -260,22 +276,37 @@
   function open(r, row, stepping) {
     var p = panelOf(r);
     if (!p || !row) return;
-    var ui = skeleton(r, p), cols = colsOf(r), cfg = r.cfg;
+    var ui = skeleton(r, p);
     r.key = keyOf(r, row);
-    var title = "";
-    try { title = typeof cfg.title === "function" ? cfg.title(row, cols) : ""; } catch (err) { title = ""; }
-    ui.title.innerHTML = title || defaultTitle(row, cols, cfg.keyColumns) || "Row details";
-    ui.body.innerHTML = detailsHtml(row, cols, val(cfg.groups), {
-      links: cfg.links, render: cfg.render, exclude: cfg.exclude || ["actions"] });
+    r.row = row;
+    write(r, ui, panelParts(r.cfg, row, colsOf(r), val(r.cfg.groups)));
     p.hidden = false;
     paint(r);
     if (!stepping) reveal(p);
+  }
+
+  function write(r, ui, parts) {
+    ui.title.innerHTML = parts.title;
+    ui.body.innerHTML = parts.body;
+    r.html = parts.title + "\u0000" + parts.body;
+  }
+
+  // cfg.refresh: the open panel re-rendered from the row it was opened on. Only when the HTML
+  // changed: Scroller draws on scroll, and rewriting the panel would drop a text selection in it
+  function refresh(r) {
+    if (!r.cfg.refresh || r.key === null || !r.row || !r.ui) return;
+    var p = panelOf(r);
+    if (!p || p.hidden) return;
+    var parts = panelParts(r.cfg, r.row, colsOf(r), val(r.cfg.groups));
+    if (parts.title + "\u0000" + parts.body !== r.html) write(r, r.ui, parts);
   }
 
   function close(r, focusButton) {
     var p = panelOf(r), key = r.key;
     if (p) p.hidden = true;
     r.key = null;
+    r.row = null;
+    r.html = null;
     var t = tableApi(r);
     paint(r, t);
     if (!focusButton || !t || key === null) return;
@@ -352,7 +383,7 @@
       if (!e.target || !e.target.closest) return;
       Object.keys(REG).forEach(function (id) {
         // Also with nothing open: a <tr> painted while it was out of the DOM comes back on a later draw
-        if (e.target.closest("#" + id)) paint(REG[id], dtApi(e.target));
+        if (e.target.closest("#" + id)) { paint(REG[id], dtApi(e.target)); refresh(REG[id]); }
       });
     });
   }

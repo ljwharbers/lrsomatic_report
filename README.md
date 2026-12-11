@@ -625,17 +625,40 @@ Each row is one variant in one gene, annotated on **one transcript**: the annota
 highest VEP impact and, among equals, the MANE Select transcript, then a MANE Plus Clinical
 one, then the Ensembl canonical one, then VEP's own order. The pipeline runs VEP with
 `--per_gene`, which normally leaves one candidate per gene, so the row is usually VEP's own
-pick; the tie-break decides for a VEP file written without it. The columns read left to right in five
-groups; a column appears only when the VEP run carried its source, and the *Annotation
-sources* footnote under the table names what was absent.
+pick; the tie-break decides for a VEP file written without it. The columns put what a
+clinician reads first on the left; a column appears only when the VEP run carried its source,
+and the *Annotation sources* footnote under the table names what was absent.
 
 | Group | Columns |
 |---|---|
-| What changed | `symbol`, `role`, `chrom`, `pos`, `ref`, `alt` |
-| Effect on the transcript | `consequence`, `impact`, `hgvsc` (c. notation), `hgvsp` (p. notation), `transcript`, `mane`, `exon` (`exon 5/11` or `intron 9/62`) |
-| Evidence | `VAF%`, `dp`, `reads` (with read views), `gt`, `ps`, `callers` |
-| Known variant | `clinvar`, `clinvar_id`, `cosmic`, `dbsnp` |
-| Predictors | `am_class`, `am_score`, `sift`, `sift_score`, `polyphen`, `polyphen_score`, `cadd`, `revel`, `eve_class`, `eve_score` |
+| The call at a glance | `symbol`, `role`, `hgvsp` (p. notation), `hgvsc` (c. notation), `consequence`, `impact`, `VAF%`, `dp`, `reads` (with read views), `clinvar`, `am_class`, `cosmic` |
+| Locus | `chrom`, `pos`, `ref`, `alt` |
+| Transcript | `exon` (`exon 5/11` or `intron 9/62`), `transcript`, `mane` |
+| Call details | `gt`, `ps`, `callers` |
+| Identifiers | `clinvar_id`, `dbsnp` |
+| Predictors | `am_score`, `sift`, `sift_score`, `polyphen`, `polyphen_score`, `cadd`, `revel`, `eve_class`, `eve_score` |
+
+**Row order.** The table opens sorted by predicted pathogenicity, strongest first; clicking a
+column header re-sorts as usual. The sidecar and "Show all" use the same order.
+
+| Rank | Rows |
+|---|---|
+| 1 | ClinVar pathogenic or likely pathogenic (on the variant's coding/splice row, as in the key findings) |
+| 2 | VEP impact HIGH |
+| 3 | MODERATE with a damaging predictor: AlphaMissense likely pathogenic, else EVE pathogenic, else SIFT and PolyPhen both damaging |
+| 4 | other MODERATE |
+| 5 | LOW |
+| 6 | MODIFIER or no impact |
+
+Within a rank, genes with a role (oncogene / TSG) come first, then higher VAF, then genomic
+position. The order does not depend on which gene lists are ticked, and a rule whose column is
+absent from the run (no ClinVar, no AlphaMissense) simply does not apply.
+
+**Row buttons.** Each row starts with a *details* button, which opens a panel under the table
+listing every field of that variant in groups — the way to read one variant without scrolling
+the table sideways. With read views a second button opens the read view (as clicking the row
+does); it is greyed out for a variant without an embedded view. The buttons are not exported
+to CSV and not printed; an open details panel is.
 
 `hgvsc` and `hgvsp` are shown without their `ENST…:` / `ENSP…:` prefix, because the
 transcript has a column of its own, and with VEP's `%3D` written as `=`. `hgvsc` needs VEP's

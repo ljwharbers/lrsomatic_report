@@ -126,6 +126,38 @@ check("nothing shown", rd.neighbour([], "a", 1), -1);
 
 check("default title from the key cells", rd.defaultTitle(row, cols, ["symbol", "hgvsc"]), "TP53 c.35G&gt;T");
 
+// --- panelParts: what open() writes and a refresh compares (the SV table's panel_hit) -------------
+const svCols = { actions: 0, genes: 1, panel_hit: 2, id: 3, locus_sort: 4, sv_len: 5 };
+const svRow = [null, "MYC", "", "severus_BND1_1", "008:00127000000", -500];
+let ticked = [];
+const svCfg = {
+  keyColumns: ["id"],
+  title: (r, c) => "<strong>" + r[c.genes] + "</strong>",
+  // Reads state outside the row, as svPanelHitHtml() reads the ticked panels
+  render: { panel_hit: () => ticked.join(", ") || null },
+  exclude: ["actions", "locus_sort", "size_bp", "sv_len"]
+};
+const svGroups = [{ label: "Genes", columns: [{ name: "genes", label: "Breakend genes" }, { name: "panel_hit", label: "Panel hit" }] },
+                  { label: "Event", columns: [{ name: "id", label: "Record ID" }] }];
+const p0 = rd.panelParts(svCfg, svRow, svCols, svGroups);
+check("panelParts title", p0.title, "<strong>MYC</strong>");
+has("panel_hit with nothing ticked is a dash", p0.body, '<dt title="panel_hit">Panel hit</dt><dd>' + rd.MISSING);
+has("sort keys excluded", p0.body, "locus_sort", false);
+has("sv_len excluded", p0.body, "sv_len", false);
+has("no Other group when everything else is grouped", p0.body, ">Other<", false);
+ticked = ["MYC (A, direct)"];
+const p1 = rd.panelParts(svCfg, svRow, svCols, svGroups);
+check("a panel change changes the body, not the title", [p1.title === p0.title, p1.body === p0.body], [true, false]);
+has("refreshed panel_hit", p1.body, "<dd>MYC (A, direct)</dd>");
+check("same state, same HTML (no rewrite on a plain scroll draw)",
+      rd.panelParts(svCfg, svRow, svCols, svGroups).body, p1.body);
+check("a title that throws falls back to the key cells",
+      rd.panelParts({ keyColumns: ["id"], title: () => { throw new Error("x"); } }, svRow, svCols, svGroups).title,
+      "severus_BND1_1");
+check("no title and no key: a generic title",
+      rd.panelParts({}, svRow, svCols, svGroups).title, "Row details");
+has("default exclude is the buttons column", rd.panelParts({}, svRow, svCols, svGroups).body, 'title="actions"', false);
+
 if (failed) {
   console.error(failed + " check(s) failed");
   process.exit(1);

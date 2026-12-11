@@ -91,12 +91,53 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   }
   # Padfoot columns exist only when a Padfoot file was found (R/sections/sv.R)
   sv_padfoot_cols = intersect(PADFOOT_COLS, names(sv_display))
-  setcolorder(sv_display, intersect(c("id", "panel_hit", "svclass", "svtype",
-                                      "locus", "size", "genes", "role",
-                                      "vaf", "support", "filter", "wl_rescue",
-                                      "consequence", "impact",
-                                      sv_padfoot_cols, "caller"), names(sv_display)))
+  # Predicted-pathogenicity row order (R/parse_severus.R), sorted here rather than by a DT `order`.
+  # Display frame only: sv_table (SECTION_DATA$sv$table) keeps its order, so nothing below may
+  # index sv_table and sv_display in parallel by row (sv_rescued is sv_table's; see rescue_vals)
+  sv_display = order_svs_by_pathogenicity(sv_display)
+  # Row buttons (details; an SV view once sv_view.js provides window.svViewOpenRow): an empty
+  # first column whose render draws them (sv-table chunk)
+  sv_display[, actions := NA_character_]
+  # Clinician-first column order (SV_DISPLAY_COLUMNS); unnamed columns (the hidden raw ones) follow
+  setcolorder(sv_display, intersect(SV_DISPLAY_COLUMNS, names(sv_display)))
   js_global("SV_COLS", js_col_index_map(names(sv_display)))
+  # Details panel (assets/js/row_details.js): the columns grouped and labelled; a column named in
+  # no group is listed under "Other"
+  js_global("SV_DETAIL_GROUPS", detail_groups_js(sv_detail_groups(names(sv_display))))
+  cat(r"--(<script>
+(window.rowDetailsQueue = window.rowDetailsQueue || []).push({
+  tableId: "sv-table",
+  cols: function () { return window.SV_COLS; },
+  groups: function () { return window.SV_DETAIL_GROUPS; },
+  // Unique across callers (R/sections/sv.R), and what the breakend circos keys its selection on
+  keyColumns: ["id"],
+  // Cell values arrive HTML-escaped (DT), so they are inserted as they are
+  title: function (row, cols) {
+    var v = function (n) {
+      var x = cols[n] === undefined ? null : row[cols[n]];
+      return x === null || x === undefined || x === "" ? "" : String(x);
+    };
+    var head = v("svclass") || v("svtype") || "SV";
+    // A large span lists hundreds of genes: cut like the cell (gene_render); the body has them all
+    var genes = v("genes"), g = genes.split(",");
+    if (g.length > 6) genes = g.slice(0, 6).join(",") + " +" + (g.length - 6) + " more";
+    return "<strong>" + head + "</strong>" +
+           (genes ? ' <span class="row-details__sub">' + genes + "</span>" : "") +
+           (v("locus") ? " <code>" + v("locus") + "</code>" : "");
+  },
+  // panel_hit stores nothing: it is a render over the ticked panels, so the panel shows the cell's
+  // own display (escaped labels + role pills, per_sample.qmd). refresh re-renders the open panel
+  // after a draw when that changed (a panel ticked while it is open)
+  render: { panel_hit: function (row, cols) { return window.svPanelHitHtml ? window.svPanelHitHtml(row, cols) : null; } },
+  refresh: true,
+  // The row buttons and pure sort keys; size already states sv_len
+  exclude: ["actions", "locus_sort", "size_bp", "sv_len"],
+  // window.svViewOpenRow comes from sv_view.js (the SV read views, a separate branch); without it
+  // the view button is never drawn
+  actions: { "row-btn--view": function (tr) { if (typeof window.svViewOpenRow === "function") window.svViewOpenRow(tr); } }
+});
+</script>
+)--")
 
   # Tickbox facet values (facet_filter.js), emitted after setcolorder; a column with one value
   # (`caller` for a single-caller run) keeps its plain text box — js_facet_defs() skips it
@@ -202,10 +243,36 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
                        # FILTER / WL_RESCUE say something only when a row was rescued
                        if (n_sv_rescued == 0) c("filter", "wl_rescue")), names(sv_display))
 
+  # Every column but the row buttons, hidden ones included
+  actions_idx = idx0("actions")
   exp_opts = list(orthogonal = "export",
-                  columns    = seq_len(ncol(sv_display)) - 1L)
+                  columns    = as.list(setdiff(seq_len(ncol(sv_display)) - 1L, actions_idx)))
+
+  # Row buttons: constant markup apart from the view button, which is drawn only when
+  # window.svViewOpenRow exists at render time. That hook comes from sv_view.js (the SV read views,
+  # a separate branch); DT renders a cell once per <tr>, so sv_view.js must invalidate the rows
+  # after defining it, as pileup.js does. Pure in the row, since redraw() (per_sample.qmd)
+  # invalidates this table on every panel change. Every other type is "", so the column sorts,
+  # filters and exports as nothing
+  actions_render = JS(r"--(function (d, type, row) {
+  if (type !== "display") return "";
+  var html = '<button type="button" class="row-btn row-btn--details" title="All details for this variant"' +
+    ' aria-label="Show all details for this variant" aria-expanded="false">' +
+    '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">' +
+    '<path fill="currentColor" d="M1 2.5h3v3H1zM6 3h9v2H6zM1 6.5h3v3H1zM6 7h9v2H6zM1 10.5h3v3H1zM6 11h9v2H6z"/></svg></button>';
+  if (typeof window.svViewOpenRow === "function") {
+    html += '<button type="button" class="row-btn row-btn--view" title="Show the reads and layout of this rearrangement"' +
+      ' aria-label="Open the view of this structural variant">' +
+      '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">' +
+      '<path fill="currentColor" d="M1 2h10v2.5H1zM4 6.75h11v2.5H4zM2 11.5h9V14H2z"/></svg></button>';
+  }
+  return '<span class="row-btns">' + html + '</span>';
+})--")
 
   col_defs = list(
+    # First, so its className beats any later "_all" entry
+    list(targets = actions_idx, title = "", orderable = FALSE, searchable = FALSE,
+         className = "row-actions", render = actions_render),
     list(targets = idx0("panel_hit"), render = panel_hit_render),
     list(targets = c(idx0("genes"), idx0("padfoot_genes")), render = gene_render),
     list(targets = idx0("locus"),     render = orthogonal_render("locus_sort")),
@@ -222,8 +289,10 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     rownames   = FALSE,
     filter     = "top",
     elementId  = "sv-table",
-    # Explicit selection: none. The breakend circos owns row selection below
+    # Explicit selection: none. The breakend circos owns row selection below; the details panel keeps its own (assets/js/row_details.js)
     selection  = "none",
+    # has-row-actions: the stylesheet hides the first column's (disabled) filter box and, in print, the buttons column
+    class      = "display has-row-actions",
     extensions = c("Buttons", "Scroller"),
     options    = list(
       dom       = "Bfrtip",
@@ -247,7 +316,8 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
         c("#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#f3e8ff", "#f3e8ff")
       )
     )
-  rescue_vals = sort(unique(sv_display$wl_rescue[sv_rescued]))
+  # From sv_display itself: it is sorted, and sv_rescued follows sv_table's row order
+  rescue_vals = sort(unique(sv_display$wl_rescue[sv_is_rescued(sv_display)]))
   if (length(rescue_vals) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "wl_rescue", target = "row",
                            fontStyle = DT::styleEqual(rescue_vals, rep("italic", length(rescue_vals))))
@@ -260,7 +330,8 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "padfoot_impact", target = "cell",
                            backgroundColor = DT::styleEqual(pf_high, rep("#fee2e2", length(pf_high))))
   }
-  dtbl
+  # The details panel sits directly under the table
+  tagList(dtbl, row_details_panel("sv-table"))
 }
 ```
 
@@ -345,7 +416,9 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
     paintRows();
   };
 
-  $(document).on("click", "#sv-table tbody tr", function () {
+  $(document).on("click", "#sv-table tbody tr", function (e) {
+    // The row buttons (details, view) and any link or control in a cell are not a row selection
+    if (e.target && e.target.closest && e.target.closest("a, button, input, select, textarea, label")) return;
     const t = table();
     if (!t) return;
     const d = t.row(this).data();

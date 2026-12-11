@@ -1,5 +1,5 @@
 // Row buttons and the row details panel (assets/js/row_details.js): the first column of a table
-// rendered with class "has-row-actions" (templates/sections/_smallvariants.qmd), and the
+// rendered with class "has-row-actions" (templates/sections/_smallvariants.qmd, _sv.qmd), and the
 // <section class="row-details"> under it (row_details_panel(), R/utils.R). Table-agnostic, so
 // the SV table can use the same classes. Tokens on :root, dark ones through the dark-mode mixin.
 
@@ -69,6 +69,17 @@ table.dataTable tbody tr.row-details-selected > td:first-child {
 // Both open on one row: the read view's stripe outside, the details frame inside
 #snv-table table.dataTable tbody tr.pileup-selected.row-details-selected > td:first-child {
   box-shadow: inset 3px 0 0 var(--color-primary), inset 6px 0 0 var(--row-details-accent),
+              inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
+}
+// SV table: a breakend-circos selection (report.scss: fill + red stripe on every cell, behind an
+// id selector that would otherwise replace the details frame) and an open details panel on one
+// row keep both — the red stripe outside, the details frame inside
+#sv-table table.dataTable tbody tr.bnd-selected.row-details-selected > td {
+  box-shadow: inset 3px 0 0 var(--circos-bnd-selected), inset 0 1px 0 var(--row-details-accent),
+              inset 0 -1px 0 var(--row-details-accent);
+}
+#sv-table table.dataTable tbody tr.bnd-selected.row-details-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--circos-bnd-selected), inset 6px 0 0 var(--row-details-accent),
               inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
 }
 
