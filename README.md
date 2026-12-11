@@ -444,6 +444,19 @@ The sidecar is always written either way.
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
+> **Unreleased:**
+> - The small-variant and SV tables open **sorted by predicted pathogenicity** (see
+>   [Small-variant table](#small-variant-table) and [SV table](#sv-table)); they used to open in
+>   file order. The sidecar `*_small_variants.tsv.gz` has the same row order.
+> - **Column order** of both tables puts the gene, the change, its effect and the evidence
+>   first. The sidecar's columns moved with it; their names did not.
+> - Each row of both tables starts with a **details** button that lists every field of the row
+>   in a panel under the table; small variants with read views also get a read-view button.
+>   CSV/copy export of the small-variant table now writes unrounded scores and leaves the
+>   button column out.
+> - Gene-level copy number: the call `loss` is labelled **heterozygous loss**, and a note under
+>   the table says how a gene gets its call (any segment overlapping its span by at least 1 bp).
+>
 > **Changed in 2.3.0:**
 > - Optional **HMF driver annotation** section (`--hmf-driver-panel`, `--hmf-ensembl-data-dir`,
 >   `--hmf-known-fusions`, `--hmf-hotspots`, `--hmf-actionable-bed`): Hartwig's driver panel,
@@ -693,6 +706,36 @@ the bare value.
 >   [Gene roles](#gene-role-role)).
 > - The gene-level copy-number and HMF tables show **Role** directly after **Gene**, printed
 >   as `TSG` / `oncogene/TSG` rather than the raw `tsg` / `both`.
+
+## SV table
+
+One row per rearrangement and caller. Columns, left to right: `genes`, `role`, `svclass`,
+`locus`, `size`, `panel_hit`, `vaf`, `support`, then the annotation (`padfoot_impact`, VEP
+`impact` and `consequence`, the other Padfoot columns), `svtype`, `filter` / `wl_rescue` (when
+a call was whitelist-rescued), `caller` and `id`. The raw breakend columns (`chrom_a`,
+`pos_a`, `gene_a`, …, orientations) are hidden in the table and present in the CSV export and
+the details panel.
+
+**Row order.** The table opens sorted by predicted pathogenicity, strongest first:
+
+| Rank | Rows |
+|---|---|
+| 1 | Padfoot cancer-gene rating (`HIGH_ONCO`, `HIGH_TSG`, any `HIGH_…`) |
+| 2 | Padfoot `HIGH`, or VEP impact HIGH |
+| 3 | MODERATE (Padfoot or VEP) |
+| 4 | LOW |
+| 5 | everything else |
+
+Within a rank: higher Padfoot score, then more supporting reads, then genomic position. A
+Padfoot score of 0 means Padfoot saw the call and did not rate it, and counts as no score.
+Without Padfoot output the order rests on VEP's impact alone, and VEP leaves many breakends
+unannotated — the gene-list filter and the key findings, which match by position, remain the
+way to find rearrangements of listed genes. The order is of the table only: the key findings
+and the circos are unaffected.
+
+**Row buttons.** Each row starts with a *details* button listing every field of the
+rearrangement — both breakends, genes, evidence, VEP and Padfoot annotation — in a panel under
+the table. Clicking the row itself still selects its arc in the breakend circos.
 
 ## Read views
 
@@ -1120,7 +1163,7 @@ lrsomatic_report/
 │   ├── signatures/             COSMIC aetiology lookup
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
-│                               full_table.js, key_findings.js, pileup.js — inlined at
+│                               full_table.js, key_findings.js, pileup.js, row_details.js — inlined at
 │                               render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout
