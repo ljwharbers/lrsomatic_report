@@ -15,6 +15,7 @@ SVVIEW_DISAGREE_ABS  = 3L     # supporting reads vs the caller's support: a diff
 SVVIEW_DISAGREE_REL  = 0.5    # ... and above this fraction of the caller's support counts as a disagreement
 SVVIEW_GENES_MAX_KB  = 300    # transcript models embedded for the schematics
 SVVIEW_GENE_FLANK    = 10000L # models this close to a breakpoint are offered to the schematic
+SVVIEW_GENE_SPAN_PAD = 0.35   # ... and for a DEL/DUP/INV those within this fraction of its span, which covers what is drawn either side of it: the schematic's lane (25% and a margin) and the read panel (SVVIEW_FRAME_PAD)
 SVVIEW_MAX_GENE_LANES = 3L    # models per breakpoint (per span for DEL/DUP/INV)
 SVVIEW_DATA_ID       = "sv-view-data"
 SVVIEW_INDEX_FIELDS  = c("status", "t_sup", "t_ref_a", "t_ref_b", "t_sup_hp1", "t_sup_hp2", "t_sup_hp0",
@@ -53,20 +54,25 @@ sv_view_order = function(sv_table, prio) {
 
 # ---- gene models for the schematic -------------------------------------------------
 
-# Which transcript models each SV's schematic may draw: those within SVVIEW_GENE_FLANK of a breakpoint, or overlapping the span of a DEL/DUP/INV; the row's own annotated genes first, then models holding a breakpoint, coding before non-coding, the longer first; at most SVVIEW_MAX_GENE_LANES per side (side B is empty for a span, whose models all sit in A). `sv` must be in budget order. Returns list(by = id -> list(a, b, more), tx = models used, source, n_dropped, dropped = ids past the budget: an id in neither has no model nearby), or NULL
+# Which transcript models each SV's schematic and read panel may draw: those within SVVIEW_GENE_FLANK of a breakpoint, or overlapping the span of a DEL/DUP/INV and its drawn flanks (SVVIEW_GENE_SPAN_PAD); the row's own annotated genes first, then models holding a breakpoint, coding before non-coding, the longer first; at most SVVIEW_MAX_GENE_LANES per side (side B is empty for a span, whose models all sit in A). `sv` must be in budget order. Returns list(by = id -> list(a, b, more), tx = models used, source, n_dropped, dropped = ids past the budget: an id in neither has no model nearby), or NULL
 sv_view_genes = function(sv, tx, max_bytes = SVVIEW_GENES_MAX_KB * 1024) {
   if (is.null(tx) || nrow(tx) == 0 || is.null(sv) || nrow(sv) == 0) return(NULL)
   sv = as.data.table(sv)
   span = !(sv$svclass %in% SV_JUNCTION_CLASSES) & sv$svtype %in% SVVIEW_SPAN_TYPES &
          !is.na(sv$pos_b) & !is.na(sv$chrom_b) & sv$chrom_b == sv$chrom_a
   two  = !span & !is.na(sv$pos_b) & !is.na(sv$chrom_b) & sv$svclass != "single breakend"
+  # A span is drawn with flanks in proportion to its length, so the lookup reaches as far as the drawing does; n1-n2 is the span with the fixed flank, whose models come first (below)
+  pad = pmax(SVVIEW_GENE_FLANK, as.integer(ceiling(SVVIEW_GENE_SPAN_PAD * abs(sv$pos_b - sv$pos_a))))
   q = rbindlist(list(
-    sv[span,  .(row = which(span),  side = 1L, chrom = chrom_a, start = pmin(pos_a, pos_b) - SVVIEW_GENE_FLANK,
-                end = pmax(pos_a, pos_b) + SVVIEW_GENE_FLANK, p1 = pos_a, p2 = pos_b)],
+    sv[span,  .(row = which(span),  side = 1L, chrom = chrom_a, start = pmin(pos_a, pos_b) - pad[span],
+                end = pmax(pos_a, pos_b) + pad[span], p1 = pos_a, p2 = pos_b,
+                n1 = pmin(pos_a, pos_b) - SVVIEW_GENE_FLANK, n2 = pmax(pos_a, pos_b) + SVVIEW_GENE_FLANK)],
     sv[!span, .(row = which(!span), side = 1L, chrom = chrom_a, start = pos_a - SVVIEW_GENE_FLANK,
-                end = pos_a + SVVIEW_GENE_FLANK, p1 = pos_a, p2 = pos_a)],
+                end = pos_a + SVVIEW_GENE_FLANK, p1 = pos_a, p2 = pos_a,
+                n1 = pos_a - SVVIEW_GENE_FLANK, n2 = pos_a + SVVIEW_GENE_FLANK)],
     sv[two,   .(row = which(two),   side = 2L, chrom = chrom_b, start = pos_b - SVVIEW_GENE_FLANK,
-                end = pos_b + SVVIEW_GENE_FLANK, p1 = pos_b, p2 = pos_b)]))
+                end = pos_b + SVVIEW_GENE_FLANK, p1 = pos_b, p2 = pos_b,
+                n1 = pos_b - SVVIEW_GENE_FLANK, n2 = pos_b + SVVIEW_GENE_FLANK)]))
   q = q[!is.na(chrom) & !is.na(start)]
   if (nrow(q) == 0) return(NULL)
   q[, `:=`(start = as.integer(pmax(start, 1L)), end = as.integer(end))]
@@ -81,7 +87,9 @@ sv_view_genes = function(sv, tx, max_bytes = SVVIEW_GENES_MAX_KB * 1024) {
   })
   ov[, own  := unlist(Map(function(g, r) toupper(g) %in% own_syms[[r]], gene, row), use.names = FALSE)]
   ov[, hold := (start <= p1 & end >= p1) | (start <= p2 & end >= p2)]
-  setorder(ov, row, side, -own, -hold, -coding, -len, transcript)
+  # Models only in a long span's proportional flank come after every model in or beside the span, so they fill lanes the span leaves free and never take one
+  ov[, near := start <= n2 & end >= n1]
+  setorder(ov, row, side, -own, -hold, -near, -coding, -len, transcript)
   ov[, k := seq_len(.N), by = .(row, side)]
   more = ov[k > SVVIEW_MAX_GENE_LANES, .(more = .N), by = row]
   ov = ov[k <= SVVIEW_MAX_GENE_LANES]
@@ -377,10 +385,18 @@ sv_view_summary = function(reads) {
 # ---- serialisation -----------------------------------------------------------------
 
 # One sample of one SV as JSON: {"n": reads in the windows, "m": reads listed, "r": [[side (0-based), start, end, flags, mapq, hp, class, link, [off, len, ...]?], ...]}. start / end are half-open offsets in the side's window; flags 1 reverse, 2 supplementary, 4 clipped at its left edge, 8 at its right, 16 continues left of the window, 32 right; link numbers the read within this sample, so the segments of one read share it (read names are not embedded); the optional last element lists CIGAR insertions (+) and deletions (-) as window offset, length
-sv_view_sample_json = function(cl, reads, ind = NULL, max_reads = SVVIEW_MAX_READS) {
+# `split_at` (a framed row with two collection windows: the position midway between them): past max_reads the listed reads are taken alternately from either end, class by class, instead of leftmost first, which would thin out end B alone and read as a wider loss there
+sv_view_sample_json = function(cl, reads, ind = NULL, max_reads = SVVIEW_MAX_READS, split_at = NULL) {
   if (nrow(reads) == 0) return('{"n":0,"m":0,"r":[]}')
   reads = copy(reads)
+  n_all = nrow(reads)
   setorder(reads, -cls, lead, qname)
+  if (!is.null(split_at) && n_all > max_reads) {
+    reads[, far := lead >= split_at]
+    reads[, rk := seq_len(.N), by = .(cls, far)]
+    kept = reads[order(-cls, rk, far), qname][seq_len(max_reads)]
+    reads = reads[qname %in% kept]
+  }
   reads[, link := seq_len(.N) - 1L]
   d = copy(cl)
   d[reads, on = "qname", `:=`(cls = i.cls, hp_read = i.hp, link = i.link)]
@@ -400,7 +416,7 @@ sv_view_sample_json = function(cl, reads, ind = NULL, max_reads = SVVIEW_MAX_REA
   }
   r = sprintf("[%d,%d,%d,%d,%d,%d,%d,%d%s]", d$side - 1L, pmax(d$pos, d$wstart) - d$wstart,
               pmin(d$end, d$wend) - d$wstart + 1L, as.integer(fl), d$mapq, d$hp_read, d$cls, d$link, ops)
-  sprintf('{"n":%d,"m":%d,"r":[%s]}', nrow(reads), min(nrow(reads), max_reads), paste(r, collapse = ","))
+  sprintf('{"n":%d,"m":%d,"r":[%s]}', n_all, min(n_all, max_reads), paste(r, collapse = ","))
 }
 
 # `fetch` (start, end of the windows the reads were collected in) marks `sides` as the single frame of a span row: the side then carries "fr":1 and "w":[[start, end], ...] as frame offsets
@@ -516,8 +532,10 @@ build_sv_reads_ = function(sv, ord, opts, ctx) {
     sample_json = function(p, i) {
       cl = p$cl[id == i]
       fr = frames[id == i]
-      if (nrow(fr) == 1L) cl = sv_view_frame_cl(cl, fr$fstart, fr$fend)
-      sv_view_sample_json(cl, p$reads[id == i], p$ind)
+      if (nrow(fr) == 0L) return(sv_view_sample_json(cl, p$reads[id == i], p$ind))
+      w = sd[id == i][order(start)]
+      sv_view_sample_json(sv_view_frame_cl(cl, fr$fstart, fr$fend), p$reads[id == i], p$ind,
+                          split_at = if (nrow(w) == 2L) (w$end[1] + w$start[2]) / 2 else NULL)
     }
     for (i in ch) {
       ts = per$tumour$sum[id == i]
@@ -647,7 +665,7 @@ sv_view_footnote = function(V) {
       sprintf("of %s extracted SVs with a caller support count, %s differ by more than %d reads and %d%%.",
               n(s$n_compared), n(s$n_disagree), SVVIEW_DISAGREE_ABS, round(100 * SVVIEW_DISAGREE_REL)),
       tags$br(),
-      "The views embed read-level data from this patient: per alignment its extent in the window, strand, mapping quality,",
+      "The views embed read-level data from this patient: per alignment its extent in the window (in the whole panel, for a row drawn as one), strand, mapping quality,",
       "haplotype, clipping and large insertions or deletions. No sequence, read names or base qualities are embedded. Render with ",
       tags$code("--pileup none"), " to leave them out."
     )

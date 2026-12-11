@@ -309,3 +309,31 @@ test_that("end to end: a framed row has the counts of its breakpoint windows and
   expect_false(grepl('"fr"', svx_json(R$blobs[["tra"]])))
   expect_equal(R$meta$n_framed, 3L)
 })
+
+test_that("past the read cap a two-window frame keeps reads from both ends; a span's models are looked up as far as it is drawn", {
+  reads = data.table(id = "x", qname = paste0("r", 1:10), cls = c(2L, rep(1L, 9)), hp = 0L, ref_a = FALSE, ref_b = FALSE,
+                     lead = c(100L, 110L, 120L, 130L, 140L, 150L, 160L, 5000L, 5010L, 5020L))
+  cl = data.table(id = "x", side = 1L, rid = 1:10, qname = reads$qname, pos = reads$lead, end = reads$lead + 300L, flag = 0L,
+                  mapq = 60L, hp = NA_integer_, lc = 0L, rc = 0L, wstart = 1L, wend = 6000L)
+  starts = function(j) as.integer(regmatches(j, gregexpr("(?<=\\[0,)[0-9]+", j, perl = TRUE))[[1]])
+  # Leftmost first: nothing from the far end
+  expect_equal(starts(sv_view_sample_json(cl, reads, max_reads = 5L)), c(99L, 109L, 119L, 129L, 139L))
+  # Balanced: the supporting read, then both ends in turn, drawn in genomic order; n counts every read
+  j = sv_view_sample_json(cl, reads, max_reads = 5L, split_at = 2500)
+  expect_equal(starts(j), c(99L, 109L, 119L, 4999L, 5009L))
+  expect_match(j, '^\\{"n":10,"m":5,')
+  # Under the cap the two are the same
+  expect_identical(sv_view_sample_json(cl, reads, split_at = 2500), sv_view_sample_json(cl, reads))
+
+  tx = data.table(chrom = "chr1", transcript = c("IN", "NEAR", "FLANK", "FAR"), gene = c("IN", "NEAR", "FLANK", "FAR"),
+                  tx_start = c(1100000L, 1305000L, 1380000L, 1500000L), tx_end = c(1200000L, 1306000L, 1400000L, 1600000L),
+                  strand = "+", cds_start = c(1100100L, NA, 1380100L, 1500100L), cds_end = c(1199900L, NA, 1399900L, 1599900L),
+                  exon_starts = c("1100000", "1305000", "1380000", "1500000"), exon_ends = c("1200000", "1306000", "1400000", "1600000"),
+                  choice = "x")
+  g = sv_view_genes(sv_row("d", "DEL", "DEL", "chr1", 1000000, "chr1", 1300000, 1, -1), tx)
+  # 300 kb: the flank reaches 105 kb. FLANK (80 kb out) is offered, after NEAR although it is coding and longer; FAR is not
+  expect_equal(g$by$d$a, c("IN", "NEAR", "FLANK"))
+  # A breakend pair with the same coordinates still looks 10 kb either side of each breakpoint only
+  expect_equal(sv_view_genes(sv_row("b", "intra-chr breakend", "BND", "chr1", 1000000, "chr1", 1300000, 1, -1), tx)$by$b,
+               list(a = character(0), b = "NEAR", more = 0L))
+})

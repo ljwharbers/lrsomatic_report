@@ -876,7 +876,9 @@ What it deliberately does not do:
   the bundled one transcript per gene (MANE Select, else Ensembl canonical, else longest CDS),
   matched by position: not necessarily the transcript another annotation is on. At most three
   models are drawn per breakpoint, the row's own annotated genes first; the text counts the
-  rest. Models are embedded for as many rows as fit in 300 kB, key findings first; a row past
+  rest. For a deletion, duplication or inversion the models looked up are those in the span and
+  within 35 % of its length either side (at least 10 kb), which is as far as the drawing
+  reaches; those only in that proportional flank come after every model in or beside the span. Models are embedded for as many rows as fit in 300 kB, key findings first; a row past
   that is drawn without exons.
 
 **Severus breakend orientation comes from `INFO/STRANDS`.** Severus (seen in 1.6) writes the
@@ -955,7 +957,8 @@ normal's included (a row reading `T 101 · … · N 99` against a caller support
 allele both samples carry), and it misses reads whose event the aligner spread over gaps
 shorter than 10 bp or placed further from the call.
 
-**What is embedded.** Per alignment in view: its extent in the window, strand, mapping quality,
+**What is embedded.** Per alignment in view: its extent in the window (in the whole panel, for
+a row drawn as one, so up to the read's full length), strand, mapping quality,
 haplotype, whether it is supplementary, its clipped edges and its large insertions and
 deletions. No sequence, no read names, no base qualities, no methylation. That is still
 read-level data of the patient; `--pileup none` leaves it out (the schematic stays).
