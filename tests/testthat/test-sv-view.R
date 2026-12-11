@@ -249,3 +249,63 @@ test_that("the payload scripts carry the schematic's models always and the reads
   expect_match(s2, '<script type="application/json" id="sv-view-data">{"x":"QUJD"}</script>', fixed = TRUE)
   expect_match(sv_view_scripts(list(genes = NULL, reads = sv_view_off("off"), fusions = NULL)), "SV_VIEW_GENES = null", fixed = TRUE)
 })
+
+test_that("span rows get one display frame over the whole event; breakends and long inversions do not", {
+  sv = rbind(svx_table(),
+             sv_row("wide", "DEL", "DEL", "chrT", 3600, "chrT", 1000, -1, 1, len = 2600),
+             sv_row("bnd", "intra-chr breakend", "BND", "chrT", 1000, "chrT", 3600, 1, -1),
+             sv_row("dup", "DUP", "DUP", "chr1", 100000, "chr1", 200000, -1, 1),
+             sv_row("inv", "INV", "INV", "chr1", 100000, "chr1", 1100000, 1, 1),
+             sv_row("inv_long", "INV", "INV", "chr1", 100000, "chr1", 1100001, 1, 1),
+             sv_row("low", "DEL", "DEL", "chr1", 100, "chr1", 400, 1, -1))
+  f = sv_view_frames(sv)
+  # Class, not contig: the intra-chromosomal breakend with the deletion's coordinates is not framed
+  expect_setequal(f$id, c("del", "ins", "wide", "dup", "inv", "low"))
+  # A short event keeps the +-500 bp it had; a longer one is padded by a fifth of its span
+  expect_equal(f[id == "del", .(fstart, fend)], data.table(fstart = 2500L, fend = 3700L))
+  expect_equal(f[id == "ins", .(fstart, fend)], data.table(fstart = 3500L, fend = 4500L))
+  expect_equal(f[id == "wide", .(fstart, fend)], data.table(fstart = 480L, fend = 4120L))
+  expect_equal(f[id == "dup", .(fstart, fend)], data.table(fstart = 80000L, fend = 220000L))
+  expect_equal(f[id == "low", fstart], 1L)
+  # The frame holds the windows the reads were collected in
+  s = merge(sv_view_sides(sv), f, by = "id")
+  expect_true(all(s$start >= s$fstart & s$end <= s$fend))
+
+  # One side, the breakpoints in genomic order whichever end is A
+  sd = sv_view_frame_side(sv_view_sides(sv)[id == "wide"], 480L, 4120L)
+  expect_equal(sd[, .(side, start, end, bp1, o1, k1, bp2, o2, k2)],
+               data.table(side = 1L, start = 480L, end = 4120L, bp1 = 1000L, o1 = 1L, k1 = 2L, bp2 = 3600L, o2 = -1L, k2 = 1L))
+  # A record that overlapped both windows is drawn once
+  cl = data.table(id = "wide", side = c(1L, 2L, 2L), rid = c(7L, 7L, 9L), wstart = c(500L, 3100L, 3100L), wend = c(1500L, 4100L, 4100L))
+  expect_equal(sv_view_frame_cl(cl, 480L, 4120L), data.table(id = "wide", side = 1L, rid = c(7L, 9L), wstart = 480L, wend = 4120L))
+  expect_equal(cl$side, c(1L, 2L, 2L))
+  j = sv_view_serialise("wide", sd, '{"n":0,"m":0,"r":[]}', fetch = data.table(start = c(500L, 3100L), end = c(1500L, 4100L)))
+  expect_match(j, '"sides":[{"c":"chrT","s":480,"e":4120,"bp":[520,3120],"o":[1,-1],"k":[2,1],"fr":1,"w":[[20,1020],[2620,3620]]}]', fixed = TRUE)
+})
+
+test_that("end to end: a framed row has the counts of its breakpoint windows and one panel of full-length reads", {
+  skip_if(!svx_ok(), "samtools / awk not available")
+  fx = svx_fixture()
+  sv = rbind(svx_table(),
+             sv_row("wide", "DEL", "DEL", "chrT", 1000, "chrT", 3600, 1, -1, len = 2600),
+             sv_row("bnd", "intra-chr breakend", "BND", "chrT", 1000, "chrT", 3600, 1, -1))
+  R = svx_reads(sv, fx)
+  # The same coordinates as a breakend pair: classified in the same two windows, so the same counts
+  # (no read here carries a 2.6 kb gap, the one rule a DEL adds)
+  expect_equal(R$index[["wide"]], R$index[["bnd"]])
+  expect_gt(svx_index(R, "wide")$t_ref_a, 0)
+  w = svx_json(R$blobs[["wide"]]); b = svx_json(R$blobs[["bnd"]])
+  expect_match(b, '"sides":[{"c":"chrT","s":500,"e":1500,"bp":[500],"o":[1],"k":[1]},{"c":"chrT","s":3100,"e":4100,', fixed = TRUE)
+  expect_false(grepl('"fr"', b))
+  expect_match(w, '"sides":[{"c":"chrT","s":480,"e":4120,"bp":[520,3120],"o":[1,-1],"k":[1,2],"fr":1,"w":[[20,1020],[2620,3620]]}]', fixed = TRUE)
+  # ref1 (chrT:700-1299) in the frame: offsets 220-820, on side 0 like every segment of a framed view
+  expect_match(w, '[0,220,820,0,60,0,1,', fixed = TRUE)
+  expect_false(grepl('[[,]\\[1,', sub('^.*"t":', "", w)))
+  # A read collected at end B runs to its own end, past the 500 bp window it was found in: del1 (2701-3500) starts at offset 2221
+  expect_match(w, '[0,2221,', fixed = TRUE)
+  # The merged-window deletion and the insertion keep their coordinates and gain the frame mark
+  expect_match(svx_json(R$blobs[["del"]]), '"s":2500,"e":3700,"bp":[500,700],"o":[1,-1],"k":[1,2],"fr":1,"w":[[0,1200]]', fixed = TRUE)
+  expect_match(svx_json(R$blobs[["ins"]]), '"s":3500,"e":4500,"bp":[500],"o":[null],"k":[1],"fr":1,"w":[[0,1000]]', fixed = TRUE)
+  expect_false(grepl('"fr"', svx_json(R$blobs[["tra"]])))
+  expect_equal(R$meta$n_framed, 3L)
+})

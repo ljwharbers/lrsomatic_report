@@ -130,6 +130,12 @@
   &.svv-read--hp0 { background: var(--svv-read-other); }
   &.svv-clip { background: var(--svv-clip); width: 0.25em; }
   &.svv-ins { background: var(--svv-inserted); width: 0.25em; }
+  &.svv-band--del { background: var(--svv-del); opacity: 0.35; }
+  &.svv-band--dup { background: var(--svv-dup); opacity: 0.35; }
+  &.svv-band--inv { background: var(--svv-unknown); opacity: 0.5; }
+  &.svv-exon--lost { background: var(--svv-del); }
+  &.svv-link { background: var(--svv-clip); height: 1px; vertical-align: 0.3em; }
+  &.svv-fetch { background: var(--color-text-muted); height: 0.3em; vertical-align: 0.2em; }
 }
 
 // ── The drawing ──
@@ -173,6 +179,23 @@
   .svv-clip { fill: var(--svv-clip); }
   .svv-del { fill: var(--svv-clip); }
   .svv-ins { fill: var(--svv-inserted); }
+
+  // One panel over a span row: the event band behind the gene models and the reads
+  .svv-band { fill-opacity: 0.14; stroke-width: 1; stroke-dasharray: 3 2; }
+  .svv-band--del { fill: var(--svv-del); stroke: var(--svv-del); }
+  .svv-band--dup { fill: var(--svv-dup); stroke: var(--svv-dup); }
+  .svv-band--inv { fill: var(--svv-unknown); stroke: var(--svv-unknown); }
+  .svv-band-label { font-size: 10.5px; font-weight: 700; }
+  .svv-band-label--del { fill: var(--svv-del); }
+  .svv-band-label--dup { fill: var(--svv-dup); }
+  .svv-band-label--ins { fill: var(--svv-inserted); }
+  .svv-band-label--inv { fill: var(--color-text-muted); }
+  .svv-exon--lost { fill: var(--svv-del); }
+  .svv-link { stroke: var(--svv-clip); stroke-width: 0.6; }
+  .svv-link--same { stroke-dasharray: 2 3; stroke-opacity: 0.6; }
+  .svv-ruler { stroke: var(--color-text-muted); stroke-width: 0.6; }
+  .svv-fetch { fill: var(--color-text-muted); }
+  .svv-strip-win { fill: none; stroke: var(--svv-junction); stroke-width: 1; }
 }
 
 @media print {

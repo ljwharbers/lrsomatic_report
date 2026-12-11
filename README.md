@@ -922,6 +922,28 @@ first and on the same line in both windows, clipped edges and large insertions m
 counts use every read. Views are embedded until `--sv-reads-max-mb` (1 MB) is used up; rows
 past it keep their counts.
 
+**A deletion, duplication or insertion is one read panel across the whole event**, not one
+window per breakpoint (an inversion-type row too, up to 1 Mb between its breakpoints; a longer
+one keeps the two windows, since nothing between them is lost and the reads would be under a
+pixel wide). The panel runs a fifth of the event's length past either breakpoint (at least
+500 bp), and from top to bottom shows: the first gene model whole, with the panel's extent
+outlined on it, when that gene runs past the panel; the gene models in the panel (the same at
+most three the schematic has); a ruler; and the tumour and normal reads. The event is marked
+across all of it: a red band labelled `deleted · 3 kb` with the exons wholly inside it drawn
+red, a blue band for a duplication, a grey band labelled `between the breakpoints` for an
+inversion-type row (one row is one junction, so nothing is called inverted), a labelled line
+for an insertion. A read whose alignment is split by the event is one row, its two parts
+joined by a thin line: solid in a deletion, where the read skips that stretch (a read carrying
+the deletion as a gap in one alignment shows the gap the same way), dashed in a duplication or
+an inversion-type row, where the read turns back there and the line only says "same read".
+
+This changes the drawing only. The reads are the same ones (those within 500 bp of a
+breakpoint, classified against those windows as above, so no count differs) drawn at their
+full length inside the panel instead of cut to the window. The ruler marks where they were
+collected: a stretch of a long event without reads was not sampled, which is not a coverage of
+zero, and the panel says so. On a megabase-scale deletion the reads are short marks at either
+end joined by lines; the counts are in the text.
+
 No mapping-quality filter is applied and the rule above is not the caller's, so the counts can
 differ from the `support` column; the footnote under the table says for how many extracted rows
 they differ by more than 3 reads and 50 %. Measured: on CCS15-PB (HiFi, Severus + SAVANA) 204 of
@@ -938,8 +960,9 @@ haplotype, whether it is supplementary, its clipped edges and its large insertio
 deletions. No sequence, no read names, no base qualities, no methylation. That is still
 read-level data of the patient; `--pileup none` leaves it out (the schematic stays).
 
-**Not checked in a browser.** The drawing was rendered to an image outside a browser and
-looked at; clicking, the panel, dark mode and print were not.
+**Not checked in a browser.** The drawing (the one-panel read view included, in light and dark
+colours) was rendered to an image outside a browser and looked at; clicking, the panel and print
+were not.
 
 ## Gene panels
 

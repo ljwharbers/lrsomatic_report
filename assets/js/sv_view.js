@@ -16,6 +16,10 @@
 // the window, 32 right), mapq, hp, class (2 supports the junction, 1 runs through a breakpoint
 // untouched, 0 other), link (the read's number in this sample: segments of one read share it),
 // [offset, length, ...]? (CIGAR insertions > 0 / deletions < 0)]. Classes are decided in R.
+// A deletion, duplication or insertion (and a short inversion-type row) has one side with "fr": 1: a
+// frame over the whole event, in which the same reads are drawn at their full length, and
+// "w": [[start, end], ...], the windows (frame offsets) the reads were collected in. Such a view is one
+// panel with the gene models above the reads and the event marked across it (frameTrack()).
 //
 // Orientation convention (R/parse_severus.R): +1 the retained sequence ends at the breakpoint (its
 // left side is kept), -1 it starts there. The schematic states geometry only: which side is kept,
@@ -162,6 +166,7 @@
     var all = genes.a.concat(genes.b), o = orientations(sv);
     sv = Object.assign({}, sv, { oa: o.oa, ob: o.ob });
     var kind = svKind(sv), model = { kind: kind, sv: sv, lanes: [], pieces: [], genesKnown: !!genes.known, more: genes.more || 0 };
+    model.models = inWindow(all, { from: -Infinity, to: Infinity });   // every model offered for the row, each once
     if (kind === "none") return model;
     var two = sv.pb !== null && !!sv.cb && kind !== "ins" && sv.svclass !== "single breakend";
     var bpA = { end: "A", chrom: sv.ca, pos: sv.pa, orient: kind === "ins" ? null : sv.oa };
@@ -338,6 +343,28 @@
     order.sort(function (a, b) { return b.cls - a.cls || a.link - b.link; });
     return order;
   }
+  // --- Read evidence: one panel over a span row ---------------------------------------------------
+  function framedSide(blob) {
+    return blob && blob.sides && blob.sides.length === 1 && blob.sides[0].fr ? blob.sides[0] : null;
+  }
+  // What a framed panel shows besides its reads: the gene models in the frame, the first of them whole
+  // when it runs past the frame (strip), and the event (band). An inversion-type row is one junction,
+  // so its band is "between the breakpoints", never "inverted"
+  function frameTrack(model, side) {
+    var sv = model.sv, from = side.s, to = side.e;
+    var bps = (side.bp || []).map(function (o) { return from + o; });
+    var lo = Math.min.apply(null, bps), hi = Math.max.apply(null, bps), band;
+    if (sv.svtype === "INS") band = { kind: "ins", label: "+" + (sv.len === null ? "?" : fmtBp(sv.len)) + " inserted" };
+    else if (sv.svtype === "DEL") band = { kind: "del", label: "deleted · " + fmtBp(hi - lo) };
+    else if (sv.svtype === "DUP") band = { kind: "dup", label: "duplicated · " + fmtBp(hi - lo) };
+    else band = { kind: "inv", label: "between the breakpoints · " + fmtBp(hi - lo) };
+    band.from = lo; band.to = hi;
+    var genes = inWindow(model.models || [], { from: from, to: to });
+    var strip = genes.filter(function (m) { return m.txStart < from || m.txEnd > to; })[0] || null;
+    return { chrom: side.c, from: from, to: to, genes: genes, strip: strip, band: band,
+             lost: function (m, i) { return band.kind === "del" && m.starts[i] >= lo && m.ends[i] <= hi; } };
+  }
+
   function readClass(row, seg, colourBy) {
     var c = "svv-read";
     if (colourBy === "haplotype") c += " svv-read--" + (row.hp === 1 ? "hp1" : row.hp === 2 ? "hp2" : "hp0");
@@ -365,7 +392,7 @@
     };
     var endCls = function (e) { return e === "B" ? "svv-b" : "svv-a"; };
     // A gene on a track: intron line, exon boxes, name with the direction it reads in on the drawing
-    var gene = function (m, X, lo, hi, yy, flip, x0, x1) {
+    var gene = function (m, X, lo, hi, yy, flip, x0, x1, lost) {
       var a = Math.max(m.txStart, lo), b = Math.min(m.txEnd, hi);
       if (b < a) return;
       var xa = X(a), xb = X(b), l = Math.min(xa, xb), r = Math.max(xa, xb);
@@ -374,7 +401,7 @@
         var s = Math.max(m.starts[i], lo), e = Math.min(m.ends[i], hi);
         if (e < s) continue;
         var p = X(s), q = X(e + 1);
-        rect(Math.min(p, q), yy, Math.abs(q - p), 8, "svv-exon", m.gene + " exon " + exonNumber(m, i) + " of " + m.starts.length);
+        rect(Math.min(p, q), yy, Math.abs(q - p), 8, "svv-exon" + (lost && lost(m, i) ? " svv-exon--lost" : ""), m.gene + " exon " + exonNumber(m, i) + " of " + m.starts.length);
       }
       var dir = m.strand * (flip ? -1 : 1), label = dir > 0 ? m.gene + " →" : "← " + m.gene;
       var cx = Math.min(Math.max((l + r) / 2, x0 + 30), x1 - 30);
@@ -439,8 +466,81 @@
       y += 16 + maxG * 26;
     }
 
-    // Reads at the breakpoints
-    if (blob && blob.sides && blob.sides.length) {
+    // Reads of a span row: one panel over the whole event, gene models above, the event marked across it
+    var fside = framedSide(blob);
+    if (fside) {
+      var tr = frameTrack(model, fside), tot = fside.e - fside.s + 1, band = tr.band;
+      var FX = function (off) { return ML + Math.max(0, Math.min(off, tot)) / tot * inner; };
+      var GX = function (g) { return FX(g - fside.s); };
+      y += 22;
+      text(ML, y, "Reads across the event · " + tr.chrom + ":" + fmtInt(tr.from) + "–" + fmtInt(tr.to) + " (" + fmtBp(tr.to - tr.from) + " shown)", "svv-head");
+      if (tr.strip) {
+        var sm = tr.strip, SX = function (g) { return ML + (g - sm.txStart) / Math.max(sm.txEnd - sm.txStart, 1) * inner; };
+        y += 14; text(ML, y, sm.gene + " whole (" + fmtBp(sm.txEnd - sm.txStart) + "); the outlined part is the panel below", "svv-sub");
+        y += 8;
+        gene(sm, SX, sm.txStart, sm.txEnd, y, false, ML, ML + inner, tr.lost);
+        var wa = SX(Math.max(tr.from, sm.txStart)), wb = SX(Math.min(tr.to, sm.txEnd));
+        rect(wa - 1, y - 3, Math.max(wb - wa, 1) + 2, 14, "svv-strip-win");
+        y += 24;
+      }
+      y += 16;
+      var bandTop = y - 10, slot = out.length, under = [];
+      push("");   // the read backgrounds and, over them, the band go behind everything drawn below; the band's height is known at the end
+      var bx = (GX(band.from) + GX(band.to)) / 2;
+      // An insertion is a point: its label sits beside the breakpoint line, not on it
+      if (band.kind === "ins") text(bx + (bx > ML + inner - 110 ? -4 : 4), y, band.label, "svv-band-label svv-band-label--ins", bx > ML + inner - 110 ? "end" : "start");
+      else text(Math.min(Math.max(bx, ML + 60), ML + inner - 60), y, band.label, "svv-band-label svv-band-label--" + band.kind, "middle");
+      y += 8;
+      tr.genes.forEach(function (m) { gene(m, GX, tr.from, tr.to, y, false, ML, ML + inner, tr.lost); y += 26; });
+      if (!tr.genes.length) { text(ML, y + 8, model.genesKnown ? "no gene model here" : "gene models not embedded for this row", "svv-muted"); y += 14; }
+      // Ruler: the frame, and where on it the reads were collected
+      y += 4; line(ML, y, ML + inner, y, "svv-ruler");
+      (fside.w || []).forEach(function (w) {
+        rect(FX(w[0]), y - 1.5, Math.max(FX(w[1]) - FX(w[0]), 2), 3, "svv-fetch", "reads were collected here, around a breakpoint");
+      });
+      y += 11; text(ML, y, fmtInt(tr.from), "svv-sub"); text(ML + inner, y, fmtInt(tr.to), "svv-sub", "end");
+      [["t", "Tumour"], ["n", "Normal"]].forEach(function (smp) {
+        var sample = blob[smp[0]];
+        if (!sample) return;
+        var rows = layoutReads(sample), pitch = Math.max(2, Math.min(7, Math.floor(MAX_ROWS_PX / Math.max(rows.length, 1)))), hh = Math.max(1.4, pitch - 1);
+        y += 18;
+        text(ML, y, smp[1] + " · " + sample.n + " read" + (sample.n === 1 ? "" : "s") + " reaching a breakpoint" +
+                    (sample.m < sample.n ? ", " + sample.m + " drawn" : ""), "svv-head");
+        var top = y + 6, h = Math.max(rows.length * pitch, 10);
+        under.push('<rect x="' + r1(ML) + '" y="' + r1(top) + '" width="' + r1(inner) + '" height="' + r1(h) + '" class="svv-reads-bg"/>');
+        rows.forEach(function (row, ri) {
+          var yy = top + ri * pitch, segs = row.segs.slice().sort(function (a, b) { return a[1] - b[1] || a[2] - b[2]; });
+          // Segments of one read, joined by a thin line. Only in a deletion is that stretch skipped by the
+          // read; in a duplication or an inversion-type junction the read turns back there, so the line is
+          // dashed and only says "same read"
+          for (var k = 1; k < segs.length; k++)
+            if (segs[k][1] > segs[k - 1][2])
+              line(FX(segs[k - 1][2]), yy + hh / 2, FX(segs[k][1]), yy + hh / 2, band.kind === "del" ? "svv-link" : "svv-link svv-link--same");
+          segs.forEach(function (g) {
+            var xa = FX(g[1]), xw = Math.max(FX(g[2]) - xa, 1.5);
+            rect(xa, yy, xw, hh, readClass(row, g, colourBy));
+            if (g[3] & 4) rect(xa - 1, yy - 0.5, 2, hh + 1, "svv-clip");
+            if (g[3] & 8) rect(xa + xw - 1, yy - 0.5, 2, hh + 1, "svv-clip");
+            var ops = g[8] || [];
+            for (var i = 0; i + 1 < ops.length; i += 2) {
+              if (ops[i + 1] < 0) rect(FX(ops[i]), yy + hh / 2 - 0.5, FX(ops[i] - ops[i + 1]) - FX(ops[i]), 1, "svv-del");
+              else rect(FX(ops[i]) - 0.75, yy - 0.5, 1.5, hh + 1, "svv-ins", "insertion of " + ops[i + 1] + " bp");
+            }
+          });
+        });
+        y = top + h + 2;
+      });
+      out[slot] = under.join("");
+      if (band.kind !== "ins")
+        out[slot] += '<rect x="' + r1(GX(band.from)) + '" y="' + r1(bandTop) + '" width="' + r1(Math.max(GX(band.to) - GX(band.from), 1.5)) +
+                    '" height="' + r1(y - bandTop) + '" class="svv-band svv-band--' + band.kind + '"><title>' + esc(band.label) + "</title></rect>";
+      fside.bp.forEach(function (b, bi) {
+        var e = fside.k && fside.k[bi] === 2 ? "B" : "A", both = fside.bp.length === 2;
+        line(FX(b), bandTop, FX(b), y + 2, "svv-bp " + endCls(e));
+        text(FX(b) + (both ? (bi === 0 ? -3 : 3) : 0), y + 12, e + " " + fmtInt(fside.s + b), "svv-bp-label " + endCls(e), both ? (bi === 0 ? "end" : "start") : "middle");
+      });
+      y += 14;
+    } else if (blob && blob.sides && blob.sides.length) {
       var ns = blob.sides.length, pg = 14, pw = (inner - pg * (ns - 1)) / ns;
       var total = blob.sides.map(function (s) { return s.e - s.s + 1; });
       [["t", "Tumour"], ["n", "Normal"]].forEach(function (smp) {
@@ -485,7 +585,8 @@
            out.join("") + "</svg>";
   }
 
-  function legendItems(model, hasReads, colourBy) {
+  // `frame`: the band kind of a framed read panel (frameTrack().band.kind), when the view is one
+  function legendItems(model, hasReads, colourBy, frame) {
     var out = [["svv-sw svv-a", "kept, end A"]];
     if (model.bps && model.bps.length > 1) out.push(["svv-sw svv-b", "kept, end B"]);
     out.push(["svv-sw svv-exon", "exon"]);
@@ -493,6 +594,12 @@
       if (colourBy === "haplotype") out.push(["svv-sw svv-read--hp1", "HP1"], ["svv-sw svv-read--hp2", "HP2"], ["svv-sw svv-read--hp0", "untagged"]);
       else out.push(["svv-sw svv-read--sup", "supports the junction"], ["svv-sw svv-read--ref", "runs through a breakpoint"], ["svv-sw svv-read--other", "other"]);
       out.push(["svv-sw svv-clip", "clipped edge"], ["svv-sw svv-ins", "insertion"]);
+      if (frame) {
+        if (frame === "del") out.push(["svv-sw svv-band--del", "deleted"], ["svv-sw svv-exon--lost", "exon inside the deletion"]);
+        if (frame === "dup") out.push(["svv-sw svv-band--dup", "duplicated"]);
+        if (frame === "inv") out.push(["svv-sw svv-band--inv", "between the breakpoints"]);
+        out.push(["svv-sw svv-link", frame === "del" ? "one read, across what it skips" : "parts of one read"], ["svv-sw svv-fetch", "where reads were collected"]);
+      }
     }
     return out;
   }
@@ -501,7 +608,7 @@
               exonsWithin: exonsWithin, exonRange: exonRange, svKind: svKind, orientations: orientations,
               svModel: svModel, pieceFacts: pieceFacts, svSentences: svSentences, indexEntry: indexEntry,
               readsCell: readsCell, layoutReads: layoutReads, readClass: readClass, renderSvg: renderSvg,
-              legendItems: legendItems, fmtBp: fmtBp };
+              legendItems: legendItems, fmtBp: fmtBp, framedSide: framedSide, frameTrack: frameTrack };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
   window.svView = api;
@@ -598,13 +705,16 @@
     var fig = h("div", "svview-panel__figure", p);
     fig.innerHTML = renderSvg(model, state.blob, { width: Math.max(480, Math.min(1100, p.clientWidth - 24)), colourBy: state.colourBy });
     var lg = h("div", "svview-legend", p);
-    legendItems(model, !!state.blob, state.colourBy).forEach(function (it) {
+    var fs = framedSide(state.blob);
+    legendItems(model, !!state.blob, state.colourBy, fs ? frameTrack(model, fs).band.kind : null).forEach(function (it) {
       var s = h("span", "svview-legend__item", lg);
       h("span", it[0], s);
       s.appendChild(document.createTextNode(" " + it[1]));
     });
     h("p", "svview-panel__caveat", p,
-      "Drawn from the caller's coordinates and orientations; not to scale between loci. Gene models are one transcript per gene, matched by position.");
+      "Drawn from the caller's coordinates and orientations; not to scale between loci. Gene models are one transcript per gene, matched by position." +
+      (fs && fs.w && fs.w.some(function (w) { return w[0] > 0 || w[1] < fs.e - fs.s; })
+        ? " The reads are those reaching a breakpoint (the marked stretches of the ruler), drawn at their full length: a part of the panel without reads was not sampled, which is not a coverage of zero." : ""));
   }
 
   function open(row) {

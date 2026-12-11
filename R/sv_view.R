@@ -20,6 +20,9 @@ SVVIEW_DATA_ID       = "sv-view-data"
 SVVIEW_INDEX_FIELDS  = c("status", "t_sup", "t_ref_a", "t_ref_b", "t_sup_hp1", "t_sup_hp2", "t_sup_hp0",
                          "n_sup", "n_ref_a", "n_ref_b", "blob")
 SVVIEW_SPAN_TYPES    = c("DEL", "DUP", "INV")
+SVVIEW_FRAME_TYPES   = c("DEL", "DUP", "INV", "INS")  # span classes whose reads are drawn in one panel over the whole event
+SVVIEW_FRAME_PAD     = 0.2    # that panel runs this fraction of the span past either breakpoint (at least SVVIEW_WINDOW)
+SVVIEW_FRAME_MAX_INV = 1000000L # an inversion-type row longer than this keeps its two breakpoint windows
 
 # ---- selection ------------------------------------------------------------------
 
@@ -122,6 +125,42 @@ sv_view_sides = function(sv, window = SVVIEW_WINDOW) {
   out[, `:=`(start = pmax(bp1 - window, 1L), end = fifelse(is.na(bp2), bp1, bp2) + window)]
   setorder(out, id, side)
   out[]
+}
+
+# ---- the display frame of a span row ---------------------------------------------------
+
+# Rows whose reads are drawn in one panel across the whole event instead of one window per breakpoint: the span classes (svclass is the plain type, never "same contig", which an intra-chromosomal breakend is too) DEL, DUP and INS always, INV up to SVVIEW_FRAME_MAX_INV. Returns id, fstart, fend. This is display only: the reads are still those of sv_view_sides()' windows and are classified against those windows, so no count depends on the frame
+sv_view_frames = function(sv, window = SVVIEW_WINDOW) {
+  sv = as.data.table(sv)
+  type = as.character(sv$svtype)
+  ins = !is.na(type) & type == "INS"
+  pa = as.integer(sv$pos_a)
+  pb = fifelse(ins | is.na(sv$pos_b), pa, as.integer(sv$pos_b))
+  same = ins | (!is.na(sv$chrom_b) & !is.na(sv$pos_b) & as.character(sv$chrom_b) == as.character(sv$chrom_a))
+  lo = pmin(pa, pb); hi = pmax(pa, pb)
+  ok = !is.na(sv$chrom_a) & !is.na(pa) & !is.na(type) & type %in% SVVIEW_FRAME_TYPES &
+       as.character(sv$svclass) == type & same & !(type == "INV" & hi - lo > SVVIEW_FRAME_MAX_INV)
+  ok[is.na(ok)] = FALSE
+  pad = pmax(as.integer(window), as.integer(ceiling(SVVIEW_FRAME_PAD * (hi - lo))))
+  data.table(id = as.character(sv$id), fstart = pmax(lo - pad, 1L), fend = hi + pad)[ok]
+}
+
+# The windows of one framed SV as a single side over [fstart, fend], its breakpoints in genomic order
+sv_view_frame_side = function(sd, fstart, fend) {
+  b = rbindlist(list(sd[, .(bp = bp1, o = o1, k = k1)], sd[!is.na(bp2), .(bp = bp2, o = o2, k = k2)]))
+  setorder(b, bp, k)
+  na = NA_integer_
+  two = nrow(b) > 1L
+  data.table(id = sd$id[1], side = 1L, chrom = sd$chrom[1], bp1 = b$bp[1], o1 = b$o[1], k1 = b$k[1],
+             bp2 = if (two) b$bp[2] else na, o2 = if (two) b$o[2] else na, k2 = if (two) b$k[2] else na,
+             start = as.integer(fstart), end = as.integer(fend))
+}
+
+# The classified records of one framed SV, each once (a long read can overlap both windows), placed in the frame
+sv_view_frame_cl = function(cl, fstart, fend) {
+  d = unique(cl, by = "rid")
+  d[, `:=`(side = 1L, wstart = as.integer(fstart), wend = as.integer(fend))]
+  d[]
 }
 
 # ---- samtools --------------------------------------------------------------------
@@ -364,15 +403,18 @@ sv_view_sample_json = function(cl, reads, ind = NULL, max_reads = SVVIEW_MAX_REA
   sprintf('{"n":%d,"m":%d,"r":[%s]}', nrow(reads), min(nrow(reads), max_reads), paste(r, collapse = ","))
 }
 
-sv_view_serialise = function(id, sides, tumour_json, normal_json = NULL) {
+# `fetch` (start, end of the windows the reads were collected in) marks `sides` as the single frame of a span row: the side then carries "fr":1 and "w":[[start, end], ...] as frame offsets
+sv_view_serialise = function(id, sides, tumour_json, normal_json = NULL, fetch = NULL) {
   bp = function(p, s) if (is.na(p)) NULL else p - s
   sd = vapply(seq_len(nrow(sides)), function(i) {
     s = sides[i]
     o = c(s$o1, if (!is.na(s$bp2)) s$o2)
-    sprintf('{"c":%s,"s":%d,"e":%d,"bp":[%s],"o":[%s],"k":[%s]}', js_quote(s$chrom), s$start, s$end,
+    fr = if (is.null(fetch)) "" else
+      sprintf(',"fr":1,"w":[%s]', paste0("[", fetch$start - s$start, ",", fetch$end - s$start, "]", collapse = ","))
+    sprintf('{"c":%s,"s":%d,"e":%d,"bp":[%s],"o":[%s],"k":[%s]%s}', js_quote(s$chrom), s$start, s$end,
             paste(c(bp(s$bp1, s$start), bp(s$bp2, s$start)), collapse = ","),
             paste(ifelse(is.na(o), "null", o), collapse = ","),
-            paste(c(s$k1, if (!is.na(s$bp2)) s$k2), collapse = ","))
+            paste(c(s$k1, if (!is.na(s$bp2)) s$k2), collapse = ","), fr)
   }, character(1))
   sprintf('{"v":1,"id":%s,"sides":[%s],"t":%s,"n":%s}', js_quote(id), paste(sd, collapse = ","),
           tumour_json, if (is.null(normal_json)) "null" else normal_json)
@@ -441,6 +483,7 @@ build_sv_reads_ = function(sv, ord, opts, ctx) {
   sel = sv[utils::head(cand, max_svs)]
   if (nrow(sel) == 0) return(sv_view_off("off", "no SVs selected for read views"))
   sides = sv_view_sides(sel)
+  frames = sv_view_frames(sel)
   if (!is.null(fasta) && file.exists(paste0(fasta, ".fai"))) {
     fai = fread(paste0(fasta, ".fai"), header = FALSE, select = 1:2, col.names = c("chrom", "len"),
                 colClasses = list(character = 1, numeric = 2))
@@ -469,13 +512,21 @@ build_sv_reads_ = function(sv, ord, opts, ctx) {
            ind = sv_view_split(seq_len(nrow(rec)), rec$ind, ":", c("off", "v"), c("i", "i")))
     })
     if (is.character(per$normal)) normal_failed = unique(c(normal_failed, pileup_clean_err(per$normal)))
-    sample_json = function(p, i) sv_view_sample_json(p$cl[id == i], p$reads[id == i], p$ind)
+    # A span row is drawn in one frame over the whole event; its counts above came from the breakpoint windows
+    sample_json = function(p, i) {
+      cl = p$cl[id == i]
+      fr = frames[id == i]
+      if (nrow(fr) == 1L) cl = sv_view_frame_cl(cl, fr$fstart, fr$fend)
+      sv_view_sample_json(cl, p$reads[id == i], p$ind)
+    }
     for (i in ch) {
       ts = per$tumour$sum[id == i]
       g = function(s, f) if (nrow(s) == 0) 0L else s[[f]]
       has_n = !is.null(per$normal) && !is.character(per$normal)
       ns = if (has_n) per$normal$sum[id == i] else NULL
-      json = sv_view_serialise(i, sd[id == i], sample_json(per$tumour, i), if (has_n) sample_json(per$normal, i))
+      sdi = sd[id == i]; fr = frames[id == i]; fetch = NULL
+      if (nrow(fr) == 1L) { fetch = sdi[order(start), .(start, end)]; sdi = sv_view_frame_side(sdi, fr$fstart, fr$fend) }
+      json = sv_view_serialise(i, sdi, sample_json(per$tumour, i), if (has_n) sample_json(per$normal, i), fetch)
       b = pileup_blob(json)
       fits = bytes + nchar(b) <= max_bytes
       if (fits) { blobs[[i]] = b; bytes = bytes + nchar(b) } else n_over = n_over + 1L
@@ -493,6 +544,7 @@ build_sv_reads_ = function(sv, ord, opts, ctx) {
   list(status = "ok", reason = NULL, index = index, blobs = blobs, bams = bams, fasta = fasta,
        locate_problems = loc$problems,
        meta = list(window = SVVIEW_WINDOW, max_reads = SVVIEW_MAX_READS, has_normal = !is.null(bams$normal),
+                   n_framed = sum(names(blobs) %in% frames$id),
                    max_mb = max_bytes / 1024^2, max_svs = max_svs),
        stats = list(n_candidates = n_candidates, n_selected = length(ids), n_ok = length(ids) - n_failed,
                     n_failed = n_failed, failures = failures, normal_failed = normal_failed,
@@ -585,6 +637,8 @@ sv_view_footnote = function(V) {
       tags$br(),
       sprintf("Each view shows the reads within %d bp of a breakpoint, at most %d per sample; the counts use every read.",
               m$window, m$max_reads),
+      sprintf("A deletion, duplication or insertion (and an inversion-type row up to %s) is drawn as one panel across the whole event, with the gene models above the reads and the event marked: the reads are the same ones, drawn at their full length there, so a stretch without reads between two distant breakpoints was not sampled and is not a coverage of zero.",
+              fmt_bp(SVVIEW_FRAME_MAX_INV)),
       sprintf("A read supports the junction when one of its alignments ends within %d bp of a breakpoint, on the side the caller's orientation names, with at least %d bp clipped there, and another alignment of the same read (from its SA tag) does the same at the partner breakpoint;",
               SVVIEW_BP_TOL, SVVIEW_MIN_CLIP),
       sprintf("or, for a deletion, duplication or insertion, when the gaps and insertions of %d bp and longer in its alignment over the call add up to the called length (within %d%%).",

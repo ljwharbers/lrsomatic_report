@@ -2,7 +2,8 @@
 // tests here: the module exports its helpers when `module` exists and skips its DOM half without a
 // document. Covered: which pieces are kept and how they are arranged for every orientation, the
 // exons on a kept piece on either strand, what is never said (a reading frame, a guessed
-// orientation), the reads cell, the read rows, the SVG string, and the blob format R writes.
+// orientation), the reads cell, the read rows, the SVG string, the one-panel read view of a span row
+// (blob_span.json, hand-written), and the blob format R writes.
 //
 // tests/fixtures/sv_view/blob.json is a hand-written v1 blob; blob_r.b64 is its R compression:
 //   Rscript -e 'source("R/pileup.R"); f = "tests/fixtures/sv_view/blob.json"; writeLines(pileup_blob(sub("\n$", "", readChar(f, file.size(f)))), "tests/fixtures/sv_view/blob_r.b64")'
@@ -146,6 +147,46 @@ truthy("unoriented draws no result", sv.renderSvg(unor, null, {}).indexOf(">Resu
 truthy("a lane without models says which case it is",
        sv.renderSvg(sv.svModel(sv.rowSv(row("nope", "translocation", "BND", "chr1", 4000, "chr2", 24000, 1, -1), COLS), sv.genesFor(G, "nope")), null, {}).indexOf("no gene model here") >= 0 &&
        sv.renderSvg(sv.svModel(sv.rowSv(row("nope", "translocation", "BND", "chr1", 4000, "chr2", 24000, 1, -1), COLS), sv.genesFor(null, "nope")), null, {}).indexOf("gene models not embedded for this row") >= 0);
+
+// --- Breakend rows are drawn exactly as before the framed read panel existed ------------------------
+// md5 of renderSvg() at 68a94e9; they change only when the schematic or the two-window read panel
+// changes on purpose
+const md5 = (x) => require("crypto").createHash("md5").update(x).digest("hex");
+check("unchanged drawings", [md5(svg), md5(sv.renderSvg(unor, want, { width: 900 })), md5(sv.renderSvg(sgl, null, { width: 900 })), md5(sv.renderSvg(del, null, { width: 900 }))],
+      ["9aee01c7f42de9e3c5374010ee5c85b6", "f011ace3626a4252603d2369acd82088", "ac9b6c474dfcc53d3346023d6e9e0620", "f6ccd4231e950555fa9470ebd02d2113"]);
+
+// --- A span row's reads: one panel over the whole event --------------------------------------------
+// blob_span.json: the 3 kb deletion above in one frame (chr1:1,900-6,100), two split reads, one read
+// with the deletion in its CIGAR, reference reads at either end, a normal
+const span = JSON.parse(fs.readFileSync(fx("blob_span.json"), "utf8"));
+check("framedSide: only a single side marked fr", [!!sv.framedSide(span), !!sv.framedSide(want), !!sv.framedSide(null)], [true, false, false]);
+const ft = sv.frameTrack(del, span.sides[0]);
+check("frameTrack: the band is the deleted segment", [ft.band.kind, ft.band.from, ft.band.to, ft.band.label], ["del", 2500, 5500, "deleted · 3 kb"]);
+check("frameTrack: models in the frame; the one running past it is also shown whole", [ft.genes.map((m) => m.gene), ft.strip && ft.strip.gene], [["FWD"], "FWD"]);
+check("frameTrack: exons wholly inside the deletion are lost", fwd.starts.map((x, i) => ft.lost(fwd, i)), [false, true, true, false]);
+const fsvg = sv.renderSvg(del, span, { width: 900 });
+truthy("framed: no inline colours", !/fill="|stroke="|style="/.test(fsvg));
+check("framed: one read stack per sample, no second window", [(fsvg.match(/class="svv-reads-bg"/g) || []).length, fsvg.indexOf("reads at the breakpoint")], [2, -1]);
+check("framed: one band, labelled", [(fsvg.match(/class="svv-band svv-band--del"/g) || []).length, fsvg.indexOf(">deleted · 3 kb</text>") >= 0], [1, true]);
+check("framed: a line joins the two segments of each split read", (fsvg.match(/class="svv-link"/g) || []).length, 2);
+check("framed: lost exons in the strip and in the lane", (fsvg.match(/svv-exon svv-exon--lost/g) || []).length, 4);
+check("framed: both collection windows on the ruler", (fsvg.match(/class="svv-fetch"/g) || []).length, 2);
+check("framed: the schematic above is untouched", fsvg.indexOf(sv.renderSvg(del, null, { width: 900 }).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "")) > 0, true);
+truthy("framed: the gene is whole in the strip only when it leaves the frame",
+       fsvg.indexOf("FWD whole (8 kb)") > 0 && sv.frameTrack(del, Object.assign({}, span.sides[0], { s: 500, e: 9500, bp: [2000, 5000] })).strip === null);
+const insBlob = { v: 1, id: "i", sides: [{ c: "chr1", s: 3500, e: 4500, bp: [500], o: [null], k: [1], fr: 1, w: [[0, 1000]] }], t: { n: 1, m: 1, r: [[0, 0, 1001, 48, 60, 1, 2, 0, [500, 320]]] }, n: null };
+const isvg = sv.renderSvg(ins, insBlob, { width: 900 });
+check("framed insertion: a label and the breakpoint line, no band", [isvg.indexOf(">+320 bp inserted</text>") > 0, /class="svv-band /.test(isvg)], [true, false]);
+const invRow = sv.svModel(sv.rowSv(row("del", "INV", "INV", "chr1", 2500, "chr1", 5500, 1, 1, 3000), COLS), sv.genesFor(G, "del"));
+check("framed inversion-type row: the stretch is named, never called inverted",
+      [sv.frameTrack(invRow, span.sides[0]).band.label, /inverted/i.test(sv.renderSvg(invRow, span, { width: 900 }).split(">Reads across the event")[1])], ["between the breakpoints · 3 kb", false]);
+check("framed duplication", sv.frameTrack(dup, span.sides[0]).band.label, "duplicated · 3 kb");
+// Only a deletion's reads skip what lies between their parts
+check("the line between a read's parts is plain in a deletion, dashed otherwise",
+      [/svv-link--same/.test(fsvg), (sv.renderSvg(dup, span, { width: 900 }).match(/class="svv-link svv-link--same"/g) || []).length], [false, 2]);
+check("legend words the line by kind", ["del", "dup"].map((k) => sv.legendItems(del, true, "evidence", k).filter((x) => x[0] === "svv-sw svv-link")[0][1]), ["one read, across what it skips", "parts of one read"]);
+check("legend names the band", sv.legendItems(del, true, "evidence", "del").map((x) => x[1]).filter((t) => /delet/.test(t)), ["deleted", "exon inside the deletion"]);
+check("legend without a frame is as before", sv.legendItems(tra, true, "evidence").length, sv.legendItems(tra, true, "evidence", null).length);
 check("legend follows the colour mode", sv.legendItems(tra, true, "haplotype").map((x) => x[1]).filter((t) => /HP|untagged/.test(t)), ["HP1", "HP2", "untagged"]);
 
 if (failed) { console.error(failed + " failed"); process.exit(1); }
