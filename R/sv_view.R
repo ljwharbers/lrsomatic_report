@@ -299,7 +299,8 @@ sv_view_junction_supports = function(j, call, tol = SVV_BP_TOL) {
     !is.na(pos) & cc == chrom & abs(pp - pos) <= tol & (is.na(orient) | oo == orient)
   a1 = at(j$c1, j$p1, j$o1, call$chrom_a, call$pos_a, call$orient_a)
   a2 = at(j$c2, j$p2, j$o2, call$chrom_a, call$pos_a, call$orient_a)
-  if (is.na(call$chrom_b) || is.na(call$pos_b)) {
+  # An insertion's END is its own position, so the two-breakpoint test below would take any small junction there
+  if (identical(call$svtype, "INS") || is.na(call$chrom_b) || is.na(call$pos_b)) {
     # One locus: an insertion is supported by an insertion-type junction there, a single breakend by any
     here = a1 | a2
     return(if (identical(call$svtype, "INS")) here & j$cls == SVV_CLASS[["ins"]] else here & j$cls != SVV_CLASS[["none"]])

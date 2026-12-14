@@ -1124,6 +1124,7 @@ Tested with R 4.4.1 and Quarto 1.5.57.
 ```
 lrsomatic_report/
 ├── bin/render_report.R          CLI entrypoint
+├── bin/sv_view_png.js           A rendered report's SV read views as PNG files (node + rsvg-convert)
 ├── R/
 │   ├── utils.R                  Shared helpers (gene panels, JS serialisation, plot embedding)
 │   ├── references.R             Cytoband + chrom-length loading, reference auto-detection
@@ -1140,7 +1141,8 @@ lrsomatic_report/
 │   │                            ecdna, reconplot, signatures
 │   ├── key_findings.R           Clinical overview: key findings and biomarkers
 │   ├── hmf.R                    Optional HMF driver annotation (--hmf-*)
-│   └── pileup.R                 Read views of the small variants (--fasta)
+│   ├── pileup.R                 Read views of the small variants (--fasta)
+│   └── sv_view.R                SV read views, JBrowse-style (--sv-views)
 ├── templates/                   per_sample.qmd + sections/_*.qmd (Quarto)
 ├── assets/
 │   ├── references/{t2t,hg38}/  Cytobands, chrom lengths and one-transcript-per-gene exon

@@ -136,6 +136,8 @@ test_that("support: a junction must join both breakpoints in the called orientat
   # an insertion call takes insertion-type junctions at its site only
   ji = data.table(rid = 1:2, ord = 1L, c1 = "chr1", p1 = 2000L, o1 = 1L, c2 = "chr1", p2 = 2001L, o2 = -1L, qgap = 300L, cls = c(2L, 1L))
   expect_equal(sv_view_junction_supports(ji, svx_call(svtype = "INS", chrom_b = NA_character_, pos_b = NA_integer_)), c(TRUE, FALSE))
+  # ... also in the shape Severus writes it: END = POS, so both "breakpoints" are the site, orientations NA
+  expect_equal(sv_view_junction_supports(ji, svx_call(svtype = "INS", pos_b = 2000L, orient_a = NA_integer_, orient_b = NA_integer_)), c(TRUE, FALSE))
 })
 
 test_that("support: CIGAR events add up to the called length per read", {

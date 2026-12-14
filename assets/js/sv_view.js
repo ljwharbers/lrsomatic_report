@@ -192,7 +192,7 @@
     if (opts.title) {
       var call = blob.call, ends = [call.a, call.b].filter(Boolean).map(function (e) {
         var p = blob.panels[e[0]]; return p ? p.c + ":" + fmtInt(p.s + e[1]) : "";
-      }).filter(Boolean);
+      }).filter(function (s, i, all) { return s && all.indexOf(s) === i; });
       o.push(text(ML, y + 15, blob.id + " · " + callLabel(call), "svv-t--title"));
       o.push(text(ML, y + 30, ends.join("  ↔  ") + (blob.kind === "split" ? "   ·   breakpoint split view" : "   ·   linear view"), "svv-t--dim"));
       y += 40;
