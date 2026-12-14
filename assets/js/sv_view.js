@@ -18,7 +18,7 @@
 //   seg  = [panel, start, end, flags]   flags 1 reverse, 2 / 4 clipped left / right, 8 / 16 runs past the
 //                                       panel's left / right edge, 32 low MAPQ
 //   junction = [from, to, class, supports]  indexes into the read's segs, in read order (-1: not in view)
-//   indel = [seg, 0 deletion | 1 insertion, offset, length, supports]
+//   indel = [seg, 0 deletion | 1 insertion, offset (negative: starts left of the panel), length, supports]
 // Classes: 0 none, 1 deletion-type, 2 insertion, 3 duplication-type, 4 / 5 the two inversion junctions,
 // 6 other chromosome. Support and class are decided in R and never re-derived here.
 //
@@ -405,7 +405,10 @@
           if (d[1]) {
             o.push('<rect class="svv-ins" x="' + r1(dx - 1.2) + '" y="' + (yy - 1.5) + '" width="2.4" height="' + (ROW + 3) + '"/>');
           } else {
-            var dw = Math.max(1, Math.min(d[3] * L.panels[sg.k].px, L.panels[sg.k].x1 - dx));
+            // Clipped to the panel on both sides: a deletion may start before it and end after it
+            var pp = L.panels[sg.k], de = Math.min(dx + d[3] * pp.px, pp.x1);
+            dx = Math.max(dx, pp.x0);
+            var dw = Math.max(1, de - dx);
             o.push('<rect class="svv-gap" x="' + r1(dx) + '" y="' + (yy - 0.5) + '" width="' + r1(dw) + '" height="' + (ROW + 1) + '"/>');
             o.push('<line class="svv-del' + (d[4] ? " svv-del--sup" : "") + '" x1="' + r1(dx) + '" x2="' + r1(dx + dw) + '" y1="' + r1(yy + ROW / 2) + '" y2="' + r1(yy + ROW / 2) + '"/>');
           }

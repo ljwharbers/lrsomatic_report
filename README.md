@@ -870,7 +870,7 @@ a jump back duplication-type, a strand flip an inversion junction, another conti
 A read **supports the call** when one of its junctions joins the two called breakpoints within
 100 bp in the called orientation, or when its insertions / deletions of ≥ 30 bp inside the call add
 up to the called length (± 30 %; summed because an aligner writes one event in a repeat as several).
-A **reference** read is aligned straight across a breakpoint. The table's *reads* column shows
+A **reference** read is aligned straight across a breakpoint, with no deletion of its own (≥ 30 bp) over it. The table's *reads* column shows
 supporting / (supporting + reference) reads for the tumour and the normal, e.g. `T 62/90 · N 0/52`;
 a failed extraction shows `n/a`, never zero. In tandem repeats the count can exceed the caller's
 own support, since every read with an event of that length there is counted; the footnote under the

@@ -88,6 +88,16 @@ test("the split drawing: two panels, a dashed call across the gap, a cross-panel
   assert.ok(/segment on the other strand/.test(svg));
 });
 
+test("a deletion wider than the panel is clipped to it on both sides", function () {
+  var b = JSON.parse(JSON.stringify(del));
+  b.t.r = [[0, 1, 0, [[0, 0, b.panels[0].e - b.panels[0].s, 24]], [], [[0, 0, -5000, 50000, 0]]]];
+  b.t.a = []; b.n = null;
+  var L = v.layoutPanels(b, 900).panels[0];
+  var m = /class="svv-del" x1="([\d.]+)" x2="([\d.]+)"/.exec(v.renderSvg(b, { width: 900 }).svg);
+  assert.ok(m);
+  assert.ok(Math.abs(+m[1] - L.x0) < 0.11 && Math.abs(+m[2] - L.x1) < 0.11, m[1] + " " + m[2]);
+});
+
 test("colour modes swap one class per segment, and the legend follows", function () {
   var s = v.renderSvg(del, { colourBy: "strand" }).svg, h = v.renderSvg(del, { colourBy: "hp" }).svg;
   assert.ok(/svv-seg svv-fwd/.test(s) && /svv-seg svv-rev/.test(s) && !/svv-seg svv-c\d/.test(s));

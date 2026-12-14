@@ -176,6 +176,22 @@ test_that("one sample of a view: counts before downsampling, coverage with the d
   expect_null(sv_view_sample(seg, junc, svx_call(), copy(pan)[, `:=`(start = 900001L, end = 902000L)]))
 })
 
+test_that("a deletion that swallows the panel empties it: gap on the read, no coverage, not a reference read", {
+  # one read, 1..10000, with bases 501..8500 deleted; the panel sits wholly inside the deletion
+  rec = svx_rec(svx_row("g1", 0, "chr1", 1, 10000, 0, 0, ind = "D500:8000;", qlen = 2000),
+                svx_row("g2", 0, "chr1", 1, 2900, 0, 0, ind = "D500:2000;", qlen = 900))
+  seg = sv_view_segments(rec); junc = sv_view_junctions(seg)
+  pan = data.table(id = "sv1", k = 0L, chrom = "chr1", start = 1801L, end = 3200L, kind = "linear")
+  s = sv_view_sample(seg, junc, svx_call(), pan, max_reads = 10L)
+  expect_equal(c(s$n, s$sup, s$ref), c(2L, 0L, 0L))
+  expect_match(s$json, "[0,0,-1300,8000,0]", fixed = TRUE)        # the gap, from left of the panel
+  expect_match(s$json, "[0,0,-1300,2000,0]", fixed = TRUE)
+  # g2's deletion ends in view (2501): one arc from there out of the view; g1's has no end in view
+  expect_match(s$json, '"a":[[0,700,-1,0,1,1,0]]', fixed = TRUE)
+  cov = sv_view_coverage(seg, sv_view_indels(seg), pan, bins = 2L)
+  expect_equal(cov, c(0L, 1L))                                    # g2 from 2501 to 2900: 400 of 700 bases
+})
+
 test_that("build_sv_views() is off without alignments and says why only when asked", {
   d = tempfile("svx_"); dir.create(d)
   sv = svx_call()

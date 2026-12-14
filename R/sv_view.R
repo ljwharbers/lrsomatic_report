@@ -291,6 +291,16 @@ sv_view_panel_of = function(chrom, pos, pan) {
   out
 }
 
+# The first panel a [lo, hi] interval overlaps, -1 for none
+sv_view_span_panel = function(chrom, lo, hi, pan) {
+  out = rep(-1L, length(lo))
+  for (i in seq_len(nrow(pan))) {
+    hit = !is.na(lo) & chrom == pan$chrom[i] & hi >= pan$start[i] & lo <= pan$end[i] & out < 0L
+    out[hit] = pan$k[i]
+  }
+  out
+}
+
 # Does a junction join the call's two breakpoints? Positions within tol; an orientation the call
 # states must match, one it does not state (NA) is not tested. Either end of the junction may be A
 sv_view_junction_supports = function(j, call, tol = SVV_BP_TOL) {
@@ -408,7 +418,14 @@ sv_view_sample = function(seg, junc, call, pan, max_reads = SVV_MAX_READS) {
   sg = seg[rid %in% rids]
   jn = if (nrow(junc) > 0) junc[rid %in% rids] else junc
   ind = sv_view_indels(sg)
-  if (nrow(ind) > 0) ind[, k := sv_view_panel_of(sg$chrom[match(paste(rid, ord), paste(sg$rid, sg$ord))], pos, pan)]
+  # An event's panel: the one holding an insertion's site, the first one a deletion overlaps. A
+  # deletion that starts left of a panel still empties it, and a read drawn solid across a panel
+  # it has no bases in would contradict the coverage above it
+  if (nrow(ind) > 0) {
+    ind[, chrom := sg$chrom[match(paste(rid, ord), paste(sg$rid, sg$ord))]]
+    ind[, pend := fifelse(type == "D", pos + len - 1L, pos)]
+    ind[, k := sv_view_span_panel(chrom, pos, pend, pan)]
+  }
 
   # Support
   if (nrow(jn) > 0) {
@@ -446,6 +463,10 @@ sv_view_sample = function(seg, junc, call, pan, max_reads = SVV_MAX_READS) {
   ref_rids = integer(0)
   for (i in seq_len(nrow(bps))) {
     hit = sg[fetched == TRUE & chrom == bps$chrom[i] & start <= bps$pos[i] - SVV_SPAN_MARGIN & end >= bps$pos[i] + SVV_SPAN_MARGIN, rid]
+    # ... and not one with the breakpoint inside a deletion of its own: that read has no bases there
+    if (nrow(ind) > 0)
+      hit = setdiff(hit, ind[type == "D" & chrom == bps$chrom[i] & pos <= bps$pos[i] + SVV_SPAN_MARGIN &
+                             pend >= bps$pos[i] - SVV_SPAN_MARGIN, rid])
     ref_rids = union(ref_rids, hit)
   }
   ref_rids = setdiff(ref_rids, sup_rids)
@@ -465,11 +486,18 @@ sv_view_sample = function(seg, junc, call, pan, max_reads = SVV_MAX_READS) {
   if (nrow(ind) > 0) {
     d = ind[k >= 0L]
     if (nrow(d) > 0) {
+      # A deletion's arc needs an end in view: the end outside becomes the "leaves the view" stub,
+      # and one that swallows the whole panel has no arc (its reads carry the gap)
       isd = d$type == "D"
-      kb = fifelse(isd, sv_view_panel_of(rep(pan$chrom[match(d$k, pan$k)], 1), d$pos + d$len, pan), d$k)
-      arcs$i = data.table(ka = d$k, pa = d$pos, kb = kb, pb = fifelse(isd, d$pos + d$len, d$pos),
-                          cls = fifelse(isd, SVV_CLASS[["del"]], SVV_CLASS[["ins"]]), sup = d$sup,
-                          len = fifelse(isd, NA_integer_, d$len), rid = d$rid)
+      k1 = sv_view_panel_of(d$chrom, d$pos, pan)
+      k2 = fifelse(isd, sv_view_panel_of(d$chrom, d$pos + d$len, pan), k1)
+      p1 = d$pos; p2 = fifelse(isd, d$pos + d$len, d$pos)
+      swap = k1 < 0L
+      a = data.table(ka = fifelse(swap, k2, k1), pa = fifelse(swap, p2, p1),
+                     kb = fifelse(swap, k1, k2), pb = fifelse(swap, p1, p2),
+                     cls = fifelse(isd, SVV_CLASS[["del"]], SVV_CLASS[["ins"]]), sup = d$sup,
+                     len = fifelse(isd, NA_integer_, d$len), rid = d$rid)
+      arcs$i = a[ka >= 0L]
     }
   }
   arcs = rbindlist(arcs)
@@ -511,14 +539,21 @@ sv_view_sample = function(seg, junc, call, pan, max_reads = SVV_MAX_READS) {
     if (nrow(jj) > 0)
       junc_json = jj[, .(j = paste0("[", paste(sprintf("[%d,%d,%d,%d]", i1, i2, cls, as.integer(sup)), collapse = ","), "]")), by = rid]
   }
+  # Events of listed reads, once per panel they overlap. The offset is negative for a deletion that
+  # starts left of the panel; the browser clips it to the panel and the tooltip keeps the full length
   ii = if (nrow(ind) > 0) ind[rid %in% keep & k >= 0L] else ind
   ind_json = NULL
   if (nrow(ii) > 0) {
-    ii[, idx := v[data.table(rid = ii$rid, ord = ii$ord, k = ii$k), on = .(rid, ord, k), idx]]
+    ii = rbindlist(lapply(seq_len(nrow(pan)), function(i) {
+      x = ii[chrom == pan$chrom[i] & pos <= pan$end[i] & pend >= pan$start[i]]
+      if (nrow(x) == 0) return(NULL)
+      x[, .(rid, ord, type, sup, kk = pan$k[i], off = pos - pan$start[i], dlen = len)]
+    }))
+    ii[, idx := v[data.table(rid = ii$rid, ord = ii$ord, k = ii$kk), on = .(rid, ord, k), idx]]
     ii = ii[!is.na(idx)]
     if (nrow(ii) > 0)
       ind_json = ii[, .(d = paste0("[", paste(sprintf("[%d,%d,%d,%d,%d]", idx, as.integer(type == "I"),
-                                                       pos - pan$start[match(k, pan$k)], len, as.integer(sup)), collapse = ","), "]")), by = rid]
+                                                       off, dlen, as.integer(sup)), collapse = ","), "]")), by = rid]
   }
   lst[seg_json, on = "rid", s := i.s]
   lst[, `:=`(j = "[]", d = "[]")]
