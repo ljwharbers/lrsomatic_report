@@ -405,7 +405,7 @@
           if (d[1]) {
             o.push('<rect class="svv-ins" x="' + r1(dx - 1.2) + '" y="' + (yy - 1.5) + '" width="2.4" height="' + (ROW + 3) + '"/>');
           } else {
-            var dw = Math.max(1, d[3] * L.panels[sg.k].px);
+            var dw = Math.max(1, Math.min(d[3] * L.panels[sg.k].px, L.panels[sg.k].x1 - dx));
             o.push('<rect class="svv-gap" x="' + r1(dx) + '" y="' + (yy - 0.5) + '" width="' + r1(dw) + '" height="' + (ROW + 1) + '"/>');
             o.push('<line class="svv-del' + (d[4] ? " svv-del--sup" : "") + '" x1="' + r1(dx) + '" x2="' + r1(dx + dw) + '" y1="' + r1(yy + ROW / 2) + '" y2="' + r1(yy + ROW / 2) + '"/>');
           }
