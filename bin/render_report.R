@@ -23,6 +23,7 @@ source(file.path(repo_dir, "R/locate_outputs.R"))
 source(file.path(repo_dir, "R/hmf.R"))
 # Only its constants are read here (option defaults); the template sources it again with its dependencies
 source(file.path(repo_dir, "R/pileup.R"))
+source(file.path(repo_dir, "R/sv_view.R"))
 
 # ---- CLI argument parsing -----------------------------------------------
 option_list = list(
@@ -92,6 +93,16 @@ option_list = list(
                            "as <sample-id>_tumor.{cram,bam}, where the pipeline publishes it in bamfiles/).")),
   make_option("--normal-bam", type = "character", default = NULL,
               help = "Normal BAM/CRAM for the read views, indexed (default: <sample-id>_normal.{cram,bam})."),
+  make_option("--sv-views", type = "character", default = "auto",
+              help = paste("Read views of the structural variants: auto | none | all (default: auto, drawn when a",
+                           "tumour alignment is found; all also says why when there are none). They embed read-level",
+                           "data: per read its alignment extents, strand, clips, haplotype tag and larger indels.")),
+  make_option("--sv-view-window", type = "character", default = as.character(SVV_WINDOW),
+              help = "Bases shown either side of an SV breakpoint, 200-50000 (default: %default)."),
+  make_option("--sv-view-max-reads", type = "character", default = as.character(SVV_MAX_READS),
+              help = "Reads listed per sample in an SV view (default: %default)."),
+  make_option("--sv-view-max-mb", type = "character", default = as.character(SVV_MAX_MB),
+              help = "Size budget of the embedded SV views, MB (default: %default)."),
   make_option("--pileup", type = "character", default = "auto",
               help = paste("Which small variants get an embedded read view: none | key | slim",
                            "(default: slim when --fasta is given, otherwise none). slim: every variant of",
@@ -200,6 +211,19 @@ pileup_path = function(flag) {
   # The directory is resolved, the file name kept: a staged symlink must not be followed away from its index
   file.path(normalizePath(dirname(p)), basename(p))
 }
+sv_view_mode = tolower(trimws(opt[["sv-views"]]))
+if (!sv_view_mode %in% SVV_MODES)
+  abort(paste0("--sv-views must be one of auto, none, all (got '", opt[["sv-views"]], "')"))
+# SV read views (R/sv_view.R): they share the alignments and the FASTA with the small-variant read views
+sv_views = Filter(Negate(is.null), list(
+  mode      = sv_view_mode,
+  fasta     = pileup_path("fasta"),
+  tumour    = pileup_path("tumour-bam"),
+  normal    = pileup_path("normal-bam"),
+  window    = pileup_num("sv-view-window", 200, 50000),
+  max_reads = pileup_num("sv-view-max-reads", 10, 1000),
+  max_mb    = pileup_num("sv-view-max-mb", 0.01, 1000, integer = FALSE)
+))
 pileup = Filter(Negate(is.null), list(
   mode         = pileup_mode,
   mods         = pileup_mods,
@@ -409,7 +433,9 @@ render_in = function(work) {
       # NULL (section off) or a named list of paths; plain strings survive the YAML round trip
       hmf           = if (length(hmf_files) > 0) hmf_files else NULL,
       # Read views (R/pileup.R): mode, input paths and caps
-      pileup        = pileup
+      pileup        = pileup,
+      # SV read views (R/sv_view.R)
+      sv_views      = sv_views
     ),
     quiet = FALSE
   )

@@ -79,6 +79,8 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   sv_display = copy(sv_table)
   # Populated client-side by the panel filter (svPanelHits()), including on load
   sv_display[, panel_hit := ""]
+  # Read support (R/sv_view.R): an empty column the browser fills from window.SV_VIEW_INDEX by id
+  if (identical(SVVIEW$status, "ok")) sv_display[, reads := NA_character_]
   # Readable locus/size/gene columns; the raw bedpe columns stay (hidden, exported, read by the JS). See sv_display_columns()
   sv_display = cbind(sv_display, sv_display_columns(sv_display, chromosomes))
   # Roles of the breakend genes (GENE_ROLES, setup chunk). Added here rather than in the section
@@ -93,7 +95,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   sv_padfoot_cols = intersect(PADFOOT_COLS, names(sv_display))
   setcolorder(sv_display, intersect(c("id", "panel_hit", "svclass", "svtype",
                                       "locus", "size", "genes", "role",
-                                      "vaf", "support", "filter", "wl_rescue",
+                                      "vaf", "support", "reads", "filter", "wl_rescue",
                                       "consequence", "impact",
                                       sv_padfoot_cols, "caller"), names(sv_display)))
   js_global("SV_COLS", js_col_index_map(names(sv_display)))
@@ -213,6 +215,13 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     list(targets = vapply(hidden, idx0, integer(1), USE.NAMES = FALSE),
          visible = FALSE)
   )
+  # Read support per row, e.g. "T 62/90 · N 0/52" (svViewCell() in assets/js/sv_view.js); sorts on the tumour's supporting reads
+  if ("reads" %in% names(sv_display))
+    col_defs = c(col_defs, list(list(
+      targets = idx0("reads"), title = "reads (support/informative)", searchable = FALSE,
+      render  = JS("function(d, type, row) {",
+                   "  return window.svViewCell ? window.svViewCell(row, type) : (type === 'display' ? '' : d);",
+                   "}"))))
   # `role` exists only when some embedded list carries roles
   if ("role" %in% names(sv_display))
     col_defs = c(col_defs, list(list(targets = idx0("role"), render = role_render)))
@@ -260,8 +269,13 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "padfoot_impact", target = "cell",
                            backgroundColor = DT::styleEqual(pf_high, rep("#fee2e2", length(pf_high))))
   }
-  dtbl
+  tagList(sv_view_hint(SVVIEW), dtbl, sv_view_panel(SVVIEW), sv_view_footnote(SVVIEW))
 }
+```
+
+```{r sv-view-data, results='asis', eval=identical(SVVIEW$status, "ok")}
+# SV read views: counts per row and one compressed view per row in an inert element, inflated on click by assets/js/sv_view.js
+cat(sv_view_scripts(SVVIEW))
 ```
 
 ```{r sv-bnd-circos-js, results='asis'}

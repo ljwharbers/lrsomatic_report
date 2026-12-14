@@ -101,6 +101,24 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
   list(own = own, partner = partner)
 }
 
+# Severus breakend pairs: orientation from INFO/STRANDS, not from the ALT brackets. Severus (1.6)
+# writes `]p]N` on a `+-` junction, which the VCF specification reads as "this side starts here";
+# the reads end there. Measured on COLO829-ONT: at 12 of 12 mixed-orientation breakends the
+# clipped read ends agree with STRANDS and none with the brackets (`++` / `--` read the same
+# either way). The first character is the `_1` record's side, the second the `_2` record's.
+# Rows without a two-character STRANDS or such an id keep the ALT reading.
+.sv_orientation_strands = function(ori, id, alt, strands) {
+  if (is.null(strands)) return(ori)
+  side = fifelse(grepl("_1$", id), 1L, fifelse(grepl("_2$", id), 2L, NA_integer_))
+  ok = grepl("[][]", alt) & !is.na(side) & !is.na(strands) & grepl("^[+-][+-]$", strands)
+  if (!any(ok)) return(ori)
+  sgn = function(ch) fifelse(ch == "+", 1L, -1L)
+  s1 = sgn(substr(strands, 1, 1)); s2 = sgn(substr(strands, 2, 2))
+  ori$own[ok]     = fifelse(side[ok] == 1L, s1[ok], s2[ok])
+  ori$partner[ok] = fifelse(side[ok] == 1L, s2[ok], s1[ok])
+  ori
+}
+
 # Per-caller VCF dialect. Both callers write one record per breakend and link mates by an
 # INFO key, but they disagree on its name, on where the allele fraction and read support live,
 # and on whether a deletion is a DEL record at all (SAVANA writes every rearrangement as a BND
@@ -112,10 +130,11 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
 #   support_format  FORMAT key for supporting reads (Severus DV), or NA
 #   support_info    INFO key for it (SAVANA TUMOUR_READ_SUPPORT), or NA
 #   orientation     INFO key typing same-chromosome BND pairs (see SV_ORIENTATION_TYPES), or NA
+#   strands_by_suffix  breakend orientation from INFO/STRANDS by `_1`/`_2` id (.sv_orientation_strands())
 SV_CALLER_DIALECTS = list(
   severus = list(mate_key = "MATE_ID", vaf_format = "VAF", vaf_info = NA_character_,
                  support_format = "DV", support_info = NA_character_,
-                 orientation = NA_character_),
+                 orientation = NA_character_, strands_by_suffix = TRUE),
   savana  = list(mate_key = "MATEID", vaf_format = NA_character_, vaf_info = "TUMOUR_AF",
                  support_format = NA_character_, support_info = "TUMOUR_READ_SUPPORT",
                  orientation = "BP_NOTATION")
@@ -188,6 +207,8 @@ parse_sv_vcf = function(vcf_file, caller = "severus") {
 
   # Orientation of this record's side and its partner's (.sv_orientation())
   ori = .sv_orientation(dt$ALT, dt$SVTYPE, .info_val(dt$INFO, "STRANDS"))
+  if (isTRUE(d$strands_by_suffix))
+    ori = .sv_orientation_strands(ori, dt$ID, dt$ALT, .info_val(dt$INFO, "STRANDS"))
   dt[, `:=`(orient_a = ori$own, orient_b = ori$partner)]
 
   # Group mates on the unordered {ID, MATE_ID} pair (fallback for a breakend: shared `_1`/`_2`
