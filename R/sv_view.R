@@ -460,16 +460,17 @@ sv_view_sample = function(seg, junc, call, pan, max_reads = SVV_MAX_READS) {
   # Reference reads: one alignment across a breakpoint, in a read that does not support the call
   bps = rbind(data.table(chrom = call$chrom_a, pos = call$pos_a),
               if (!is.na(call$chrom_b) && !is.na(call$pos_b)) data.table(chrom = call$chrom_b, pos = call$pos_b))
-  ref_rids = integer(0)
+  ref_rids = integer(0); del_rids = integer(0)
   for (i in seq_len(nrow(bps))) {
     hit = sg[fetched == TRUE & chrom == bps$chrom[i] & start <= bps$pos[i] - SVV_SPAN_MARGIN & end >= bps$pos[i] + SVV_SPAN_MARGIN, rid]
-    # ... and not one with the breakpoint inside a deletion of its own: that read has no bases there
-    if (nrow(ind) > 0)
-      hit = setdiff(hit, ind[type == "D" & chrom == bps$chrom[i] & pos <= bps$pos[i] + SVV_SPAN_MARGIN &
-                             pend >= bps$pos[i] - SVV_SPAN_MARGIN, rid])
     ref_rids = union(ref_rids, hit)
+    # ... and not one with a breakpoint inside a deletion of its own: that read has no bases there.
+    # Taken out after the union, or a read deleted over one breakpoint comes back through the other
+    if (nrow(ind) > 0)
+      del_rids = union(del_rids, ind[type == "D" & chrom == bps$chrom[i] & pos <= bps$pos[i] + SVV_SPAN_MARGIN &
+                                     pend >= bps$pos[i] - SVV_SPAN_MARGIN, rid])
   }
-  ref_rids = setdiff(ref_rids, sup_rids)
+  ref_rids = setdiff(ref_rids, c(sup_rids, del_rids))
 
   # Arcs, from every read: junctions with an end in view, deletions, insertions; same ends within 20 bp share one
   rnd = function(x) as.integer(round(x / 20) * 20)

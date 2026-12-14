@@ -188,6 +188,12 @@ test_that("a deletion that swallows the panel empties it: gap on the read, no co
   expect_match(s$json, "[0,0,-1300,2000,0]", fixed = TRUE)
   # g2's deletion ends in view (2501): one arc from there out of the view; g1's has no end in view
   expect_match(s$json, '"a":[[0,700,-1,0,1,1,0]]', fixed = TRUE)
+  # deleted over breakpoint A only (1951..2050), straight across B: still not a reference read
+  rec2 = svx_rec(svx_row("h1", 0, "chr1", 1001, 3000, 0, 0, ind = "D950:100;", qlen = 2900),
+                 svx_row("h2", 0, "chr1", 1001, 3000, 0, 0))
+  seg2 = sv_view_segments(rec2)
+  s2 = sv_view_sample(seg2, sv_view_junctions(seg2), svx_call(), copy(pan)[, `:=`(start = 1001L, end = 4000L)])
+  expect_equal(c(s2$n, s2$sup, s2$ref), c(2L, 0L, 1L))
   cov = sv_view_coverage(seg, sv_view_indels(seg), pan, bins = 2L)
   expect_equal(cov, c(0L, 1L))                                    # g2 from 2501 to 2900: 400 of 700 bases
 })
