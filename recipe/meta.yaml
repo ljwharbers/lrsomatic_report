@@ -7,7 +7,7 @@ package:
 source:
   url: https://github.com/ljwharbers/lrsomatic_report/archive/refs/tags/v{{ version }}.tar.gz
   # Recorded after the tag is cut, in a follow-up commit; container/check_sha256.sh verifies it.
-  sha256: abe87cdda736d4871d930a8f2287a36d8db2f9f1ff91d0fcd00cc7e8755a0502
+  sha256: 9d9a2f5e2a01ff04d092a2c51b144c11af19b333ba13d26ed013ca95891c47c6
 
 build:
   number: 0
