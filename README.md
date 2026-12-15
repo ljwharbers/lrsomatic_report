@@ -718,7 +718,7 @@ the bare value.
 ## SV table
 
 One row per rearrangement and caller. Columns, left to right: `genes`, `role`, `svclass`,
-`locus`, `size`, `panel_hit`, `vaf`, `support`, then the annotation (`padfoot_impact`, VEP
+`locus`, `size`, `panel_hit`, `vaf`, `support`, `reads` (with SV read views), then the annotation (`padfoot_impact`, VEP
 `impact` and `consequence`, the other Padfoot columns), `svtype`, `filter` / `wl_rescue` (when
 a call was whitelist-rescued), `caller` and `id`. The raw breakend columns (`chrom_a`,
 `pos_a`, `gene_a`, …, orientations) are hidden in the table and present in the CSV export and
@@ -743,7 +743,11 @@ and the circos are unaffected.
 
 **Row buttons.** Each row starts with a *details* button listing every field of the
 rearrangement — both breakends, genes, evidence, VEP and Padfoot annotation — in a panel under
-the table. Clicking the row itself still selects its arc in the breakend circos.
+the table. With SV read views (see [SV read views](#sv-read-views)), a second button opens the
+reads behind the row under the table, and clicking it again closes them. It is disabled, with the
+reason as its tooltip, when the row has no embedded view (not extracted, extraction failed, or
+left out to keep the report small). Clicking the row itself does the same and also selects its
+arc in the breakend circos.
 
 ## Read views
 
