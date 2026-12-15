@@ -270,7 +270,6 @@ kf_in_par = function(chrom, start, end, reference) {
 kf_small_variant_flags = function(vt) {
   n = nrow(vt)
   col = function(nm) if (nm %in% names(vt)) as.character(vt[[nm]]) else rep(NA_character_, n)
-  lc  = function(nm) tolower(trimws(col(nm)))
   impact = toupper(col("impact"))
   csq    = col("consequence")
   clin   = if ("clinvar" %in% names(vt)) clinvar_is_pathogenic(vt$clinvar) else rep(FALSE, n)
@@ -286,16 +285,11 @@ kf_small_variant_flags = function(vt) {
     clin = clin & (in_gene | !any_in_gene)
   }
   lof    = high & vapply(terms, function(t) any(trimws(t) %in% KF_LOF_TERMS), logical(1))
-  am     = lc("am_class")
-  am_lp  = !is.na(am) & am == "likely_pathogenic"
-  # AlphaMissense first; a row it does not cover (column absent, or no call for this row)
-  # falls back to EVE, then to SIFT and PolyPhen agreeing
-  eve    = is.na(am) & !is.na(lc("eve_class")) & lc("eve_class") %in% c("pathogenic", "likely_pathogenic")
-  sp     = is.na(am) & !eve & !is.na(lc("sift")) & lc("sift") == "deleterious" &
-           !is.na(lc("polyphen")) & lc("polyphen") == "probably_damaging"
-  missense = mod & (am_lp | eve | sp)
-  list(clin = clin, high = high, lof = lof, missense = missense,
-       am_lp = mod & am_lp, eve = mod & eve, sp = mod & sp)
+  # AlphaMissense first, then EVE, then SIFT and PolyPhen agreeing (missense_predictor_flags(),
+  # R/parse_smallvariants.R; the table order uses the same rule)
+  p = missense_predictor_flags(vt)
+  list(clin = clin, high = high, lof = lof, missense = mod & p$any,
+       am_lp = mod & p$am_lp, eve = mod & p$eve, sp = mod & p$sp)
 }
 
 kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = KF_MAX_NONPANEL) {

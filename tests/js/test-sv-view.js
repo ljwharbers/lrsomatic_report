@@ -143,4 +143,30 @@ test("the PNG tool resolves every token of the stylesheet's flat .svv rules", fu
   assert.ok(!/#14181f/.test(css));
 });
 
+test("the view button's state (svViewState): enabled only for a row with an embedded view", function () {
+  var mod = path.join(root, "assets", "js", "sv_view.js");
+  global.window = {
+    SV_COLS: { id: 0 },
+    SV_VIEW_META: { fields: ["status", "t_sup", "t_ref", "n_sup", "n_ref", "blob"] },
+    SV_VIEW_INDEX: { ok: [1, 5, 9, null, null, 1], failed: [0, null, null, null, null, 0], budget: [1, 5, 9, null, null, 0] }
+  };
+  try {
+    delete require.cache[require.resolve(mod)];
+    require(mod);
+    var st = global.window.svViewState;
+    assert.deepStrictEqual(st(["ok"]).ok, true);
+    assert.strictEqual(st(["failed"]).ok, false);
+    assert.ok(/could not be extracted/.test(st(["failed"]).why));
+    assert.ok(/left out/.test(st(["budget"]).why));
+    assert.ok(/No reads/.test(st(["missing"]).why));
+    // no document under node: the DOM half (and so svViewOpenRow) is never set up
+    assert.strictEqual(global.window.svViewOpenRow, undefined);
+    delete global.window.SV_VIEW_INDEX;
+    assert.strictEqual(st(["ok"]), null);
+  } finally {
+    delete global.window;
+    delete require.cache[require.resolve(mod)];
+  }
+});
+
 console.log("test-sv-view.js: " + n + " tests passed");
