@@ -121,6 +121,12 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --pileup-max-reads  Reads drawn per sample in a read view (default: 150).
 --pileup-max-variants  Most variants reads are extracted for (default: 1000).
 --pileup-max-mb   Size budget of the embedded read views, MB (default: 2).
+--sv-views        auto | none | all  (default: auto). Read views of the structural variants,
+                  drawn when a tumour alignment is found; `all` also says why when there are
+                  none. See SV read views.
+--sv-view-window  Bases shown either side of an SV breakpoint, 200–50000 (default: 2000).
+--sv-view-max-reads  Reads listed per sample in an SV view (default: 80; the normal lists half).
+--sv-view-max-mb  Size budget of the embedded SV views, MB (default: 3).
 --output          Output HTML path  (default: <sample-id>_report.html in current dir); a
                   missing directory is created. The small-variant TSV is written to the same
                   directory; if a render writes none, an older <sample-id>_small_variants.tsv.gz
@@ -336,7 +342,8 @@ No call is dropped: a **Show** switch above the copy-number and fusion tables tu
 (ASCAT, Wakhan, Severus SV, SAVANA SV; Severus, SAVANA) off and on in the browser.
 
 **Fusions** (`--hmf-known-fusions`). Each SV — Severus and SAVANA separately — is placed on
-canonical transcripts using its breakend orientation (from the VCF bracket notation): a gene is
+canonical transcripts using its breakend orientation (Severus: from `INFO/STRANDS`, see "SV read
+views"; SAVANA: from the VCF bracket notation): a gene is
 the 5′ partner when its strand equals the orientation; a 5′ breakend must lie inside its gene, a
 3′ one inside or upstream of a coding gene with at least two exons, and not in its 3′UTR. As in
 LINX: breakend in intron *k* → fused exon *k* on the 5′ side, *k* + 1 on the 3′ side; a 3′
@@ -834,6 +841,61 @@ flanking sequence can still reveal germline variants, so treat a report with rea
 you would the alignments' region around each reported variant. `--pileup none` leaves them
 out.
 
+## SV read views
+
+With a tumour alignment (found as `<sample-id>_tumor.{cram,bam}` under `--sample-dir`, or given
+with `--tumour-bam`; a CRAM also needs `--fasta`), a click on a row of the SV table opens the reads
+behind that call under the table. The views follow
+[JBrowse 2's SV visualisation](https://jbrowse.org/jb2/docs/user_guides/sv_visualization/):
+
+- **Linked reads.** Each row is one read: its alignments in read order, joined where the read
+  jumps (the supplementary alignments named by its `SA` tag). A segment that folds back over an
+  earlier one of the same read drops a lane. Clipped ends (≥ 100 bp) are capped in black,
+  insertions ≥ 30 bp are purple ticks, deletions ≥ 30 bp inside an alignment a thin line.
+- **Coverage** of every read over the view, with deletions ≥ 30 bp taken out: it drops across a
+  deletion and rises across a duplication.
+- **Junction arcs.** One arc per junction or deletion, thicker the more reads share it; an
+  insertion is a pink marker, a junction whose other end lies outside the view an arrow.
+- **The call** as a green line with a foot on the side each breakpoint keeps.
+- **Two layouts.** Both breakpoints on one contig and at most 200 kb apart (and every insertion and
+  single breakend): one *linear view* over the whole event plus a flank. Anything else — a
+  translocation, a distant intra-chromosomal junction — is a *breakpoint split view*, one panel of
+  ± `--sv-view-window` per breakpoint with the reads joined across the gap.
+- **Colours** are JBrowse's: deletion-type red, insertion pink, duplication-type teal, the two
+  inversion junctions green and navy, another chromosome rust, no SV evidence grey; in an inversion
+  read the segment on the other strand is purple. *Colour reads by* strand or haplotype (`HP` tag)
+  instead; *Group reads by* evidence or haplotype; tick *only reads with SV evidence* to hide the rest.
+
+A read's class comes from its own alignments (consecutive segments: a forward gap is deletion-type,
+a jump back duplication-type, a strand flip an inversion junction, another contig a translocation).
+A read **supports the call** when one of its junctions joins the two called breakpoints within
+100 bp in the called orientation, or when its insertions / deletions of ≥ 30 bp inside the call add
+up to the called length (± 30 %; summed because an aligner writes one event in a repeat as several).
+A **reference** read is aligned straight across a breakpoint, with no deletion of its own (≥ 30 bp) over it. The table's *reads* column shows
+supporting / (supporting + reference) reads for the tumour and the normal, e.g. `T 62/90 · N 0/52`;
+a failed extraction shows `n/a`, never zero. In tandem repeats the count can exceed the caller's
+own support, since every read with an event of that length there is counted; the footnote under the
+table reports how many rows agree with the caller.
+
+At most `--sv-view-max-reads` reads per sample are listed (supporting reads first, the normal half
+as many); coverage, arcs and counts use every read. Views are embedded in priority order (key
+findings first, then by the caller's support) until `--sv-view-max-mb` is used up; rows past it keep
+their counts. Embedded per read: alignment extents, strand, clipped ends, haplotype tag and larger
+insertions / deletions — no read names, bases or qualities. `--sv-views none` leaves it all out.
+
+Breakend orientation for Severus pairs is taken from `INFO/STRANDS` (first character the `_1`
+record, second the `_2`), not from the ALT brackets: Severus writes `]p]N` on a `+-` junction where
+the reads end at that side, which the VCF specification reads the other way round. This also decides
+which partner is 5′ in the HMF fusion calls.
+
+`bin/sv_view_png.js` writes the embedded views of a rendered report as PNG files (needs `node` and
+`rsvg-convert`, neither of which the report itself needs):
+
+```bash
+node bin/sv_view_png.js report.html --list
+node bin/sv_view_png.js report.html --out png/ --ids severus_DEL2691,severus_BND5073_1
+```
+
 ## Gene panels
 
 A gene list ("panel") does two jobs: it filters the two variant tables, and it is the set of
@@ -1063,6 +1125,7 @@ Tested with R 4.4.1 and Quarto 1.5.57.
 ```
 lrsomatic_report/
 ├── bin/render_report.R          CLI entrypoint
+├── bin/sv_view_png.js           A rendered report's SV read views as PNG files (node + rsvg-convert)
 ├── R/
 │   ├── utils.R                  Shared helpers (gene panels, JS serialisation, plot embedding)
 │   ├── references.R             Cytoband + chrom-length loading, reference auto-detection
@@ -1079,7 +1142,8 @@ lrsomatic_report/
 │   │                            ecdna, reconplot, signatures
 │   ├── key_findings.R           Clinical overview: key findings and biomarkers
 │   ├── hmf.R                    Optional HMF driver annotation (--hmf-*)
-│   └── pileup.R                 Read views of the small variants (--fasta)
+│   ├── pileup.R                 Read views of the small variants (--fasta)
+│   └── sv_view.R                SV read views, JBrowse-style (--sv-views)
 ├── templates/                   per_sample.qmd + sections/_*.qmd (Quarto)
 ├── assets/
 │   ├── references/{t2t,hg38}/  Cytobands, chrom lengths and one-transcript-per-gene exon
@@ -1089,7 +1153,7 @@ lrsomatic_report/
 │   ├── signatures/             COSMIC aetiology lookup
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
-│                               full_table.js, key_findings.js, pileup.js — inlined at
+│                               full_table.js, key_findings.js, pileup.js, sv_view.js — inlined at
 │                               render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout

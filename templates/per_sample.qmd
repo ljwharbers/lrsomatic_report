@@ -31,6 +31,7 @@ params:
   embed_full_table_max_mb: NULL # --embed-full-table-max-mb (NULL: FULL_TABLE_EMBED_MAX_MB)
   purity_spread_warn: NULL # --purity-spread-warn; NULL = PURITY_SPREAD_WARN (R/key_findings.R)
   hmf: NULL              # --hmf-*: named list of HMF resource paths; NULL = HMF section off
+  sv_views: NULL         # --sv-views*: SV read views (R/sv_view.R); NULL = off
   pileup: NULL           # --fasta / --pileup*: read-view mode, inputs and caps (R/pileup.R); NULL = off
 ---
 
@@ -63,6 +64,7 @@ for (f in section_files(file.path(repo_dir, "R/sections"))) {
 source(file.path(repo_dir, "R/key_findings.R"))
 source(file.path(repo_dir, "R/hmf.R"))
 source(file.path(repo_dir, "R/pileup.R"))
+source(file.path(repo_dir, "R/sv_view.R"))
 
 outputs = params$outputs
 sample_id = params$sample_id
@@ -203,6 +205,11 @@ OVERVIEW = build_overview(variant_table, SECTION_DATA, all_panels, ascat_pp, tmb
 PILEUP = if (!is.null(params$pileup))
            build_pileups(variant_table, all_panels, OVERVIEW$findings, params$pileup, ctx) else
            pileup_off("off", "not requested")
+
+# Read views of the SVs (R/sv_view.R), ordered by the same key findings. Never stops the render either
+SVVIEW = if (!is.null(params$sv_views))
+           build_sv_views(SECTION_DATA$sv$table, OVERVIEW$findings, params$sv_views, ctx) else
+           sv_view_off("off", "not requested")
 
 # Genome circos, after the overview: its driver labels are the overview's tier 1-2 findings
 # (circos_driver_rows() in R/key_findings.R). Drawn to a temp SVG that sections/_circos.qmd
@@ -639,6 +646,11 @@ inline_js(file.path(params$repo_dir, "assets/js/full_table.js"))
 ```{r pileup-js, results='asis', eval=identical(PILEUP$status, "ok")}
 # Read views: the reads column, row clicks and the drawing; reads window.PILEUP_INDEX and #pileup-data (sections/_pileup.qmd)
 inline_js(file.path(params$repo_dir, "assets/js/pileup.js"))
+```
+
+```{r sv-view-js, results='asis', eval=identical(SVVIEW$status, "ok")}
+# SV read views: the reads cell, row clicks and the drawing; reads window.SV_VIEW_INDEX and #sv-view-data (sections/_sv.qmd)
+inline_js(file.path(params$repo_dir, "assets/js/sv_view.js"))
 ```
 
 ```{r circos-drivers-js, results='asis'}

@@ -38,6 +38,7 @@ test_that("--help lists the flags the pipeline passes", {
                  "--gene-panel", "--gene-lists-dir", "--output", "--embed", "--run-mode",
                  "--fasta", "--tumour-bam", "--normal-bam", "--pileup", "--pileup-window",
                  "--pileup-max-reads", "--pileup-max-variants", "--pileup-max-mb", "--pileup-mods",
+                 "--sv-views", "--sv-view-window", "--sv-view-max-reads", "--sv-view-max-mb",
                  "--title")) {
     expect_true(has_flag(out, flag), info = flag)
   }
@@ -261,4 +262,19 @@ test_that("--output creates a missing directory up front, and aborts early when 
   expect_equal(attr(out, "status"), 1L)
   expect_false(any(grepl("ERROR", out, fixed = TRUE)))
   expect_length(render_work_dirs(), 0)
+})
+
+test_that("--sv-views and its caps are validated before any rendering", {
+  d = tempfile("cli_"); dir.create(d)
+  run = function(...) suppressWarnings(system2("Rscript", c(render_report, "--sample-dir", d, "--sex", "male", ...),
+                                               stdout = TRUE, stderr = TRUE))
+  out = run("--sv-views", "bogus")
+  expect_equal(attr(out, "status"), 1L)
+  expect_true(any(grepl("--sv-views must be one of auto, none, all", out, fixed = TRUE)))
+  out = run("--sv-view-window", "5")
+  expect_true(any(grepl("--sv-view-window must be a whole number between 200 and 50000", out, fixed = TRUE)))
+  # an accepted value gets as far as the last abort before the render
+  out = run("--sv-views", "none", "--gene-panel", "no_such_panel_xyz")
+  expect_false(any(grepl("--sv-views must", out, fixed = TRUE)))
+  expect_true(any(grepl("no_such_panel_xyz", out, fixed = TRUE)))
 })
