@@ -206,6 +206,21 @@ sv_row = function(id, a_chrom, a_pos, a_or, b_chrom, b_pos, b_or, svtype = "BND"
              orient_a = a_or, chrom_b = b_chrom, pos_b = b_pos, orient_b = b_or,
              gene_a = NA_character_, gene_b = NA_character_)
 
+test_that("a Severus pair reaches the fusion matcher with its STRANDS orientation, not the brackets'", {
+  # Severus 1.6 writes `]p]N` on the side of a +- junction where the reads END; read by its
+  # brackets alone this pair would make ATF1 the 5' partner, which is no known pair
+  f = tempfile(fileext = ".vcf")
+  writeLines(c("##fileformat=VCFv4.2",
+               "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS",
+               "chr22\t1350\tsv_BND1_1\tN\t]chr12:1350]N\t60\tPASS\tSVTYPE=BND;MATE_ID=sv_BND1_2;STRANDS=+-\tGT:DV\t0/1:9",
+               "chr12\t1350\tsv_BND1_2\tN\tN[chr22:1350[\t60\tPASS\tSVTYPE=BND;MATE_ID=sv_BND1_1;STRANDS=+-\tGT:DV\t0/1:9"), f)
+  sv = parse_sv_vcf(f, "severus")
+  expect_equal(c(sv$orient_a, sv$orient_b), c(1L, -1L))
+  sv[, `:=`(caller = "severus", gene_a = NA_character_, gene_b = NA_character_)]
+  fu = hmf_fusions(sv, hmf_res())
+  expect_equal(fu[, .(five_gene, three_gene, reported)], data.table(five_gene = "EWSR1", three_gene = "ATF1", reported = TRUE))
+})
+
 test_that("a known pair is placed on exons and phase-checked", {
   # EWSR1 (+) intron 2 kept upstream, ATF1 (+) intron 2 joined downstream -> exon 3
   fu = hmf_fusions(sv_row("b1", "chr22", 1350L, 1L, "chr12", 1350L, -1L), hmf_res())

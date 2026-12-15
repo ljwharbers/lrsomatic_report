@@ -222,6 +222,8 @@
       return d;
     };
     gutter(cy1, "call");
+    // An insertion is one site, whatever the caller wrote as its END
+    if (c.t === "INS" && xa !== null) xb = null;
     if (xa !== null && xb !== null) {
       var joined = c.a[0] === c.b[0];
       o.push('<path class="svv-call' + (joined ? "" : " svv-call--gap") + '" d="M' + r1(xa) + " " + cy0 + "H" + r1(xb) + '"/>');

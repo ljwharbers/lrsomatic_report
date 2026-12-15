@@ -49,6 +49,10 @@ test_that("frames: a short span is one linear panel, a far or interchromosomal p
   expect_equal(fr[id == "sgl", .(k, kind)], data.table(k = 0L, kind = "linear"))
   # A known contig length caps the panel
   expect_equal(sv_view_frames(sv[1], 2000L, chrom_lens = c(chr1 = 45000))$end, 45000L)
+  # ... also when only some panels of a longer table run past their contig's end
+  capped = sv_view_frames(sv, 2000L, chrom_lens = c(chr1 = 45000, chr3 = 1e9, chr10 = 1e9))
+  expect_equal(capped[id == "del", end], 45000L)
+  expect_equal(capped[id != "del", end], fr[id != "del", end])
 })
 
 test_that("order: key-finding rows first, then by support; rows without a position are left out", {

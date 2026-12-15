@@ -98,6 +98,13 @@ test("a deletion wider than the panel is clipped to it on both sides", function 
   assert.ok(Math.abs(+m[1] - L.x0) < 0.11 && Math.abs(+m[2] - L.x1) < 0.11, m[1] + " " + m[2]);
 });
 
+test("an insertion call is one filled marker, even when the caller gave it an END", function () {
+  var b = JSON.parse(JSON.stringify(del));
+  b.call.t = "INS"; b.call.b = [b.call.a[0], b.call.a[1], null]; b.call.a[2] = null;
+  var svg = v.renderSvg(b, { width: 900 }).svg;
+  assert.strictEqual(count(svg, /class="svv-call svv-call--fill"/g), 1);
+});
+
 test("colour modes swap one class per segment, and the legend follows", function () {
   var s = v.renderSvg(del, { colourBy: "strand" }).svg, h = v.renderSvg(del, { colourBy: "hp" }).svg;
   assert.ok(/svv-seg svv-fwd/.test(s) && /svv-seg svv-rev/.test(s) && !/svv-seg svv-c\d/.test(s));

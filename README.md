@@ -342,7 +342,8 @@ No call is dropped: a **Show** switch above the copy-number and fusion tables tu
 (ASCAT, Wakhan, Severus SV, SAVANA SV; Severus, SAVANA) off and on in the browser.
 
 **Fusions** (`--hmf-known-fusions`). Each SV — Severus and SAVANA separately — is placed on
-canonical transcripts using its breakend orientation (from the VCF bracket notation): a gene is
+canonical transcripts using its breakend orientation (Severus: from `INFO/STRANDS`, see "SV read
+views"; SAVANA: from the VCF bracket notation): a gene is
 the 5′ partner when its strand equals the orientation; a 5′ breakend must lie inside its gene, a
 3′ one inside or upstream of a coding gene with at least two exons, and not in its 3′UTR. As in
 LINX: breakend in intron *k* → fused exon *k* on the 5′ side, *k* + 1 on the 3′ side; a 3′

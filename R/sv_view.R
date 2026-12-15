@@ -139,7 +139,9 @@ sv_view_frames = function(sv, window = SVV_WINDOW, linear_max = SVV_LINEAR_MAX, 
   out[start < 1L, start := 1L]
   if (!is.null(chrom_lens)) {
     len = suppressWarnings(as.numeric(unlist(chrom_lens)[out$chrom]))
-    out[!is.na(len) & end > len, end := as.integer(len[!is.na(len) & end > len])]
+    # set() by row index: inside `[`, `end` would be the selected rows only and `len` all of them
+    over = which(!is.na(len) & out$end > len)
+    if (length(over) > 0) set(out, over, "end", as.integer(len[over]))
   }
   out[]
 }
