@@ -10,11 +10,6 @@ ensure_chr_prefix = function(x) {
   out
 }
 
-# Vectorised: extract one key from VEP Extra column for each row
-extract_extra_key = function(extra_vec, key) {
-  extract_extra_keys(extra_vec, key)[[key]]
-}
-
 # Several keys in one pass over the Extra column: returns a named list of character vectors (NA where the key is absent). One split per row rather than one per row per key, which is what keeps the text path tractable with a dozen keys
 extract_extra_keys = function(extra_vec, keys) {
   extra_vec = as.character(extra_vec)
