@@ -535,3 +535,55 @@ test_that("dt_enable_filter re-enables one column's filter box and nothing else"
   expect_identical(dt_enable_filter(h, integer(0)), h)
   expect_null(dt_enable_filter(NULL, 0L))
 })
+
+# ---- detect_reference / resolve_reference --------------------------------------------
+
+write_header = function(lines, gz = TRUE) {
+  f = tempfile(fileext = if (gz) ".vcf.gz" else ".vcf")
+  con = if (gz) gzfile(f, "w") else file(f, "w")
+  writeLines(c(lines, "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO"), con)
+  close(con)
+  f
+}
+CONTIG_HG38 = "##contig=<ID=chr1,length=248956422>"
+CONTIG_T2T  = "##contig=<ID=chr1,length=248387328>"
+
+test_that("detect_reference: the smoke-test fixture resolves to hg38", {
+  expect_identical(detect_reference(file.path(repo_root, "tests/fixtures/test_SOMATIC_VEP.vcf.gz")), "hg38")
+})
+
+test_that("detect_reference: the ##contig chr1 length wins over assembly text", {
+  f = write_header(c("##fileformat=VCFv4.2", CONTIG_T2T,
+                     "##VEP=\"v116\" cache=\"/refs/vep_cache/homo_sapiens/116_GRCh38\" assembly=\"GRCh38.p14\""))
+  expect_identical(detect_reference(f), "t2t")
+  f = write_header(c("##fileformat=VCFv4.2", "## assembly version T2T-CHM13v2.0", CONTIG_HG38))
+  expect_identical(detect_reference(f), "hg38")
+})
+
+test_that("detect_reference: assembly text matches whole tokens, not a bare 38", {
+  expect_identical(detect_reference(write_header("## assembly version GRCh38.p14")), "hg38")
+  expect_identical(detect_reference(write_header("## assembly version T2T-CHM13v2.0")), "t2t")
+  expect_identical(detect_reference(write_header("##reference=x\n##genome_build=hs1")), "t2t")
+  expect_identical(detect_reference(write_header("##assembly=hg38")), "hg38")
+  # "38" inside a version or a number is not GRCh38
+  expect_true(is.na(detect_reference(write_header("##assembly=build_v0.38.1"))))
+  # Both references named: inconclusive, not whichever is tested first
+  expect_true(is.na(detect_reference(write_header("##assembly=/refs/T2T_lifted/GRCh38.fa"))))
+})
+
+test_that("detect_reference: no evidence, an unknown chr1 length or a missing file is NA", {
+  expect_true(is.na(detect_reference(write_header("##fileformat=VCFv4.2"))))
+  expect_true(is.na(detect_reference(write_header("##contig=<ID=chr1,length=249250621>"))))
+  expect_true(is.na(detect_reference(tempfile())))
+})
+
+test_that("resolve_reference tries each file in turn, then warns and defaults to t2t", {
+  text_only = write_header("##fileformat=VCFv4.2")
+  vcf = write_header(CONTIG_HG38)
+  expect_identical(resolve_reference(c(text_only, vcf)), "hg38")
+  expect_identical(resolve_reference(list(NULL, NA_character_, vcf)), "hg38")
+  expect_warning(r <- resolve_reference(c(text_only, tempfile())), "--reference")
+  expect_identical(r, "t2t")
+  expect_warning(r <- resolve_reference(character(0)), "--reference")
+  expect_identical(r, "t2t")
+})

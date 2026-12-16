@@ -43,13 +43,63 @@ test_that("cramino 2.0: exact keys do not depend on row order", {
   expect_equal(cr$yield_gb, 76.27)
 })
 
-test_that("cramino 1.x: no aligned rows, '% from total alignments' still read", {
+test_that("cramino 1.x: no aligned rows; '% from total alignments' is not read as % of reads", {
   cr = parse_cramino(qc_fixture("cramino_v1.txt"))
   expect_equal(cr$n50, 25521)
   expect_true(is.na(cr$n50_aligned))
   expect_equal(cr$yield_gb, 76.48)
-  expect_equal(cr$mapped_pct, 86.72)
+  expect_true(is.na(cr$mapped_pct))
+  expect_equal(cr$mapped_pct_alignments, 86.72)
   expect_identical(cr$n_reads, 2992478L)
+})
+
+# --- reads-based % mapped ------------------------------------------------------
+
+# samtools stats SN block; COLO829-ONT tumour numbers by default
+write_stats = function(f, total = 7190678, mapped = 7107799) {
+  writeLines(c("# This file was produced by samtools stats",
+               sprintf("SN\traw total sequences:\t%d\t# excluding supplementary and secondary reads", total),
+               sprintf("SN\treads mapped:\t%d", mapped),
+               sprintf("SN\treads mapped and paired:\t%d", 0)), f)
+  f
+}
+write_flagstat = function(f, primary = TRUE) {
+  l = c("9704248 + 0 in total (QC-passed reads + QC-failed reads)",
+        "7190678 + 0 primary", "1766530 + 0 secondary", "747040 + 0 supplementary",
+        "0 + 0 duplicates", "0 + 0 primary duplicates",
+        "9621369 + 0 mapped (99.15% : N/A)", "7107799 + 0 primary mapped (98.85% : N/A)")
+  if (!primary) l = l[!grepl(" primary", l)]
+  writeLines(l, f)
+  f
+}
+
+test_that("% mapped: cramino 2.0 '% from total reads' is used as is", {
+  m = qc_mapped_pct(parse_cramino(qc_fixture("cramino_v2.txt")),
+                    parse_samtools_stats(write_stats(tempfile())), NULL)
+  expect_equal(m$value, 100)
+  expect_equal(m$label, "% mapped")
+})
+
+test_that("% mapped: cramino 1.x falls back to samtools stats, then flagstat primary counts", {
+  cr = parse_cramino(qc_fixture("cramino_v1.txt"))
+  st = parse_samtools_stats(write_stats(tempfile()))
+  fs = parse_flagstat(write_flagstat(tempfile()))
+  m = qc_mapped_pct(cr, st, fs)
+  expect_equal(m$value, 98.85)
+  expect_equal(m$label, "% mapped")
+  m = qc_mapped_pct(cr, NULL, fs)
+  expect_equal(m$value, 98.85)
+  # Never flagstat's own "mapped", which counts secondary and supplementary records (99.15)
+  expect_equal(qc_mapped_pct(cr, NULL, parse_flagstat(write_flagstat(tempfile(), primary = FALSE)))$value, 98.85)
+})
+
+test_that("% mapped: cramino 1.x alone is labelled as % of alignments; nothing at all is NA", {
+  m = qc_mapped_pct(parse_cramino(qc_fixture("cramino_v1.txt")), NULL, list())
+  expect_equal(m$value, 86.72)
+  expect_match(m$label, "alignments")
+  m = qc_mapped_pct(parse_cramino(NULL), NULL, list())
+  expect_true(is.na(m$value))
+  expect_equal(m$label, "% mapped")
 })
 
 test_that("cramino: missing or empty file gives every field as NA", {
@@ -180,6 +230,32 @@ test_that("pipeline-staged flat layout (qc/<type>/ symlinks, no tool subdirs)", 
   expect_equal(rel(o$normal_mosdepth_summary, root), "qc/normal/S_normal.summary.txt")
   expect_null(o$normal_flagstat)
   expect_true(o$has_normal)
+})
+
+test_that("staged layout: cramino 1.x % mapped comes from samtools stats / flagstat on both sides", {
+  # The pipeline stages <id>.stats and <id>.flagstat under the same name on both sides
+  src = tempfile("src_")
+  for (side in c("tumor", "normal")) dir.create(file.path(src, side), recursive = TRUE)
+  file.copy(qc_fixture("cramino_v1.txt"), file.path(src, "tumor", "S_tumor_cramino.txt"))
+  file.copy(qc_fixture("cramino_v1.txt"), file.path(src, "normal", "S_normal_cramino.txt"))
+  write_stats(file.path(src, "tumor", "S.stats"))
+  write_flagstat(file.path(src, "normal", "S.flagstat"))
+  root = tempfile("staged_")
+  for (side in c("tumor", "normal")) {
+    dir.create(file.path(root, "qc", side), recursive = TRUE)
+    for (f in list.files(file.path(src, side)))
+      file.symlink(file.path(src, side, f), file.path(root, "qc", side, f))
+  }
+  on.exit(unlink(c(root, src), recursive = TRUE))
+  o = locate_outputs(root, "S")
+  tum = qc_mapped_pct(parse_cramino(o$cramino), parse_samtools_stats(o$samtools_stats),
+                      parse_flagstat(o$flagstat))
+  nor = qc_mapped_pct(parse_cramino(o$normal_cramino), parse_samtools_stats(o$normal_samtools_stats),
+                      parse_flagstat(o$normal_flagstat))
+  expect_equal(tum$value, 98.85)
+  expect_equal(nor$value, 98.85)
+  expect_equal(tum$label, "% mapped")
+  expect_equal(nor$label, "% mapped")
 })
 
 test_that("a sample_dir whose own path contains /normal/ is not read as normal-side", {
