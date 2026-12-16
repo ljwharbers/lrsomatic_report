@@ -52,18 +52,20 @@ test_that("count_small_variants is NA without a VEP file and zero for an empty o
 
 # ---- embed_svg_plot ----------------------------------------------------------------
 
-test_that("embed_svg_plot inlines a ggplot as a base64 SVG <img>", {
+test_that("embed_svg_plot inlines a ggplot as a percent-encoded SVG <img>", {
   skip_if_not_installed("svglite")
   p = ggplot2::ggplot(data.frame(x = 1:3, y = 1:3), ggplot2::aes(x, y)) +
     ggplot2::geom_point()
   tag = embed_svg_plot(p, width = 4, height = 3, alt = "three points")
   html = as.character(tag)
   expect_match(html, "^<img ")
-  expect_match(html, 'src="data:image/svg\\+xml;base64,')
+  expect_match(html, 'src="data:image/svg\\+xml,%3C')
   expect_match(html, 'alt="three points"')
   expect_match(html, 'class="report-figure"')
-  b64 = sub('.*base64,([^"]+)".*', "\\1", html)
-  svg = rawToChar(base64enc::base64decode(b64))
+  body = sub('.*src="data:image/svg\\+xml,([^"]+)".*', "\\1", html)
+  # htmltools would write any raw ' or & as a longer entity
+  expect_false(grepl("[&'<>]", body))
+  svg = utils::URLdecode(body)
   expect_match(svg, "<svg")
   expect_false(grepl(" style=", svg, fixed = TRUE))
   expect_null(embed_svg_plot(NULL, 4, 3))
@@ -115,6 +117,30 @@ test_that("svg_slim keeps the tail of an SVG over 1 MB (substring()'s default `l
   slim = svg_slim(svg)
   expect_match(slim, "<circle r='1' class='s1'/></g></svg>$")
   expect_equal(lengths(regmatches(slim, gregexpr("<rect ", slim, fixed = TRUE))), 20000L)
+})
+
+# ---- svg_data_uri ------------------------------------------------------------------
+
+test_that("svg_data_uri percent-decodes back to the slimmed SVG, minus formatting whitespace", {
+  skip_if_not_installed("svglite")
+  f = tempfile(fileext = ".svg")
+  on.exit(unlink(f), add = TRUE)
+  svglite::svglite(f, width = 3, height = 2)
+  print(ggplot2::ggplot(data.frame(x = 1:2, y = 1:2), ggplot2::aes(x, y)) +
+          ggplot2::geom_point() + ggplot2::ggtitle("50% & <B> #1 {x} | ^ ` \\ \"q\""))
+  grDevices::dev.off()
+  slim = svg_slim(read_svg(f))
+  uri = svg_data_uri(slim)
+  expect_match(uri, "^data:image/svg\\+xml,%3C")
+  body = sub("^data:image/svg\\+xml,", "", uri)
+  expect_false(grepl("[\n\t#<>\"'&{}|^`\\\\]", body))
+  expect_false(grepl("%(?![0-9A-F]{2})", body, perl = TRUE))
+  ws = function(x) gsub("\\s*[\r\n\t]\\s*", " ", gsub(">\\s*[\r\n]\\s*<", "><", x))
+  expect_identical(utils::URLdecode(body), ws(slim))
+  expect_match(utils::URLdecode(body), "50% &amp; &lt;B&gt; #1 {x} | ^ ` \\ ", fixed = TRUE)
+  # Coordinates, spaces, commas, = : / stay raw
+  expect_match(body, "xmlns=%27http://www.w3.org/2000/svg%27", fixed = TRUE)
+  expect_match(body, "[0-9]+\\.[0-9]{2},[0-9]+\\.[0-9]{2} ")
 })
 
 test_that("svg_slim returns non-svglite and style-free SVGs unchanged", {

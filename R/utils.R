@@ -689,10 +689,24 @@ read_svg = function(path) {
   paste(readLines(path, encoding = "UTF-8", warn = FALSE), collapse = "\n")
 }
 
-# The <img> src for an svglite SVG file: slimmed (svg_slim()), base64 data URI
+# SVG text -> `data:image/svg+xml,` URI with minimal percent-encoding: about a fifth smaller
+# than base64, since the coordinate lists that are most of the bytes (digits, spaces, commas) stay
+# raw. Newlines and tabs become spaces (a URL parser would delete them, joining tokens), and
+# formatting whitespace between tags goes; `%` is encoded first so nothing is encoded twice.
+# `'` is encoded too although a URI allows it: htmltools writes it as `&#39;`, and the rendered
+# HTML keeps that 5-byte form.
+svg_data_uri = function(svg) {
+  s = enc2utf8(svg)
+  s = gsub(">\\s*[\r\n]\\s*<", "><", s, perl = TRUE)
+  s = gsub("\\s*[\r\n\t]\\s*", " ", s, perl = TRUE)
+  for (ch in c("%", "#", "<", ">", "\"", "'", "&", "{", "}", "|", "^", "`", "\\"))
+    s = gsub(ch, sprintf("%%%02X", utf8ToInt(ch)), s, fixed = TRUE)
+  paste0("data:image/svg+xml,", s)
+}
+
+# The <img> src for an svglite SVG file: slimmed (svg_slim()), as a data URI (svg_data_uri())
 svg_img_src = function(path) {
-  paste0("data:image/svg+xml;base64,",
-         base64enc::base64encode(charToRaw(enc2utf8(svg_slim(read_svg(path))))))
+  svg_data_uri(svg_slim(read_svg(path)))
 }
 
 # ggplot (or a zero-argument function drawing base graphics) -> svglite SVG -> data-URI

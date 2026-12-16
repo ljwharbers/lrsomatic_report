@@ -109,17 +109,22 @@ Contract traps:
   a claimed column — Padfoot's `pos_1` and `Pos_1` differ only in case). A missing optional
   column must make a rule unable to fire, never error.
 - **Static plots go through `embed_svg_plot(p, width, height)`** (ggplot, or a zero-argument
-  base-graphics function) → base64 SVG `<img>`, the same route as the circos; no new graphics
+  base-graphics function) → data-URI SVG `<img>`, the same route as the circos; no new graphics
   dependency, and the report stays self-contained. Raw HTML emitted from a `results='asis'` chunk
   inside a tabset/callout fence goes through a ```` ```{=html} ```` block so Pandoc leaves the
-  base64 alone (`_reconplot.qmd`, `_signatures.qmd`). Both routes build the `src` with
+  data URIs alone (`_reconplot.qmd`, `_signatures.qmd`). Both routes build the `src` with
   `svg_img_src()` (`R/utils.R`), which first runs `svg_slim()`: svglite's per-element inline
   `style='…'` (a few dozen distinct values over thousands of elements) becomes one class rule per
   distinct value, about a quarter of the bytes, drawing unchanged. The rules must be
   `.svglite .sN.sN`, not `.sN`: an inline style beat every rule of svglite's own stylesheet, and a
   bare class (0,1,0) loses to `.svglite rect` (0,1,1), turning every fill to `none` with no error.
-  To check a figure, pull the `src` out of the rendered HTML, decode it, and rasterise it with
-  `rsvg-convert -z 2` (which honours the class rules) to diff against a render from before.
+  `svg_data_uri()` then writes `data:image/svg+xml,` plus a minimally percent-encoded SVG
+  instead of base64 (a fifth smaller: coordinates, spaces and commas stay raw). It encodes `'`
+  as `%27` although a URI allows it, because htmltools writes a raw `'` as `&#39;` and the
+  rendered HTML keeps that; it turns newlines into spaces, which a URL parser would otherwise
+  delete. To check a figure, pull the `src` out of the rendered HTML, percent-decode it
+  (`urllib.parse.unquote` / `utils::URLdecode()`), and rasterise it with `rsvg-convert -z 2`
+  (which honours the class rules) to diff against a render from before.
 - **Plain HTML tables need `data-quarto-disable-processing="true"`** (key findings, gene-level CN),
   or Quarto adds Bootstrap classes and odd/even striping that does not follow rows the JS hides.
 - **Quarto moves a heading's `{#id}` onto the wrapping `<section>`.** An element that needs a
