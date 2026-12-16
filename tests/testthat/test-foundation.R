@@ -133,7 +133,7 @@ test_that("svg_data_uri percent-decodes back to the slimmed SVG, minus formattin
   uri = svg_data_uri(slim)
   expect_match(uri, "^data:image/svg\\+xml,%3C")
   body = sub("^data:image/svg\\+xml,", "", uri)
-  expect_false(grepl("[\n\t#<>\"'&{}|^`\\\\]", body))
+  expect_false(grepl("[\n\t#<>\"'?&{}|^`\\\\]", body))
   expect_false(grepl("%(?![0-9A-F]{2})", body, perl = TRUE))
   ws = function(x) gsub("\\s*[\r\n\t]\\s*", " ", gsub(">\\s*[\r\n]\\s*<", "><", x))
   expect_identical(utils::URLdecode(body), ws(slim))

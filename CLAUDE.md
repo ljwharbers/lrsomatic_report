@@ -119,7 +119,7 @@ Contract traps:
   `.svglite .sN.sN`, not `.sN`: an inline style beat every rule of svglite's own stylesheet, and a
   bare class (0,1,0) loses to `.svglite rect` (0,1,1), turning every fill to `none` with no error.
   `svg_data_uri()` then writes `data:image/svg+xml,` plus a minimally percent-encoded SVG
-  instead of base64 (a fifth smaller: coordinates, spaces and commas stay raw). It encodes `'`
+  instead of base64 (about 15% smaller: coordinates, spaces and commas stay raw). It encodes `'`
   as `%27` although a URI allows it, because htmltools writes a raw `'` as `&#39;` and the
   rendered HTML keeps that; it turns newlines into spaces, which a URL parser would otherwise
   delete. To check a figure, pull the `src` out of the rendered HTML, percent-decode it
