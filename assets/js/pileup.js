@@ -115,12 +115,12 @@
 
   // Whether a row's read-view button can draw reads: {ok, why} from its PILEUP_INDEX entry (null = no
   // entry). `why` is the button's tooltip. Counts without a drawing (no blob: size budget or
-  // --pileup key) still disable it; clicking the row shows those counts
+  // --pileup key) still disable it; the reads column shows those counts
   function viewAvailability(e) {
     if (!e) return { ok: false, why: "No read view: reads were not extracted for this variant" };
     if (Number(e.status) !== 1) return { ok: false, why: "No read view: read extraction failed for this variant" };
     if (!Number(e.blob)) {
-      return { ok: false, why: "No read view embedded for this variant (size budget or --pileup mode); click the row for its read counts" };
+      return { ok: false, why: "No read view embedded for this variant (size budget or --pileup mode); the reads column has its read counts" };
     }
     return { ok: true, why: "Show the reads around this variant" };
   }
@@ -672,14 +672,13 @@
                  (host && (host.querySelector(".dataTables_scrollBody table") || host.querySelector("table"))));
   }
 
-  // Selection class and keyboard focusability, re-applied on every draw: Scroller recycles <tr>s
+  // Selection class, re-applied on every draw: Scroller recycles <tr>s
   function paintRows(t) {
     var host = document.getElementById("snv-table");
     if (host) host.classList.add("pileup-enabled");
     if (!t) return;
     Array.prototype.forEach.call(t.table().body().rows, function (tr) {
       var d = t.row(tr).data();
-      if (d) tr.tabIndex = 0;
       tr.classList.toggle("pileup-selected", !!d && state.key !== null && rowKey(d, window.SNV_COLS) === state.key);
     });
   }
@@ -837,7 +836,11 @@
     if (!focusRow || !t) return;
     Array.prototype.some.call(t.table().body().rows, function (tr) {
       var d = t.row(tr).data();
-      if (d && rowKey(d, window.SNV_COLS) === key) { tr.focus(); return true; }
+      if (d && rowKey(d, window.SNV_COLS) === key) {
+        var btn = tr.querySelector(".row-btn--reads");
+        if (btn) btn.focus();
+        return true;
+      }
       return false;
     });
   }
@@ -1131,22 +1134,15 @@
     var p = document.getElementById("pileup-panel");
     if (key === state.key && p && !p.hidden) close(false); else open(key, d);
   }
-  // The read-view button (row buttons column) goes through here: the same toggle as a row click
+  // The read-view button (row buttons column) is the only way in: a click on the row itself opens
+  // nothing, and clicking the open row's button again closes the view
   window.pileupOpenRow = function (tr) {
     if (window.PILEUP_INDEX && tr && tr.closest && tr.closest("#snv-table tbody")) activateRow(tr);
   };
-  document.addEventListener("click", function (e) {
-    if (!window.PILEUP_INDEX || !e.target.closest) return;
-    var tr = e.target.closest("#snv-table tbody tr");
-    if (!tr || e.target.closest("a, button, input, select, textarea, label")) return;
-    if (window.getSelection && String(window.getSelection()).length > 0) return;   // drag-selecting text
-    activateRow(tr);
-  });
   document.addEventListener("keydown", function (e) {
     if (!window.PILEUP_INDEX) return;
     var t = e.target, p = document.getElementById("pileup-panel");
-    var onRow = !!(t && t.matches && t.matches("#snv-table tbody tr"));
-    if (onRow && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); activateRow(t); return; }
+    var onRow = !!(t && t.closest && t.closest("#snv-table tbody tr"));   // e.g. its read-view button
     if (!p || p.hidden || !(onRow || p.contains(t) || t === document.body)) return;
     if (e.key === "Escape") close(true);
     else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !isField(t) && t !== document.body) {

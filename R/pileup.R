@@ -1012,7 +1012,7 @@ pileup_scripts = function(P) {
 pileup_hint = function(P) {
   if (identical(P$status, "ok"))
     return(tags$p(class = "pileup-hint",
-                  "Click a row to see the reads around that variant; the ",
+                  "Use the read-view button at the start of a row to see the reads around that variant; the ",
                   tags$em("reads"), " column counts alt-like reads over depth in the tumour (T) and normal (N)."))
   if (is.null(P$status) || identical(P$status, "off")) return(NULL)
   section_notice(paste0("Read views are not available: ", P$reason, "."), warn = TRUE)
