@@ -183,11 +183,13 @@ test_that("a homozygous deletion in a pseudoautosomal region is demoted, on both
              ref = "t2t")
   expect_equal(f$tier, 3L)
   # T2T PAR1 ends at 2,394,410: a gene at 2.5 Mb is outside it there but inside on hg38
-  expect_false(kf_in_par("chrX", 2500000, 2510000, "t2t"))
-  expect_true(kf_in_par("chrX", 2500000, 2510000, "hg38"))
-  expect_true(kf_in_par("chrX", 154000000, 154000100, "t2t"))
-  expect_true(kf_in_par("X", 155800000, 155800100, "hg38"))
-  expect_false(kf_in_par("chr1", 1000, 2000, "hg38"))
+  expect_false(in_par_region("chrX", 2500000, 2510000, "t2t"))
+  expect_true(in_par_region("chrX", 2500000, 2510000, "hg38"))
+  expect_true(in_par_region("chrX", 154000000, 154000100, "t2t"))
+  expect_true(in_par_region("X", 155800000, 155800100, "hg38"))
+  expect_false(in_par_region("chr1", 1000, 2000, "hg38"))
+  # Vectorised: each interval against its own contig's PARs (chr1 at PAR1's coordinates is not PAR)
+  expect_equal(in_par_region(c("chrX", "chr1", "chrY", "chr2"), 1e6, 1.1e6, "hg38"), c(TRUE, FALSE, TRUE, FALSE))
   f = kf_run(sd = list(cna = kf_cna("CDKN2A", "chr9", 21967752L, 21995301L,
                                     "homozygous deletion", panel = "b")))
   expect_equal(f$tier, 1L)

@@ -53,18 +53,6 @@ suppressPackageStartupMessages({
   library(data.table)
 })
 
-# Pseudoautosomal regions, 1-based inclusive, per reference (hg38: GRC; t2t: chm13v2.0_PAR.bed).
-# A copy-number call here is unreliable: reads from the chrX and chrY copies map to one of them,
-# so a PAR gene can read CN 0 with nothing deleted (CRLF2 on a real T2T sample did).
-KF_PAR = list(
-  hg38 = data.table(chrom = c("chrX", "chrX", "chrY", "chrY"),
-                    start = c(10001, 155701383, 10001, 56887903),
-                    end   = c(2781479, 156030895, 2781479, 57217415)),
-  t2t  = data.table(chrom = c("chrX", "chrX", "chrY", "chrY"),
-                    start = c(0, 153925834, 0, 62122809),
-                    end   = c(2394410, 154259566, 2458320, 62460029))
-)
-
 # Immunoglobulin / T-cell receptor loci: physiologically rearranged (and deleted) in lymphocytes,
 # so a copy-number loss there is not a driver call. SVs keep their tier: an IG partner is the point
 KF_RECOMBINING_LOCI = "^(IG[HKL]|TR[ABDG])([^A-Z0-9]|$)|^TRA/D$"
@@ -251,19 +239,6 @@ kf_join = function(..., sep = " · ") {
     v = vapply(parts, `[`, character(1), i)
     paste(v[nzchar(v)], collapse = sep)
   }, character(1))
-}
-
-# Does [start, end] on chrom overlap a pseudoautosomal region of `reference`?
-kf_in_par = function(chrom, start, end, reference) {
-  ref = normalise_reference_name(reference)
-  par = if (!is.na(ref)) KF_PAR[[ref]] else NULL
-  n = length(chrom)
-  if (is.null(par) || n == 0) return(rep(FALSE, n))
-  chrom = ensure_chr_prefix(as.character(chrom))
-  vapply(seq_len(n), function(i) {
-    if (is.na(start[i]) || is.na(end[i])) return(FALSE)
-    any(par$chrom == chrom[i] & par$start <= end[i] & par$end >= start[i])
-  }, logical(1))
 }
 
 # ---- small variants ------------------------------------------------------------------------
@@ -826,7 +801,7 @@ kf_cna_rows = function(cna, roles, reference) {
             source = source[1], segment = any(span_from %in% "Wakhan segment"),
             seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf)),
         by = .(gene, call)]
-  par = kf_in_par(g$chrom, g$start, g$end, reference)
+  par = in_par_region(g$chrom, g$start, g$end, reference)
   recomb = grepl(KF_RECOMBINING_LOCI, toupper(g$gene))
   is_amp = g$call == "amplification"
   short = !is.na(g$seg_bp) & g$seg_bp < CNA_KF_MIN_SEGMENT_BP
