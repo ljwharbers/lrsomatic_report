@@ -30,7 +30,8 @@ In page order:
 - **Circos overview** — ideogram, somatic **SNV density** (per 1 Mb window), non-breakend SVs
   and copy number (the overview's source: Wakhan, else ASCAT, named in the caption), with
   translocation links, and the tier 1–2 key-finding genes of the
-  ticked gene list(s) labelled around the outside.
+  ticked gene list(s) labelled around the outside. Click a chromosome (or drag along it) to
+  open it below as linear tracks (see [Genome circos zoom](#genome-circos-zoom)).
 - **Copy number profile** — ASCAT plots; a static haplotype-resolved **Wakhan** profile of the
   rank-1 solution with the solutions table; and **gene-level copy number** for every gene of the
   embedded gene lists (see [Copy-number calls](#copy-number-calls)).
@@ -670,6 +671,47 @@ the bare value.
 > - The gene-level copy-number and HMF tables show **Role** directly after **Gene**, printed
 >   as `TSG` / `oncogene/TSG` rather than the raw `tsg` / `both`.
 
+## Genome circos zoom
+
+The genome circos stays a static picture; a click opens a **linear view** of one chromosome in a
+panel under the figure, drawn in the browser from data embedded in the report.
+
+- **Click a chromosome** on the ring (anywhere on its sector, from the copy-number ring out to its
+  name) to show the whole chromosome. On a touch screen a tap does the same; touch scrolls and
+  pinches the page as usual, and dragging is left to a mouse or pen.
+- **Drag along a sector** (mouse or pen) to open just that range: a press that moves less than
+  4 px is a click. The chosen range is outlined on the ring for as long as the panel is open.
+- **Drag across the panel's tracks** (mouse or pen) to zoom into the dragged range.
+- **Buttons:** *previous* / *next* chromosome, *zoom in* and *zoom out* (×2 around the centre),
+  *whole chromosome*, *close*. The narrowest view is **10 kb**.
+- A stub naming another chromosome (and an arc whose other end is out of view) is clickable, and
+  keyboard-focusable: it opens the partner locus at the current span, marked.
+- The ring's sectors are keyboard targets too (Tab, then Enter or Space). Closing the panel returns
+  focus to the chromosome it showed.
+
+The tracks, top to bottom:
+
+| Track | What it shows | Data |
+|---|---|---|
+| Ideogram and ruler | Cytobands, positions in Mb | The reference's bundled cytobands |
+| Genes | The genes of the ticked gene lists, or of every embedded list when none is ticked, plus genes typed under Custom…; **bold** for a tier 1–2 key finding of the ticked lists (none is bold with no list ticked). A name that does not fit keeps its box | The lists' own coordinates (every row, whatever `applies_to`), and the circos label positions for key-finding genes on no list |
+| SNV density | Somatic single-nucleotide variants per **100 kb** bin, shown per Mb, the axis scaled to the densest bin in view; below a 2 Mb view the note calls the bins coarse | The same SNVs as the ring's 1 Mb density |
+| SVs | One lane per type (INS, DEL, INV, DUP), then a junction lane: a breakend pair on this chromosome is an arc, one to another chromosome a stub naming it; a stub to a contig the circos does not plot is dashed and not clickable. Each junction is listed under both of its chromosomes | The same SV caller and calls as the circos SV ring and links (Severus when it has calls, else SAVANA; whitelist-rescued calls are left out, as on the ring) |
+| Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (Wakhan rank 1, else ASCAT, named in the note), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
+
+Notes under the panel say which tracks are absent and why. The zoom needs a browser with
+`DecompressionStream` (current Chrome, Edge, Firefox and Safari); an older one shows a message in
+the panel instead. It adds about 100 kB to a report.
+
+`bin/genome_zoom_png.js` draws the zoom of a rendered report as PNG files, with the same drawing
+code (needs `node` and `rsvg-convert`, neither of which the report itself needs):
+
+```bash
+node bin/genome_zoom_png.js report.html --list
+node bin/genome_zoom_png.js report.html --region chr8:120000000-135000000 --out png/
+node bin/genome_zoom_png.js report.html --region chr14 --lists lymphoid --out png/   # as if lymphoid were ticked
+```
+
 ## Read views
 
 With `--fasta`, the report can show the reads behind a small variant, the way a genome
@@ -1126,6 +1168,7 @@ Tested with R 4.4.1 and Quarto 1.5.57.
 lrsomatic_report/
 ├── bin/render_report.R          CLI entrypoint
 ├── bin/sv_view_png.js           A rendered report's SV read views as PNG files (node + rsvg-convert)
+├── bin/genome_zoom_png.js       A rendered report's genome circos zoom as PNG files (node + rsvg-convert)
 ├── R/
 │   ├── utils.R                  Shared helpers (gene panels, JS serialisation, plot embedding)
 │   ├── references.R             Cytoband + chrom-length loading, reference auto-detection
@@ -1136,6 +1179,7 @@ lrsomatic_report/
 │   ├── parse_ascat.R            ASCAT, Wakhan and SAVANA copy-number / purity parsers
 │   ├── parse_qc.R               mosdepth, cramino, flagstat, samtools stats parsers
 │   ├── circos.R                 draw_circos() — the genome-wide circos SVG
+│   ├── genome_zoom.R            Genome circos zoom: its payload, from the ring's own inputs
 │   ├── circos_bnd.R             Breakend circos: selects and serialises it for the browser
 │   ├── sections.R               Section-module registry
 │   ├── sections/                One module per section: sv, whatshap, cna, shatterseek,
@@ -1153,8 +1197,8 @@ lrsomatic_report/
 │   ├── signatures/             COSMIC aetiology lookup
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
-│                               full_table.js, key_findings.js, pileup.js, sv_view.js — inlined at
-│                               render time
+│                               full_table.js, genome_zoom.js, key_findings.js, pileup.js,
+│                               sv_view.js — inlined at render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout
 ├── container/                  environment.yml (pinned deps, checked against the recipe),
