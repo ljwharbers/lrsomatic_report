@@ -202,14 +202,14 @@ if (n_sv_rescued > 0) {
 if (!is.null(sv_table) && nrow(sv_table) > 0) {
   idx0 = function(nm) which(names(sv_display) == nm) - 1L
 
-  # Truncate the display only; sort/search/export renderings return the full list
+  # Truncate the display only; sort/search/export renderings return the full list. The span's title carries the whole list for a cell that CSS clips without the cut
   gene_render = JS(
     "function(data, type) {",
     "  if (type !== 'display' || !data) return data;",
     "  const g = String(data).split(',');",
-    "  if (g.length <= 6) return data;",
-    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' +",
-    "         g.slice(0, 6).join(',') + ' +' + (g.length - 6) + ' more</span>';",
+    "  const t = String(data).replace(/\"/g, '');",
+    "  if (g.length <= 6) return '<span title=\"' + t + '\">' + data + '</span>';",
+    "  return '<span title=\"' + t + '\">' + g.slice(0, 6).join(',') + ' +' + (g.length - 6) + ' more</span>';",
     "}")
 
   # Same predicate as the row filter. Agreement is not free, though: this runs once per row
@@ -219,7 +219,11 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   # label, so the search box, sorting and the CSV never see the role or the markup
   panel_hit_render = JS(
     "function(data, type, row) {",
-    "  if (type === 'display' && window.svPanelHitHtml) return window.svPanelHitHtml(row, window.SV_COLS);",
+    "  if (type === 'display' && window.svPanelHitHtml) {",
+    "    const t = String(window.svPanelHitLabel ? window.svPanelHitLabel(row, window.SV_COLS) : '')",
+    "      .replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;');",
+    "    return '<span title=\"' + t + '\">' + window.svPanelHitHtml(row, window.SV_COLS) + '</span>';",
+    "  }",
     "  return window.svPanelHitLabel ? window.svPanelHitLabel(row, window.SV_COLS) : '';",
     "}")
 
@@ -229,9 +233,16 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     "function(data, type) {",
     "  if (type !== 'display' || !data) return data;",
     "  const r = String(data).split(' · ');",
-    "  if (r.length <= 4) return data;",
-    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' +",
-    "         r.slice(0, 4).join(' · ') + ' +' + (r.length - 4) + ' more</span>';",
+    "  const t = String(data).replace(/\"/g, '');",
+    "  if (r.length <= 4) return '<span title=\"' + t + '\">' + data + '</span>';",
+    "  return '<span title=\"' + t + '\">' + r.slice(0, 4).join(' · ') + ' +' + (r.length - 4) + ' more</span>';",
+    "}")
+
+  # Consequence terms are comma-joined VEP terms, up to ~100 characters
+  consequence_render = JS(
+    "function(data, type) {",
+    "  if (type !== 'display' || !data) return data;",
+    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' + data + '</span>';",
     "}")
 
   # Sort `locus`/`size` on their hidden numeric keys; display/filter/export keep the readable string
@@ -283,8 +294,10 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     # First, so its className beats any later "_all" entry
     list(targets = actions_idx, title = "", orderable = FALSE, searchable = FALSE,
          className = "row-actions", render = actions_render),
-    list(targets = idx0("panel_hit"), render = panel_hit_render),
-    list(targets = c(idx0("genes"), idx0("padfoot_genes")), render = gene_render),
+    # className sits on the <td>, which rows().invalidate() keeps; createdCell would not rerun
+    list(targets = idx0("panel_hit"), render = panel_hit_render, className = "cell-clip cell-clip--xl"),
+    list(targets = idx0("genes"), render = gene_render, className = "cell-clip cell-clip--l"),
+    list(targets = idx0("padfoot_genes"), render = gene_render, className = "cell-clip cell-clip--s"),
     list(targets = idx0("locus"),     render = orthogonal_render("locus_sort")),
     list(targets = idx0("size"),      render = orthogonal_render("size_bp")),
     list(targets = vapply(hidden, idx0, integer(1), USE.NAMES = FALSE),
@@ -293,13 +306,17 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   # Read support per row, e.g. "T 62/90 · N 0/52" (svViewCell() in assets/js/sv_view.js); sorts on the tumour's supporting reads
   if ("reads" %in% names(sv_display))
     col_defs = c(col_defs, list(list(
-      targets = idx0("reads"), title = "reads (support/informative)", searchable = FALSE,
+      targets = idx0("reads"), title = "reads sup/inf", searchable = FALSE,
       render  = JS("function(d, type, row) {",
                    "  return window.svViewCell ? window.svViewCell(row, type) : (type === 'display' ? '' : d);",
                    "}"))))
   # `role` exists only when some embedded list carries roles
   if ("role" %in% names(sv_display))
-    col_defs = c(col_defs, list(list(targets = idx0("role"), render = role_render)))
+    col_defs = c(col_defs, list(list(targets = idx0("role"), render = role_render,
+                                     className = "cell-clip")))
+  if ("consequence" %in% names(sv_display))
+    col_defs = c(col_defs, list(list(targets = idx0("consequence"), render = consequence_render,
+                                     className = "cell-clip")))
 
   dtbl = DT::datatable(
     sv_display,

@@ -747,8 +747,8 @@ sv_view_scripts = function(S) {
 sv_view_hint = function(S) {
   if (identical(S$status, "ok"))
     return(tags$p(class = "svv-hint",
-                  "Click a row to see the reads behind that call; the ", tags$em("reads"),
-                  " column counts the reads supporting it over those reaching a breakpoint, in the tumour (T) and normal (N)."))
+                  "Click a row to see the reads behind that call; the ", tags$em("reads sup/inf"),
+                  " column counts the reads supporting it (sup) over the informative ones reaching a breakpoint (inf), in the tumour (T) and normal (N)."))
   if (is.null(S$status) || identical(S$status, "off")) return(NULL)
   section_notice(paste0("SV read views are not available: ", S$reason, "."), warn = TRUE)
 }

@@ -113,6 +113,19 @@ if (is.null(variant_table) || n_full_sv == 0) {
   # c./p. notation: clipped to the column with the full string as the cell's title. Listed before the "_all" entry, which would otherwise win the className
   hgvs_idx = match(c("hgvsc", "hgvsp"), names(dt_display)) - 1L
   hgvs_idx = hgvs_idx[!is.na(hgvs_idx)]
+  # Long cells clipped with the full value as title (td.cell-clip, assets/styles/report.scss); before "_all" for the className
+  clip_title = JS("function(td) { if (td.textContent) td.title = td.textContent; }")
+  clip_at = function(cols, cls, titled = TRUE) {
+    idx = match(cols, names(dt_display)) - 1L
+    idx = idx[!is.na(idx)]
+    if (length(idx) == 0) return(NULL)
+    d = list(targets = as.list(idx), className = paste("dt-left cell-clip", cls))
+    if (titled) d$createdCell = clip_title
+    list(d)
+  }
+  # clinvar's title comes from its own createdCell below, which also tints it
+  clip_defs = c(clip_at(c("ref", "alt"), "cell-clip--xs"), clip_at("consequence", ""),
+                clip_at("clinvar", "", titled = FALSE))
   # Row buttons, first so its className beats "_all". Constant markup apart from the read-view button's state, which comes from the row alone (window.pileupViewState, assets/js/pileup.js): DT renders a cell once per <tr>, and pileup.js re-renders every created row once it has loaded. Every other type is "", so the column sorts, filters and exports as nothing
   actions_idx = match("actions", names(dt_display)) - 1L
   snv_has_reads = identical(PILEUP$status, "ok")
@@ -139,6 +152,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
     if (length(hgvs_idx) > 0) list(list(
       targets = as.list(hgvs_idx), className = "dt-left snv-hgvs",
       createdCell = JS("function(td) { if (td.textContent) td.title = td.textContent; }"))),
+    clip_defs,
     list(list(className = "dt-left", targets = "_all")))
 
   # ClinVar variation IDs link out, one link per id ("&"-joined ids are rewritten to "," by add_vep_annotations()); display only, so sorting, filtering and the CSV keep the bare ids
@@ -175,6 +189,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
     col_defs = c(col_defs, list(list(
       targets = clinsig_idx,
       createdCell = JS("function(td, cellData) {",
+                       "  if (td.textContent) td.title = td.textContent;",
                        "  if (cellData === null || cellData === '') return;",
                        "  var pc = window.PATHOGENIC_CLASSES || [];",
                        "  var hit = String(cellData).split(',').some(function(t) {",
