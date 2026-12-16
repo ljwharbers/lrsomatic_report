@@ -3,7 +3,8 @@
 // structural variants and copy number, drawn from the same objects the ring is drawn from.
 //
 // Inlined at the end of templates/per_sample.qmd after circos_drivers.js; reads what R/genome_zoom.R emits:
-//   window.GENOME_ZOOM   {v: 1, geom: {width, height, cx, cy, r_outer, r_inner}, sectors: [sector], bin}
+//   window.GENOME_ZOOM   {v: 1, geom: {width, height, cx, cy, r_outer, r_inner}, sectors: [sector], bin,
+//                        cn: {source, capped} | null}
 //                        sector = [chrom, startDeg, endDeg, x0, x1]: circlize's degrees (counter-clockwise
 //                        from 3 o'clock, start > end) at the ends of the chromosome's x-range
 //   #genome-zoom-data    inert base64 of one zlib-deflated JSON blob (R's memCompress(type = "gzip"))
@@ -50,6 +51,11 @@
   }
   function fmtNum(v) { return v >= 100 ? fmtInt(v) : String(Math.round(v * 10) / 10); }
   function tw(s, size) { return String(s).length * size * 0.56; }
+  // "chr8:1–146,259,331 (146.3 Mb, whole chromosome)": the view's 0-based start shown 1-based
+  function viewTitle(chrom, start, end, len) {
+    return chrom + ":" + fmtInt(Math.max(0, start) + 1) + "–" + fmtInt(end) + " (" + fmtBp(end - start) +
+           (start <= 0 && end >= len ? ", whole chromosome" : "") + ")";
+  }
   function mod(a, n) { return ((a % n) + n) % n; }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -225,7 +231,7 @@
     };
 
     if (opts.title) {
-      o.push(text(X0, y + 15, chr.c + ":" + fmtInt(s + 1) + "–" + fmtInt(e) + " (" + fmtBp(e - s) + (s <= 0 && e >= chr.len ? ", whole chromosome" : "") + ")", "gz-t--title"));
+      o.push(text(X0, y + 15, viewTitle(chr.c, s, e, chr.len), "gz-t--title"));
       y += 26;
     }
 
@@ -254,6 +260,7 @@
     y += IDEO_H + 4;
 
     // Genes
+    var anyEmph = false;
     if (T.genes !== false) {
       var genes = visibleGenes(chr, { start: s, end: e }, opts.filter).map(function (g) {
         var a = xc(g.start), b = xc(g.end);
@@ -268,6 +275,7 @@
       gutter(boxY + 6, "genes");
       if (!genes.length) o.push(text(X0, boxY + 7, "No gene of the shown lists in view.", "gz-t--dim"));
       genes.sort(function (p, q) { return (p.emph ? 1 : 0) - (q.emph ? 1 : 0); });
+      anyEmph = genes.some(function (g) { return g.emph; });
       genes.forEach(function (g) {
         var cls = "gz-gene" + (g.emph ? " gz-gene--emph" : "") + (g.tier === 1 ? " gz-gene--t1" : "");
         o.push('<g class="' + cls + '"><title>' + esc(g.gene + " · " + chr.c + ":" + fmtInt(g.start) + "–" + fmtInt(g.end) +
@@ -410,7 +418,8 @@
 
     // Legend
     var items = [];
-    if (T.genes !== false) items.push(["gz-sw gz-sw--gene", "gene"], ["gz-sw gz-sw--gene-emph", "tier 1–2 key-finding gene"]);
+    if (T.genes !== false) items.push(["gz-sw gz-sw--gene", "gene"]);
+    if (anyEmph) items.push(["gz-sw gz-sw--gene-emph", "tier 1–2 key-finding gene"]);
     if (T.snv !== false) items.push(["gz-sw gz-dens", "SNV density"]);
     if (T.sv !== false) {
       SV_TYPES.forEach(function (ty) { items.push(["gz-sw gz-sv--" + ty.toLowerCase(), ty]); });
@@ -445,7 +454,7 @@
   var api = { renderSvg: renderSvg, sectorAt: sectorAt, thetaToPos: thetaToPos, posToTheta: posToTheta,
               annularPath: annularPath, brushToRange: brushToRange, zoomOut: zoomOut, fitRange: fitRange,
               wholeChrom: wholeChrom, visibleGenes: visibleGenes, placeGeneLabels: placeGeneLabels,
-              viewNotes: viewNotes, cnTop: cnTop, tickStep: tickStep, tickLabel: tickLabel, fmtBp: fmtBp,
+              viewNotes: viewNotes, viewTitle: viewTitle, cnTop: cnTop, tickStep: tickStep, tickLabel: tickLabel, fmtBp: fmtBp,
               blobSupported: blobSupported, MIN_SPAN: MIN_SPAN, CN_CEIL: CN_CEIL, SV_TYPES: SV_TYPES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.genomeZoom = api;
@@ -619,7 +628,7 @@
     ui.fig.innerHTML = res.svg;
     ui.plot = res.plot;
     var whole = v.start <= 0 && v.end >= c.len;
-    ui.title.textContent = c.c + ":" + fmtInt(Math.max(1, v.start)) + "–" + fmtInt(v.end) + " (" + fmtBp(v.end - v.start) + (whole ? ", whole chromosome" : "") + ")";
+    ui.title.textContent = viewTitle(c.c, v.start, v.end, c.len);
     var i = sectorIndex(v.chrom);
     ui.prev.disabled = i <= 0;
     ui.next.disabled = i < 0 || i >= Z.sectors.length - 1;

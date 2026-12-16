@@ -140,6 +140,8 @@ test_that("the index and the blob: strict JSON, zlib, and a round trip", {
                         gz_cna, gz_circos_cn, gz_panels, gz_loci)
   expect_match(Z$index, "^\\{v:1,geom:\\{width:576,height:576,cx:288,cy:288,r_outer:250.5,r_inner:115.25\\}")
   expect_match(Z$index, 'sectors:[["chr1",450,310,0,2000000],', fixed = TRUE)
+  expect_true(endsWith(Z$index, 'bin:100000,cn:{source:"wakhan",capped:false}}'))
+  expect_match(genome_zoom_index(geom, gz_sectors), "cn:null}", fixed = TRUE)
   raw = base64enc::base64decode(Z$blob)
   expect_equal(as.integer(raw[1]), 0x78)
   txt = rawToChar(memDecompress(raw, type = "gzip"))

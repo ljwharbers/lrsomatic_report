@@ -67,6 +67,8 @@ test("ticked lists, custom genes and key-finding emphasis pick the genes", funct
   var emph = draw(chr1, z.wholeChrom("chr1", chr1.len), { filter: { lists: [], emph: { DRV: 1, MYC: 2 } } }).svg;
   assert.ok(/class="gz-gene gz-gene--emph gz-gene--t1"><title>DRV/.test(emph));
   assert.ok(/class="gz-gene gz-gene--emph"><title>MYC/.test(emph));
+  // the emphasis swatch only when something is emphasised
+  assert.ok(/tier 1–2 key-finding gene/.test(emph) && !/tier 1–2 key-finding gene/.test(sarc));
   var g = z.visibleGenes(chr1, { start: 0, end: 300000 }, { lists: null });
   assert.deepStrictEqual(g.map(function (x) { return x.gene; }), ["GENEA", "GENEB"]);
 });
@@ -215,6 +217,8 @@ test("helpers", function () {
   assert.strictEqual(z.cnTop([[0, 1, 40, 1, 41]], false), z.CN_CEIL);
   assert.strictEqual(z.cnTop([[0, 1, 40, 1, 41]], true), 4);
   assert.strictEqual(z.fmtBp(38785), "38.8 kb");
+  assert.strictEqual(z.viewTitle("chr8", 0, 1000, 1000), "chr8:1–1,000 (1 kb, whole chromosome)");
+  assert.strictEqual(z.viewTitle("chr8", 29251865, 87755599, 146259331), "chr8:29,251,866–87,755,599 (58.5 Mb)");
 });
 
 console.log("test-genome-zoom.js: " + n + " tests passed");

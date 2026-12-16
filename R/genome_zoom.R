@@ -175,14 +175,15 @@ genome_zoom_json = function(d) {
          ',"chroms":[', paste(chroms, collapse = ","), "]}")
 }
 
-# The plain index the hit targets are built from (window.GENOME_ZOOM)
-genome_zoom_index = function(geometry, sectors, bin = GENOME_ZOOM_BIN) {
+# The plain index the hit targets are built from (window.GENOME_ZOOM); `cn` as in genome_zoom_data()
+genome_zoom_index = function(geometry, sectors, bin = GENOME_ZOOM_BIN, cn = NULL) {
   gk = c("width", "height", "cx", "cy", "r_outer", "r_inner")
   geom = paste0("{", paste0(gk, ":", vapply(gk, function(k) .gz_num(geometry[[k]]), character(1)), collapse = ","), "}")
   secs = paste0("[", paste0("[", js_string(sectors$chrom), ",", .gz_num(round(sectors$start_deg, 5)), ",",
                             .gz_num(round(sectors$end_deg, 5)), ",", .gz_num(sectors$x0), ",",
                             .gz_num(sectors$x1), "]", collapse = ","), "]")
-  sprintf("{v:1,geom:%s,sectors:%s,bin:%s}", geom, secs, .gz_num(bin))
+  cnj = if (is.null(cn)) "null" else sprintf("{source:%s,capped:%s}", js_string(cn$source), .gz_bool(cn$capped))
+  sprintf("{v:1,geom:%s,sectors:%s,bin:%s,cn:%s}", geom, secs, .gz_num(bin), cnj)
 }
 
 # Everything the zoom needs, from draw_circos()'s result and the inputs it drew; NULL when there is no
@@ -192,7 +193,7 @@ build_genome_zoom = function(circos_res, chrom_lens, cytobands = NULL, snv = NUL
   if (is.null(circos_res) || is.null(circos_res$geometry) || !.gz_has(circos_res$sectors, "chrom")) return(NULL)
   d = genome_zoom_data(circos_res$sectors, chrom_lens, cytobands, snv, sv_circos,
                        genome_zoom_cn(cna, circos_cn), genome_zoom_genes(all_panels, loci))
-  list(index = genome_zoom_index(circos_res$geometry, circos_res$sectors, d$bin),
+  list(index = genome_zoom_index(circos_res$geometry, circos_res$sectors, d$bin, d$cn),
        blob = pileup_blob(genome_zoom_json(d)), data = d)
 }
 
