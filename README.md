@@ -1287,8 +1287,8 @@ install.packages(c("data.table", "dplyr", "DT", "htmltools", "optparse",
                    "R.utils", "base64enc", "circlize"))
 ```
 
-Plus the `quarto` CLI itself. `R.utils` is not called directly — `data.table::fread()`
-requires it to read the gzipped VCFs.
+Plus the `quarto` CLI itself. `R.utils` is needed by `data.table::fread()` to read the gzipped VCFs, and
+`R.utils::gzip()` writes the full small-variant table as one gzip member.
 
 Tested with R 4.4.1 and Quarto 1.5.57.
 
