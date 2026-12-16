@@ -32,7 +32,7 @@ jobs:
           environment-name: tests
           create-args: >-
             conda-forge::r-testthat
-            conda-forge::nodejs
+            conda-forge::nodejs>=18
           cache-environment: true
 
       # Run from the repo root: tests/testthat/setup.R derives it from the working directory
@@ -59,4 +59,10 @@ jobs:
       - name: node
         run: |
           set -e
-          for f in tests/js/*.js; do echo "== $f"; node "$f"; done
+          # A test that prints "skip:" (no DecompressionStream) exits 0, so skips are failed here
+          for f in tests/js/*.js; do
+            echo "== $f"
+            out=$(node "$f") || { echo "$out"; exit 1; }
+            echo "$out"
+            if grep -q '^skip:' <<<"$out"; then echo "unexpected skip in $f"; exit 1; fi
+          done
