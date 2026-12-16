@@ -45,7 +45,8 @@
 # at KF_MAX_NONPANEL (strongest evidence first). `panels` is "" on those rows.
 #
 # Tiers (kf_tier()): 1 = strong evidence in a list gene, 2 = weaker or role-discordant,
-# 3 = low confidence (SV merely near a gene, CN in a pseudoautosomal or IG/TR locus),
+# 3 = low confidence (SV merely near a gene, CN in a pseudoautosomal or IG/TR locus or on a short
+# or low-confidence segment),
 # "rescued" (KF_TIER_RESCUED) = an SV kept only by the Severus whitelist, hidden by default.
 
 suppressPackageStartupMessages({
@@ -125,7 +126,9 @@ empty_findings = function() {
 #                    DEL/DUP/INS VEP annotated without exon effect, no Padfoot HIGH: tier 3),
 #                    unannotated (such a call with neither VEP nor Padfoot: tier 2),
 #                    rescued (every call of the event whitelist-rescued: KF_TIER_RESCUED)
-#               CNA: amplification, homdel, par (pseudoautosomal), recombining (IG/TR locus)
+#               CNA: amplification, homdel, par (pseudoautosomal), recombining (IG/TR locus),
+#                    weak (segments behind the call shorter than CNA_KF_MIN_SEGMENT_BP or below
+#                    CNA_KF_MIN_CONFIDENCE: tier 3)
 #   role      "oncogene" | "tsg" | "both" | "" / NA
 # Returns integer 1-3, NA = not listed (amplification of a tumour suppressor).
 kf_tier = function(type, evidence, role) {
@@ -160,7 +163,7 @@ kf_tier = function(type, evidence, role) {
         if (!is.na(t) && has("rescued")) KF_TIER_RESCUED else t
       },
       "CNA" = {
-        if (has("par") || has("recombining")) return(3L)
+        if (has("par") || has("recombining") || has("weak")) return(3L)
         if (has("amplification")) {
           if (r == "tsg") NA_integer_ else 1L
         } else if (has("homdel")) {
@@ -184,7 +187,7 @@ kf_tier_note = function(type, evidence, role) {
     if (type[i] == "small variant" && role[i] == "oncogene" && "lof" %in% tok &&
         !"clinvar" %in% tok) return("loss-of-function in an oncogene")
     if (type[i] == "CNA" && role[i] == "oncogene" && "homdel" %in% tok &&
-        !any(c("par", "recombining") %in% tok)) return("deletion of an oncogene")
+        !any(c("par", "recombining", "weak") %in% tok)) return("deletion of an oncogene")
     ""
   }, character(1))
 }
@@ -811,6 +814,8 @@ kf_cna_rows = function(cna, roles, reference) {
   if (nrow(g) == 0) return(out)
   src_lab = c(wakhan = "Wakhan", ascat = "ASCAT", savana = "SAVANA")
   if (!"span_from" %in% names(g)) g[, span_from := NA_character_]
+  for (k in c("call_seg_bp", "call_conf")) if (!k %in% names(g)) g[, (k) := NA_real_]
+  na_min = function(x) if (all(is.na(x))) NA_real_ else min(x, na.rm = TRUE)
   # One row per gene locus; a gene in several panels lists them all
   # (panels may carry slightly different spans for one gene: one row per gene and call)
   g = g[, .(panels = paste(unique(panel), collapse = ","),
@@ -818,13 +823,17 @@ kf_cna_rows = function(cna, roles, reference) {
             partial = any(partial %in% TRUE), loh = any(loh %in% TRUE),
             min_cn = suppressWarnings(min(min_cn, na.rm = TRUE)),
             max_cn = suppressWarnings(max(max_cn, na.rm = TRUE)),
-            source = source[1], segment = any(span_from %in% "Wakhan segment")),
+            source = source[1], segment = any(span_from %in% "Wakhan segment"),
+            seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf)),
         by = .(gene, call)]
   par = kf_in_par(g$chrom, g$start, g$end, reference)
   recomb = grepl(KF_RECOMBINING_LOCI, toupper(g$gene))
   is_amp = g$call == "amplification"
+  short = !is.na(g$seg_bp) & g$seg_bp < CNA_KF_MIN_SEGMENT_BP
+  low_conf = !is.na(g$seg_conf) & g$seg_conf < CNA_KF_MIN_CONFIDENCE
   tokens = kf_join(ifelse(is_amp, "amplification", "homdel"),
-                   ifelse(par, "par", ""), ifelse(recomb & !par, "recombining", ""), sep = "+")
+                   ifelse(par, "par", ""), ifelse(recomb & !par, "recombining", ""),
+                   ifelse(short | low_conf, "weak", ""), sep = "+")
   role = kf_role_of(g$gene, roles)
   tier = kf_tier("CNA", tokens, role)
   note = kf_tier_note("CNA", tokens, role)
@@ -838,6 +847,9 @@ kf_cna_rows = function(cna, roles, reference) {
     ifelse(g$segment, "locus is Wakhan's segment, not the gene's span", ""),
     ifelse(par, "pseudoautosomal region — copy number unreliable", ""),
     ifelse(recomb & !par, "immunoglobulin / T-cell receptor locus — physiological rearrangement", ""),
+    ifelse(short, paste0("segment ", fmt_bp(g$seg_bp), " (tier 1–2 needs ≥ ", fmt_bp(CNA_KF_MIN_SEGMENT_BP), ")"), ""),
+    ifelse(low_conf, paste0("Wakhan confidence ", round(g$seg_conf, 2), " (tier 1–2 needs ≥ ",
+                            CNA_KF_MIN_CONFIDENCE, ")"), ""),
     ifelse(g$loh & is_amp, "LOH", ""),
     note)
   data.table(gene = toupper(g$gene), type = "CNA", alteration = alteration,

@@ -202,6 +202,36 @@ test_that("an amplified TSG is not listed; an amplified oncogene is tier 1", {
   expect_match(f$alteration, "amplification \\(CN 12\\)")
 })
 
+test_that("a short or low-confidence Wakhan segment makes an amplification or deletion tier 3 (#39)", {
+  support = function(cna, bp, conf, source = "wakhan") {
+    cna$genes[, `:=`(call_seg_bp = bp, call_conf = conf, source = source)]
+    cna
+  }
+  myc = kf_cna("MYC", "chr8", 127735434L, 127742951L, "amplification")
+  # 5.6 kb at confidence 0.43: short, so tier 3 although the confidence passes
+  f = kf_run(sd = list(cna = support(myc, 5577, 0.43)))
+  expect_equal(f$tier, 3L)
+  expect_match(f$evidence, "5.6 kb", fixed = TRUE)
+  f = kf_run(sd = list(cna = support(myc, 2e6, 0.2)))
+  expect_equal(f$tier, 3L)
+  expect_match(f$evidence, "confidence 0.2", fixed = TRUE)
+  expect_equal(kf_run(sd = list(cna = support(myc, 2e6, 0.9)))$tier, 1L)
+  # At exactly the minimums the call stands
+  expect_equal(kf_run(sd = list(cna = support(myc, CNA_KF_MIN_SEGMENT_BP, CNA_KF_MIN_CONFIDENCE)))$tier, 1L)
+  # ASCAT has no confidence: a long ASCAT segment passes
+  f = kf_run(sd = list(cna = support(myc, 2e6, NA_real_, "ascat")))
+  expect_equal(f$tier, 1L)
+  expect_false(grepl("confidence", f$evidence))
+  # Without the columns at all (an older caller of kf_cna_rows) nothing moves
+  expect_equal(kf_run(sd = list(cna = myc))$tier, 1L)
+  # An oncogene deletion on a short segment is tier 3, without the oncogene note
+  hd = kf_cna("CDKN2A", "chr9", 21967752L, 21995301L, "homozygous deletion")
+  f = kf_run(sd = list(cna = support(hd, 30000, 0.9)))
+  expect_equal(f$tier, 3L)
+  expect_equal(kf_tier("CNA", "homdel+weak", "oncogene"), 3L)
+  expect_equal(kf_tier_note("CNA", "homdel+weak", "oncogene"), "")
+})
+
 # ---- panel tagging and scopes ---------------------------------------------------------------
 
 test_that("findings are tagged with every panel holding the gene, per_panel_n counts them", {
