@@ -37,7 +37,7 @@ option_list = list(
   make_option("--sex",         type = "character", default = NULL,
               help = "Biological sex: male | female, or XY / M and XX / F, any case (required)"),
   make_option("--gene-panel",  type = "character", default = "none",
-              help = paste("Gene panel applied on load: none | builtin name (lymphoid) | path to TSV",
+              help = paste("Gene panel applied on load: none | builtin name (lymphoid, sarcoma) | path to TSV",
                            "| hmf_driver (with --hmf-driver-panel)",
                            "(default: none, i.e. unfiltered). Repeatable — pass it several times to",
                            "open with several panels applied at once; a variant or SV is kept if it",
