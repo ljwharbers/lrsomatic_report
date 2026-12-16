@@ -165,6 +165,30 @@ test_that("LOH + a listed small variant reads possible biallelic, and lifts a TS
   expect_true(f$loh)
 })
 
+test_that("a male's PAR LOH does not lift a small variant; outside a PAR it still does", {
+  tsv = tempfile(fileext = ".tsv"); on.exit(unlink(tsv))
+  writeLines(c("# reference: hg38", "gene\tchrom\tstart\tend\trole",
+               "P2RY8\tchrX\t1462572\t1537107\ttsg", "TP53\tchr17\t7661779\t7687538\ttsg"), tsv)
+  panels = yaml::yaml.load(yaml::as.yaml(list(a = load_gene_panel(tsv, "hg38"))))
+  # Wakhan segments with no minor allele over P2RY8 (PAR1) and TP53
+  segs = data.table(chrom = c("chrX", "chr17"), start = c(1e6, 7e6), end = c(2e6, 8e6),
+                    cn_a = 1, cn_b = 0, total = 1, minor = 0, conf = 0.9)
+  vt = rbind(kf_vt(symbol = "P2RY8", chrom = "chrX", pos = 1500000L, am_class = "likely_pathogenic"),
+             kf_vt(symbol = "TP53", am_class = "likely_pathogenic"))
+  run = function(sex) {
+    genes = cna_gene_calls(segs, panels, 2, sex, "wakhan", reference = "hg38")$genes
+    kf_run(vt, sd = list(cna = list(genes = genes)), panels = panels)[type == "small variant"]
+  }
+  m = run("male"); setkey(m, gene)
+  expect_equal(m["P2RY8"]$tier, 2L)
+  expect_false(grepl("biallelic|LOH", m["P2RY8"]$evidence))
+  expect_false(m["P2RY8"]$loh)
+  expect_equal(m["TP53"]$tier, 1L); expect_match(m["TP53"]$evidence, "possible biallelic (LOH)", fixed = TRUE)
+  # A female's PAR carries two X copies and no Y: LOH there still counts, as before
+  f = run("female"); setkey(f, gene)
+  expect_equal(f["P2RY8"]$tier, 1L); expect_true(f["P2RY8"]$loh)
+})
+
 # ---- copy number ----------------------------------------------------------------------------
 
 kf_cna = function(gene, chrom, start, end, call, panel = "a", role = NA_character_) {
@@ -183,11 +207,13 @@ test_that("a homozygous deletion in a pseudoautosomal region is demoted, on both
              ref = "t2t")
   expect_equal(f$tier, 3L)
   # T2T PAR1 ends at 2,394,410: a gene at 2.5 Mb is outside it there but inside on hg38
-  expect_false(kf_in_par("chrX", 2500000, 2510000, "t2t"))
-  expect_true(kf_in_par("chrX", 2500000, 2510000, "hg38"))
-  expect_true(kf_in_par("chrX", 154000000, 154000100, "t2t"))
-  expect_true(kf_in_par("X", 155800000, 155800100, "hg38"))
-  expect_false(kf_in_par("chr1", 1000, 2000, "hg38"))
+  expect_false(in_par_region("chrX", 2500000, 2510000, "t2t"))
+  expect_true(in_par_region("chrX", 2500000, 2510000, "hg38"))
+  expect_true(in_par_region("chrX", 154000000, 154000100, "t2t"))
+  expect_true(in_par_region("X", 155800000, 155800100, "hg38"))
+  expect_false(in_par_region("chr1", 1000, 2000, "hg38"))
+  # Vectorised: each interval against its own contig's PARs (chr1 at PAR1's coordinates is not PAR)
+  expect_equal(in_par_region(c("chrX", "chr1", "chrY", "chr2"), 1e6, 1.1e6, "hg38"), c(TRUE, FALSE, TRUE, FALSE))
   f = kf_run(sd = list(cna = kf_cna("CDKN2A", "chr9", 21967752L, 21995301L,
                                     "homozygous deletion", panel = "b")))
   expect_equal(f$tier, 1L)

@@ -452,7 +452,7 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
     el.textContent = parts.join(" · ");
   }
 
-  // Re-apply the selected class on every draw (Scroller rebuilds <tr> nodes)
+  // Re-apply the selected class and tab stop on every draw (Scroller rebuilds <tr> nodes)
   function paintRows() {
     const t = table();
     if (!t) return;
@@ -460,7 +460,7 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
       const d = t.row(this).data();
       if (!d) return;
       const id = rowId(d);
-      $(this).toggleClass("bnd-selected", id !== null && SELECTED.has(id));
+      $(this).attr("tabindex", "0").toggleClass("bnd-selected", id !== null && SELECTED.has(id));
     });
   }
 
@@ -480,18 +480,29 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
     paintRows();
   };
 
-  $(document).on("click", "#sv-table tbody tr", function (e) {
-    // The row buttons (details, view) and any link or control in a cell are not a row selection
-    if (e.target && e.target.closest && e.target.closest("a, button, input, select, textarea, label")) return;
+  function toggleRow(tr) {
     const t = table();
     if (!t) return;
-    const d = t.row(this).data();
+    const d = t.row(tr).data();
     if (!d) return;
     const id = rowId(d);
     if (id === null) return;
     if (SELECTED.has(id)) SELECTED.delete(id); else SELECTED.add(id);
-    $(this).toggleClass("bnd-selected", SELECTED.has(id));
+    $(tr).toggleClass("bnd-selected", SELECTED.has(id));
     apply();
+  }
+
+  $(document).on("click", "#sv-table tbody tr", function (e) {
+    // The row buttons (details, view) and any link or control in a cell are not a row selection
+    if (e.target && e.target.closest && e.target.closest("a, button, input, select, textarea, label")) return;
+    toggleRow(this);
+  });
+
+  // Only a key on the row itself, as for a click; sv_view.js opens the read view on the same key
+  $(document).on("keydown", "#sv-table tbody tr", function (e) {
+    if (e.target !== this || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    toggleRow(this);
   });
 
   // Covers the per-column search boxes too, which do not go through redraw().

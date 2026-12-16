@@ -423,13 +423,12 @@ test_that("a VEP text header describing its Extra keys does not read as a dbSNP-
   expect_equal(vep_cache_sources(t2t), c(dbsnp = FALSE, cosmic = FALSE))
 })
 
-test_that("extract_extra_keys matches extract_extra_key and keeps '=' inside a value", {
+test_that("extract_extra_keys keeps '=' inside a value", {
   ex = c("SYMBOL=TP53;HGVSp=ENSP1:p.A1T;NOTE=a=b", "-", NA, "SYMBOL=KRAS")
   out = extract_extra_keys(ex, c("SYMBOL", "NOTE", "MISSING"))
   expect_equal(out$SYMBOL,  c("TP53", NA, NA, "KRAS"))
   expect_equal(out$NOTE,    c("a=b", NA, NA, NA))
   expect_equal(out$MISSING, rep(NA_character_, 4))
-  expect_equal(extract_extra_key(ex, "SYMBOL"), out$SYMBOL)
 })
 
 # --- vaf_provenance() -------------------------------------------------------

@@ -19,7 +19,6 @@ dependencies:
   - conda-forge::r-base64enc
   - conda-forge::r-circlize
   - conda-forge::r-data.table
-  - conda-forge::r-dplyr
   - conda-forge::r-dt
   - conda-forge::r-ggplot2
   - conda-forge::r-htmltools

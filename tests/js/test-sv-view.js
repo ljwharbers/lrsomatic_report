@@ -174,4 +174,60 @@ test("the view button's state (svViewState): enabled only for a row with an embe
   }
 });
 
+test("SV rows: tabIndex on every draw, Enter/Space on the row toggles its view, a key on a row button does not", function () {
+  var mod = path.join(root, "assets", "js", "sv_view.js");
+  var docH = {}, drawH = null, lookups = [];
+  function row(id) {
+    return { id: id, tabIndex: -1, classList: { toggle: function () {} },
+             matches: function (sel) { return sel === "#sv-table tbody tr"; } };
+  }
+  var rows = [row("a"), row("b")];
+  var api = {
+    table: function () { return { body: function () { return { rows: rows }; } }; },
+    row: function (tr) { lookups.push(tr); return { data: function () { return [tr.id]; } }; },
+    rows: function () { return { invalidate: function () {} }; },
+    draw: function () {}
+  };
+  var tableNode = {};
+  var $ = function (node) {
+    return node === tableNode ? { DataTable: function () { return api; } }
+                              : { on: function (ev, fn) { if (ev === "draw.dt") drawH = fn; } };
+  };
+  $.fn = { dataTable: { isDataTable: function (node) { return node === tableNode; } } };
+  global.window = {
+    SV_COLS: { id: 0 }, SV_VIEW_META: { fields: [] }, SV_VIEW_INDEX: {},
+    jQuery: $, svTableElem: tableNode, addEventListener: function () {}
+  };
+  global.document = {
+    readyState: "complete",
+    getElementById: function () { return null; },
+    addEventListener: function (ev, fn) { docH[ev] = fn; }
+  };
+  function key(k, target) {
+    var prevented = false;
+    docH.keydown({ key: k, target: target, preventDefault: function () { prevented = true; } });
+    return prevented;
+  }
+  try {
+    delete require.cache[require.resolve(mod)];
+    require(mod);
+    rows.forEach(function (tr) { tr.tabIndex = -1; });
+    drawH({ target: tableNode });
+    assert.deepStrictEqual(rows.map(function (tr) { return tr.tabIndex; }), [0, 0]);
+    lookups = [];
+    assert.strictEqual(key("Enter", rows[0]), true);
+    assert.strictEqual(key(" ", rows[1]), true);
+    assert.ok(lookups.indexOf(rows[0]) >= 0 && lookups.indexOf(rows[1]) >= 0);
+    lookups = [];
+    var button = { matches: function () { return false; } };
+    assert.strictEqual(key("Enter", button), false);
+    assert.strictEqual(key("a", rows[0]), false);
+    assert.deepStrictEqual(lookups, []);
+  } finally {
+    delete global.window;
+    delete global.document;
+    delete require.cache[require.resolve(mod)];
+  }
+});
+
 console.log("test-sv-view.js: " + n + " tests passed");

@@ -21,6 +21,35 @@ load_chrom_lengths = function(reference, assets_dir) {
   setNames(as.integer(dt$length), dt$chrom)
 }
 
+# Pseudoautosomal regions, 1-based inclusive, per reference (hg38: GRC; t2t: chm13v2.0_PAR.bed).
+# A male has two copies here; reads from the chrX and chrY copies map to one of them, so a PAR
+# gene can read CN 0 with nothing deleted (CRLF2 on a real T2T sample did)
+PAR_REGIONS = list(
+  hg38 = data.table(chrom = c("chrX", "chrX", "chrY", "chrY"),
+                    start = c(10001, 155701383, 10001, 56887903),
+                    end   = c(2781479, 156030895, 2781479, 57217415)),
+  t2t  = data.table(chrom = c("chrX", "chrX", "chrY", "chrY"),
+                    start = c(0, 153925834, 0, 62122809),
+                    end   = c(2394410, 154259566, 2458320, 62460029))
+)
+
+# Is [start, end] on chrom in a pseudoautosomal region of `reference`? Any overlap by default;
+# with min_fraction > 0, at least that fraction of the interval. FALSE for an unknown reference
+in_par_region = function(chrom, start, end, reference, min_fraction = 0) {
+  ref = normalise_reference_name(reference)
+  par = if (!is.na(ref)) PAR_REGIONS[[ref]] else NULL
+  n = length(chrom)
+  if (is.null(par) || n == 0) return(rep(FALSE, n))
+  chrom = ensure_chr_prefix(as.character(chrom))
+  start = rep_len(as.numeric(start), n); end = rep_len(as.numeric(end), n)
+  vapply(seq_len(n), function(i) {
+    if (is.na(start[i]) || is.na(end[i])) return(FALSE)
+    on = par$chrom == chrom[i]
+    ov = sum(pmax(0, pmin(par$end[on], end[i]) - pmax(par$start[on], start[i]) + 1))
+    if (min_fraction > 0) ov >= min_fraction * (end[i] - start[i] + 1) else ov > 0
+  }, logical(1))
+}
+
 # Assembly-name tokens per reference, matched against whole tokens of an assembly value
 REFERENCE_TOKENS = list(t2t = "^(t2t|chm13.*|hs1)$", hg38 = "^(grch38.*|hg38)$")
 

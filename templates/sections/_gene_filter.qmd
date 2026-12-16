@@ -39,7 +39,7 @@ cat(paste0('
   <span id="panel-variant-count" class="panel-controls__count"></span>
 </div>
 <div id="custom-gene-panel" class="panel-controls__custom-area" style="display:none;">
-  <label>Custom genes — one per line, or comma/space separated, case-insensitive:</label>
+  <label for="custom-gene-input">Custom genes — one per line, or comma/space separated, case-insensitive:</label>
   <textarea id="custom-gene-input" rows="4"></textarea>
 </div>
 '))

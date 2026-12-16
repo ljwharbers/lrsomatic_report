@@ -53,18 +53,6 @@ suppressPackageStartupMessages({
   library(data.table)
 })
 
-# Pseudoautosomal regions, 1-based inclusive, per reference (hg38: GRC; t2t: chm13v2.0_PAR.bed).
-# A copy-number call here is unreliable: reads from the chrX and chrY copies map to one of them,
-# so a PAR gene can read CN 0 with nothing deleted (CRLF2 on a real T2T sample did).
-KF_PAR = list(
-  hg38 = data.table(chrom = c("chrX", "chrX", "chrY", "chrY"),
-                    start = c(10001, 155701383, 10001, 56887903),
-                    end   = c(2781479, 156030895, 2781479, 57217415)),
-  t2t  = data.table(chrom = c("chrX", "chrX", "chrY", "chrY"),
-                    start = c(0, 153925834, 0, 62122809),
-                    end   = c(2394410, 154259566, 2458320, 62460029))
-)
-
 # Immunoglobulin / T-cell receptor loci: physiologically rearranged (and deleted) in lymphocytes,
 # so a copy-number loss there is not a driver call. SVs keep their tier: an IG partner is the point
 KF_RECOMBINING_LOCI = "^(IG[HKL]|TR[ABDG])([^A-Z0-9]|$)|^TRA/D$"
@@ -251,19 +239,6 @@ kf_join = function(..., sep = " · ") {
     v = vapply(parts, `[`, character(1), i)
     paste(v[nzchar(v)], collapse = sep)
   }, character(1))
-}
-
-# Does [start, end] on chrom overlap a pseudoautosomal region of `reference`?
-kf_in_par = function(chrom, start, end, reference) {
-  ref = normalise_reference_name(reference)
-  par = if (!is.na(ref)) KF_PAR[[ref]] else NULL
-  n = length(chrom)
-  if (is.null(par) || n == 0) return(rep(FALSE, n))
-  chrom = ensure_chr_prefix(as.character(chrom))
-  vapply(seq_len(n), function(i) {
-    if (is.na(start[i]) || is.na(end[i])) return(FALSE)
-    any(par$chrom == chrom[i] & par$start <= end[i] & par$end >= start[i])
-  }, logical(1))
 }
 
 # ---- small variants ------------------------------------------------------------------------
@@ -805,6 +780,26 @@ kf_merge_sv_partners = function(agg, panel_order = NULL) {
 
 # ---- copy number ---------------------------------------------------------------------------
 
+# Tier-3 demotions every copy-number finding shares (the generic rules and HMF's): a call in a
+# pseudoautosomal region or at an IG/TR locus, or carried by segments shorter than
+# CNA_KF_MIN_SEGMENT_BP / below CNA_KF_MIN_CONFIDENCE (NA passes). Returns list(demoted,
+# tokens = "+"-joined kf_tier() tokens, evidence = the matching evidence text), all per row
+kf_cna_demotions = function(gene, chrom, start, end, seg_bp, seg_conf, reference) {
+  par = in_par_region(chrom, start, end, reference)
+  recomb = grepl(KF_RECOMBINING_LOCI, toupper(gene)) & !par
+  short = !is.na(seg_bp) & seg_bp < CNA_KF_MIN_SEGMENT_BP
+  low_conf = !is.na(seg_conf) & seg_conf < CNA_KF_MIN_CONFIDENCE
+  list(demoted = par | recomb | short | low_conf,
+       tokens = kf_join(ifelse(par, "par", ""), ifelse(recomb, "recombining", ""),
+                        ifelse(short | low_conf, "weak", ""), sep = "+"),
+       evidence = kf_join(
+         ifelse(par, "pseudoautosomal region — copy number unreliable", ""),
+         ifelse(recomb, "immunoglobulin / T-cell receptor locus — physiological rearrangement", ""),
+         ifelse(short, paste0("segment ", fmt_bp(seg_bp), " (tier 1–2 needs ≥ ", fmt_bp(CNA_KF_MIN_SEGMENT_BP), ")"), ""),
+         ifelse(low_conf, paste0("Wakhan confidence ", round(seg_conf, 2), " (tier 1–2 needs ≥ ",
+                                 CNA_KF_MIN_CONFIDENCE, ")"), "")))
+}
+
 kf_cna_rows = function(cna, roles, reference) {
   out = empty_findings()
   g = if (!is.null(cna)) cna$genes else NULL
@@ -826,14 +821,9 @@ kf_cna_rows = function(cna, roles, reference) {
             source = source[1], segment = any(span_from %in% "Wakhan segment"),
             seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf)),
         by = .(gene, call)]
-  par = kf_in_par(g$chrom, g$start, g$end, reference)
-  recomb = grepl(KF_RECOMBINING_LOCI, toupper(g$gene))
+  dm = kf_cna_demotions(g$gene, g$chrom, g$start, g$end, g$seg_bp, g$seg_conf, reference)
   is_amp = g$call == "amplification"
-  short = !is.na(g$seg_bp) & g$seg_bp < CNA_KF_MIN_SEGMENT_BP
-  low_conf = !is.na(g$seg_conf) & g$seg_conf < CNA_KF_MIN_CONFIDENCE
-  tokens = kf_join(ifelse(is_amp, "amplification", "homdel"),
-                   ifelse(par, "par", ""), ifelse(recomb & !par, "recombining", ""),
-                   ifelse(short | low_conf, "weak", ""), sep = "+")
+  tokens = kf_join(ifelse(is_amp, "amplification", "homdel"), dm$tokens, sep = "+")
   role = kf_role_of(g$gene, roles)
   tier = kf_tier("CNA", tokens, role)
   note = kf_tier_note("CNA", tokens, role)
@@ -845,11 +835,7 @@ kf_cna_rows = function(cna, roles, reference) {
   evidence = kf_join(
     paste0(sl, " copy number"),
     ifelse(g$segment, "locus is Wakhan's segment, not the gene's span", ""),
-    ifelse(par, "pseudoautosomal region — copy number unreliable", ""),
-    ifelse(recomb & !par, "immunoglobulin / T-cell receptor locus — physiological rearrangement", ""),
-    ifelse(short, paste0("segment ", fmt_bp(g$seg_bp), " (tier 1–2 needs ≥ ", fmt_bp(CNA_KF_MIN_SEGMENT_BP), ")"), ""),
-    ifelse(low_conf, paste0("Wakhan confidence ", round(g$seg_conf, 2), " (tier 1–2 needs ≥ ",
-                            CNA_KF_MIN_CONFIDENCE, ")"), ""),
+    dm$evidence,
     ifelse(g$loh & is_amp, "LOH", ""),
     note)
   data.table(gene = toupper(g$gene), type = "CNA", alteration = alteration,
@@ -868,9 +854,10 @@ kf_cna_rows = function(cna, roles, reference) {
 # which would list each of its genes a second time under different criteria:
 #   - small variants: every reported one (a reportable coding effect on the HMF canonical
 #     transcript, or a hotspot), tier 1
-#   - copy number: AMP and DEL from a copy-number caller tier 1, PARTIAL_AMP tier 2; a DEL called
-#     only by an SV caller tier 2 up to KF_FOCAL_SV_MAX, tier 3 above it (one 70 Mb deletion
-#     removes dozens of driver genes and may be heterozygous)
+#   - copy number: AMP and DEL from a copy-number caller tier 1, PARTIAL_AMP tier 2, either tier 3
+#     under the demotions the generic rules apply (kf_cna_demotions()); a DEL called only by an
+#     SV caller tier 2 up to KF_FOCAL_SV_MAX, tier 3 above it (one 70 Mb deletion removes dozens
+#     of driver genes and may be heterozygous)
 #   - fusions: every reported one, tier 1 at HMF likelihood HIGH (known pairs, exon
 #     deletions/duplications, enhancer known pairs, known exons), tier 2 otherwise
 # One row per gene and call (copy number) or per fusion pair and type, merging sources and
@@ -878,7 +865,7 @@ kf_cna_rows = function(cna, roles, reference) {
 # kf_merge_sv_partners() gives a rearrangement joining two listed genes.
 kf_is_hmf_panel = function(p) is_hmf_panel(p)   # R/utils.R; table_gene_roles() uses it too
 
-kf_hmf_rows = function(hmf, panel_names) {
+kf_hmf_rows = function(hmf, panel_names, reference = NULL) {
   out = empty_findings()
   if (is.null(hmf) || !is.null(hmf$error) || length(panel_names) == 0) return(out)
   tag = paste(panel_names, collapse = ",")
@@ -906,10 +893,13 @@ kf_hmf_rows = function(hmf, panel_names) {
   cn = hmf$cn
   if (!is.null(cn) && nrow(cn) > 0) {
     c2 = copy(cn)
-    if (!"sv_size" %in% names(c2)) c2[, sv_size := NA_real_]
+    for (k in c("sv_size", "call_seg_bp", "call_conf")) if (!k %in% names(c2)) c2[, (k) := NA_real_]
     sv_src = grepl(" SV$", c2$source)
-    c2[, tier := fifelse(!sv_src, fifelse(call == "PARTIAL_AMP", 2L, 1L),
-                         fifelse(!is.na(sv_size) & sv_size <= KF_FOCAL_SV_MAX, 2L, 3L))]
+    dm = kf_cna_demotions(c2$gene, c2$chrom, c2$start, c2$end, c2$call_seg_bp, c2$call_conf, reference)
+    large_sv = sv_src & !(!is.na(c2$sv_size) & c2$sv_size <= KF_FOCAL_SV_MAX)
+    c2[, tier := fifelse(!sv_src, fifelse(dm$demoted, 3L, fifelse(call == "PARTIAL_AMP", 2L, 1L)),
+                         fifelse(large_sv, 3L, 2L))]
+    c2[, why := fifelse(sv_src, fifelse(large_sv, "large SV deletion, possibly heterozygous", ""), dm$evidence)]
     c2[, dir := fifelse(call == "DEL", "DEL", "AMP")]
     g = c2[, {
       best = which.min(tier)
@@ -921,14 +911,13 @@ kf_hmf_rows = function(hmf, panel_names) {
       svn = note[grepl(" SV$", source) & nzchar(note)]
       .(call = call[best], tier = min(tier), chrom = chrom[1], start = start[1], end = end[1],
         role = role[1], sources = paste(unique(source), collapse = ", "), cn_txt = cn_txt,
-        sv_note = if (length(svn)) svn[1] else "")
+        sv_note = if (length(svn)) svn[1] else "", why = if (tier[best] == 3L) why[best] else "")
     }, by = .(gene, dir)]
     rows$cn = data.table(
       gene = toupper(g$gene), type = "CNA",
       alteration = paste0(g$call, ifelse(nzchar(g$cn_txt), paste0(" (CN ", g$cn_txt, ")"),
                                          " (SV deletion)")),
-      evidence = kf_join(paste0("HMF ", g$call, " · ", g$sources), g$sv_note,
-                         ifelse(g$tier == 3L, "large SV deletion, possibly heterozygous", "")),
+      evidence = kf_join(paste0("HMF ", g$call, " · ", g$sources), g$sv_note, g$why),
       tier = as.integer(g$tier), role = na0(g$role), panels = tag, vaf = NA_real_,
       source_id = paste0(g$chrom, ":", g$start, "-", g$end), genes = toupper(g$gene),
       dp = NA_real_, callers = g$sources,
@@ -996,7 +985,7 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
   rows = rbindlist(list(empty_findings(), sv,
                         kf_sv_rows(sv_tab, panels, roles),
                         cna_rows,
-                        kf_hmf_rows(hmf, hmf_lists)), use.names = TRUE, fill = TRUE)
+                        kf_hmf_rows(hmf, hmf_lists, reference)), use.names = TRUE, fill = TRUE)
   if (nrow(rows)) {
     rows[is.na(rescued), rescued := FALSE]
     rows[is.na(ev_tier), ev_tier := tier]
