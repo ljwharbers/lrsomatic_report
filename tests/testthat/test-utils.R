@@ -481,6 +481,7 @@ test_that("fmt_int prints values past the 32-bit integer range", {
   expect_equal(fmt_int(3e10), "30,000,000,000")
   expect_equal(fmt_int(c(2^31, NA, 0)), c("2,147,483,648", "NA", "0"))
   expect_equal(fmt_int(c(-0.4, -1234.6, 5L)), c("0", "-1,234", "5"))
+  skip_if_not_installed("bit64")
   expect_equal(fmt_int(bit64::as.integer64("3000000000")), "3,000,000,000")
 })
 
