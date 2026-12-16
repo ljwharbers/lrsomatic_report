@@ -141,6 +141,74 @@ test_that("the VEP text path still joins, and declares VEP space", {
   expect_equal(res[symbol == "RB1"]$vaf, 0.2)   # deletion, reconciled by variant_key()
 })
 
+# --- parse_caller_vcf(): the merged VCF's record filter -----------------------
+
+caller_header = '##INFO=<ID=CALLER,Number=1,Type=String,Description="Variant caller">'
+caller_rec = function(pos, filter, caller, s, ref = "A", alt = "G")
+  list(fixed = c("chr1", pos, ".", ref, alt, ".", filter, paste0("CALLER=", caller)), samples = s)
+
+test_that("a merged VCF keeps only what parse_vep_vcf keeps: PASS records of a somatic caller", {
+  f = write_vcf("GT:DP:AF", "TUM", list(
+    caller_rec("100", "PASS",    "deepvariant", "0/1:90:0.50"),
+    caller_rec("100", "PASS",    "clairs",      "0/1:30:0.20"),
+    caller_rec("200", "RefCall", "deepsomatic", "./.:65:0.20"),
+    caller_rec("200", "PASS",    "DeepSomatic", "1/1:65:0.29"),
+    caller_rec("300", "LowQual", "clair3",      "0/1:10:0.10"),
+    caller_rec("400", ".",       "clairs-to",   "0/1:40:0.40")),
+    extra_header = caller_header)
+  v = parse_caller_vcf(f, sample_id = "TUM")
+  expect_equal(v$pos, c(100L, 200L, 400L))
+  expect_equal(v$dp, c(30L, 65L, 40L))
+  expect_equal(v$vcf_caller, c("clairs", "deepsomatic", "clairs-to"))
+})
+
+test_that("a germline or rejected record at a somatic variant's key never supplies its values", {
+  # Germline calls sort first in the merged VCF; first-per-key used to hand the somatic row their DP
+  f = write_vcf("GT:DP:AF", "TUM", list(
+    caller_rec("100", "PASS",    "deepvariant", "0/1:90:0.50"),
+    caller_rec("100", "PASS",    "clairs",      "0/1:30:0.20"),
+    caller_rec("200", "RefCall", "deepsomatic", "./.:65:0.20"),
+    caller_rec("200", "PASS",    "deepsomatic", "1/1:65:0.29")),
+    extra_header = caller_header)
+  vep = data.table(chrom = "chr1", pos = c(100L, 200L), ref = "A", alt = "G", symbol = c("TP53", "KRAS"),
+                   impact = "MODERATE", caller = c("clairs", "deepsomatic"), coord_space = "vcf")
+  vt = build_variant_table(vep, parse_caller_vcf(f, sample_id = "TUM"))
+  expect_equal(vt[symbol == "TP53"]$dp, 30L)
+  expect_equal(vt[symbol == "TP53"]$vaf, 0.20)
+  expect_equal(vt[symbol == "KRAS"]$vaf, 0.29)
+})
+
+test_that("without a CALLER header nothing is filtered: the VEP text path keeps every record", {
+  f = write_vcf("GT:DP:AF", "TUM", list(
+    list(fixed = c("chr1", "100", ".", "A", "G", ".", "NonSomatic", "."), samples = "0/1:20:0.10"),
+    list(fixed = c("chr1", "200", ".", "A", "G", ".", "PASS", "CALLER=deepvariant"), samples = "0/1:30:0.30")))
+  v = parse_caller_vcf(f, sample_id = "TUM")
+  expect_equal(v$pos, c(100L, 200L))
+  expect_equal(v$vaf, c(0.10, 0.30))
+})
+
+test_that("two somatic callers at one key: ClairS's values win whatever the file order", {
+  vep = data.table(chrom = "chr1", pos = 100L, ref = "A", alt = "G", symbol = "TP53",
+                   impact = "MODERATE", caller = "clairs,deepsomatic", coord_space = "vcf")
+  vaf = data.table(chrom = "chr1", pos = 100L, ref = "A", alt = "G", vaf = c(0.31, 0.25), dp = c(40L, 38L),
+                   gt = c(NA, "0/1"), ps = c(NA, "77"), vcf_caller = c("deepsomatic", "clairs"))
+  vt = build_variant_table(vep, vaf)
+  expect_equal(vt$vaf, 0.25)
+  expect_equal(vt$ps, "77")
+  expect_equal(attr(vt, "n_gt_deepsomatic"), 0L)
+  # Untagged records (no CALLER header) keep file order: the first one wins, as before
+  vt = build_variant_table(copy(vep), vaf[, vcf_caller := NA_character_])
+  expect_equal(vt$vaf, 0.31)
+})
+
+test_that("vcf_info_caller reads the CALLER key only, wherever it sits in INFO", {
+  expect_equal(vcf_info_caller(c("CALLER=clairs", "DP=3;CALLER=DeepSomatic;X=1", "SOMATIC_CALLER=clairs",
+                                 ".", "CALLER=", NA)),
+               c("clairs", "DeepSomatic", NA, NA, NA, NA))
+  expect_true(has_caller_header(caller_header))
+  expect_false(has_caller_header('##INFO=<ID=CALLERS,Number=.,Type=String,Description="x">'))
+})
+
 # --- VEP plugin annotations --------------------------------------------------
 
 # A CSQ VCF with the given Format fields, one entry per record, plus optional header lines
