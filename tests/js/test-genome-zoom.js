@@ -276,6 +276,11 @@ test("helpers", function () {
   assert.strictEqual(z.cnTop([[0, 1, 40, 1, 41]], false), z.CN_CEIL);
   assert.strictEqual(z.cnTop([[0, 1, 40, 1, 41]], true), 4);
   assert.strictEqual(z.fmtBp(38785), "38.8 kb");
+  // fmt_bp() rounds as R's round() does (1250 -> 1.2 kb), so a row's read view and its table cell agree
+  [[1050, "1 kb"], [1150, "1.1 kb"], [1250, "1.2 kb"], [1350, "1.4 kb"], [12350, "12.3 kb"],
+   [38750, "38.8 kb"], [2050000, "2 Mb"], [2250000, "2.2 Mb"], [999, "999 bp"]].forEach(function (c) {
+    assert.strictEqual(z.fmtBp(c[0]), c[1], String(c[0]));
+  });
   assert.strictEqual(z.viewTitle("chr8", 0, 1000, 1000), "chr8:1–1,000 (1 kb, whole chromosome)");
   assert.strictEqual(z.viewTitle("chr8", 29251865, 87755599, 146259331), "chr8:29,251,866–87,755,599 (58.5 Mb)");
 });

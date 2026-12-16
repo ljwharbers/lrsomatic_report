@@ -1041,14 +1041,18 @@ circos_density_cap = function(per_mb, q = 0.99) {
   max(1, min(cap, ceiling(max(v))))
 }
 
-# Full small-variant table as a gzipped TSV sidecar next to the report; list columns are
+# Full small-variant table as a single-member gzipped TSV sidecar next to the report; list columns are
 # dropped (fwrite cannot write them flat). Returns the path invisibly, NULL when nothing written.
 write_full_variant_table = function(vt, path) {
   if (is.null(vt)) return(invisible(NULL))
   vt = as.data.table(vt)
   list_cols = names(vt)[vapply(vt, is.list, logical(1))]
   if (length(list_cols) > 0) vt = vt[, setdiff(names(vt), list_cols), with = FALSE]
-  data.table::fwrite(vt, path, sep = "\t", compress = "gzip")
+  # fwrite's own gzip is multi-member, which a strict DecompressionStream("gzip") rejects as trailing junk
+  tmp = tempfile("full_table_", tmpdir = dirname(path), fileext = ".tsv")
+  on.exit(unlink(tmp), add = TRUE)
+  data.table::fwrite(vt, tmp, sep = "\t", compress = "none")
+  R.utils::gzip(tmp, destname = path, overwrite = TRUE, remove = TRUE)
   invisible(path)
 }
 

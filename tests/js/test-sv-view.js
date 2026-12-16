@@ -125,6 +125,11 @@ test("gene models are drawn in the panel they overlap", function () {
 
 test("helpers", function () {
   assert.strictEqual(v.fmtBp(38785), "38.8 kb");
+  // fmt_bp() rounds as R's round() does (1250 -> 1.2 kb), so a row's read view and its table cell agree
+  [[1050, "1 kb"], [1150, "1.1 kb"], [1250, "1.2 kb"], [1350, "1.4 kb"], [12350, "12.3 kb"],
+   [38750, "38.8 kb"], [2050000, "2 Mb"], [2250000, "2.2 Mb"], [999, "999 bp"]].forEach(function (c) {
+    assert.strictEqual(v.fmtBp(c[0]), c[1], String(c[0]));
+  });
   assert.strictEqual(v.fmtInt(58590641), "58,590,641");
   assert.strictEqual(v.tickStep(5000, 5), 1000);
   assert.strictEqual(v.callLabel({ t: "BND", cls: "translocation", len: null }), "translocation");
