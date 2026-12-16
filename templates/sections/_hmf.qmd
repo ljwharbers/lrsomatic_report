@@ -180,8 +180,9 @@ table_details(
   tags$p("Copy number: ASCAT and Wakhan are called separately, each on its own segments and ploidy (", cn_txt,
          "). Over the canonical exons, DEL = minimum total CN < ", HMF_DEL_MAX_CN,
          "; AMP = minimum total CN > amplificationRatio (default ", HMF_AMP_RATIO_DEFAULT, ") × ploidy, halved on chrX in a male; ",
-         "PARTIAL_AMP = only the maximum exceeds it. Gated by reportDeletion / reportAmplification. Wakhan segments with no reads ",
-         "on either haplotype are treated as uncovered, not as CN 0. In addition, every deletion called by an SV caller (Severus DEL, ",
+         "PARTIAL_AMP = only the maximum exceeds it. Gated by reportDeletion / reportAmplification. Wakhan segments the copy-number section ",
+         "masked (no reads on either haplotype, or state 0 with more coverage than a homozygous deletion leaves) are treated as ",
+         "uncovered, not as CN 0. In addition, every deletion called by an SV caller (Severus DEL, ",
          "SAVANA +− pair) that removes canonical exons of a reportDeletion gene is listed, whatever the copy number says; such a ",
          "deletion may be heterozygous. A gene called by several sources has one row per source. ",
          paste(unlist(lapply(names(unc), function(s) if (length(unc[[s]]))

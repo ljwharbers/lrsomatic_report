@@ -92,15 +92,17 @@ parse_wakhan_solutions = function(tsv_file) {
 
 # ---------------------------------------------------------------------------
 # Unified copy-number segments: data.table(chrom, start, end, cn_a, cn_b, total, minor,
-# conf, sv_ids, conf_a, conf_b). cn_a/cn_b are HP1/HP2 for Wakhan and major/minor for
-# ASCAT; coordinates as written by the tool (both are contiguous inclusive spans).
+# conf, sv_ids, conf_a, conf_b, cov_a, cov_b). cn_a/cn_b are HP1/HP2 for Wakhan and
+# major/minor for ASCAT; cov_a/cov_b are Wakhan's per-haplotype median coverage (NA for
+# ASCAT); coordinates as written by the tool (both are contiguous inclusive spans).
 # Unlike parse_ascat_segments() nothing is capped — that one feeds the circos.
 # ---------------------------------------------------------------------------
 
 .empty_cn_segments = function() {
   data.table(chrom = character(), start = numeric(), end = numeric(),
              cn_a = numeric(), cn_b = numeric(), total = numeric(), minor = numeric(),
-             conf = numeric(), sv_ids = character(), conf_a = numeric(), conf_b = numeric())
+             conf = numeric(), sv_ids = character(), conf_a = numeric(), conf_b = numeric(),
+             cov_a = numeric(), cov_b = numeric())
 }
 
 # Integer allele-specific segments from ASCAT's <id>.segments_raw.txt (nMajor/nMinor; the
@@ -119,7 +121,8 @@ parse_ascat_integer_segments = function(segments_file) {
                    start = as.numeric(dt$startpos), end = as.numeric(dt$endpos),
                    cn_a = maj, cn_b = mnr)
   out[, `:=`(total = cn_a + cn_b, minor = pmin(cn_a, cn_b), conf = NA_real_,
-             sv_ids = NA_character_, conf_a = NA_real_, conf_b = NA_real_)]
+             sv_ids = NA_character_, conf_a = NA_real_, conf_b = NA_real_,
+             cov_a = NA_real_, cov_b = NA_real_)]
   out[]
 }
 
@@ -182,15 +185,15 @@ parse_wakhan_integer_profile = function(path) {
   sv = if ("svs_breakpoints_ids" %in% names(dt)) as.character(dt$svs_breakpoints_ids) else NA_character_
   sv[!is.na(sv) & !nzchar(sv)] = NA_character_
   out[, sv_ids := sv]
+  out[, `:=`(cov_a = num("hp1_coverage"), cov_b = num("hp2_coverage"))]
   setcolorder(out, names(.empty_cn_segments()))
   out[]
 }
 
 # Wakhan solution_*/bed_output/<id>_<repo>_copynumbers_segments_HP_{1,2}.bed (the layout
 # of Wakhan builds that write no integer_profile.bed) -> the same unified segments. One file
-# per haplotype, identical boundaries; `copynumber_state` is the haplotype's CN. Appends
-# `zero_coverage`: both haplotypes at median coverage 0, i.e. no reads at all — an
-# unmappable gap (centromere, heterochromatin) reads as CN 0 there, not as a deletion.
+# per haplotype, identical boundaries; `copynumber_state` is the haplotype's CN and
+# `coverage` its median coverage (cov_a/cov_b).
 parse_wakhan_hp_segments = function(hp1_path, hp2_path) {
   a = read_hash_header_table(hp1_path); b = read_hash_header_table(hp2_path)
   if (is.null(a) || is.null(b)) return(NULL)
@@ -206,7 +209,7 @@ parse_wakhan_hp_segments = function(hp1_path, hp2_path) {
   out = m[, .(chrom, start, end, cn_a = cn_a, cn_b = cn_b, total = cn_a + cn_b,
               minor = pmin(cn_a, cn_b), conf = pmin(conf_a, conf_b),
               sv_ids = fifelse(sv_a %in% c("", "[]"), NA_character_, sv_a),
-              conf_a, conf_b, zero_coverage = cov_a %in% 0 & cov_b %in% 0)]
+              conf_a, conf_b, cov_a, cov_b)]
   setorder(out, chrom, start)
   out[]
 }
