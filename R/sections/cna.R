@@ -61,7 +61,9 @@
 # when total CN >= CNA_AMP_CN_LOW, homozygous deletion when total CN == 0; ploidy above it ->
 # amplification when CN >= CNA_AMP_CN_HIGH, homozygous deletion when CN < ploidy -
 # CNA_LOSS_OFFSET, named "deep deletion" unless the total CN is 0. Otherwise gain/loss against the expected CN: round(ploidy), and for chrX/chrY
-# in a male max(1, round(ploidy / 2)) — 1 at any diploid-ish ploidy, 2 after a WGD.
+# in a male max(1, round(ploidy / 2)) — 1 at any diploid-ish ploidy, 2 after a WGD. On a male's
+# chrX/chrY the deletion side (split and offset alike) is judged on ploidy / 2; the amplification
+# cut-offs stay absolute. Pseudoautosomal regions count as autosomal throughout (cna_copy_scale()).
 # A gene spanning several segments: amplification on max_cn, homozygous deletion on min_cn,
 # then loss, then gain; partial = TRUE when the per-segment calls disagree.
 
@@ -97,23 +99,36 @@ cna_call_label = function(call) {
   out
 }
 
-# Expected total CN per segment: round(ploidy); halved (min 1) on chrX/chrY in a male
-cna_expected_cn = function(chrom, ploidy, sex = "female") {
-  male = is_male(sex)
-  base = round(ploidy)
-  if (male) ifelse(chrom %in% c("chrX", "chrY"), pmax(1, round(ploidy / 2)), base)
-  else rep(base, length(chrom))
+# Copies per interval relative to an autosome: 0.5 on a male's chrX/chrY outside the
+# pseudoautosomal regions (an interval at least half inside one counts as PAR), else 1.
+# Without a reference every chrX/chrY interval of a male is halved
+cna_copy_scale = function(chrom, sex = "female", start = NA, end = NA, reference = NULL) {
+  n = length(chrom)
+  hemi = is_male(sex) & as.character(chrom) %in% c("chrX", "chrY")
+  if (any(hemi) && !is.null(reference)) {
+    start = rep_len(start, n); end = rep_len(end, n)
+    hemi[hemi] = !in_par_region(chrom[hemi], start[hemi], end[hemi], reference, min_fraction = 0.5)
+  }
+  ifelse(hemi, 0.5, 1)
+}
+
+# Expected total CN per interval: round(ploidy); halved (min 1) where cna_copy_scale() is 0.5
+cna_expected_cn = function(chrom, ploidy, sex = "female", start = NA, end = NA, reference = NULL) {
+  scale = cna_copy_scale(chrom, sex, start, end, reference)
+  ifelse(scale < 1, pmax(1, round(ploidy * scale)), round(ploidy))
 }
 
 # Pure, vectorised: data.table(call, loh). LOH = no minor allele on a non-zero segment where
-# two alleles are expected (so a male's hemizygous chrX is not LOH)
-cna_call = function(total, minor, ploidy, expected) {
-  n = max(length(total), length(minor), length(ploidy), length(expected))
+# two alleles are expected (so a male's hemizygous chrX is not LOH). `scale` (cna_copy_scale())
+# moves the deletion side only: it is judged on ploidy x scale; the amplification cut-offs are absolute
+cna_call = function(total, minor, ploidy, expected, scale = 1) {
+  n = max(length(total), length(minor), length(ploidy), length(expected), length(scale))
   total = rep_len(as.numeric(total), n); minor = rep_len(as.numeric(minor), n)
   ploidy = rep_len(as.numeric(ploidy), n); expected = rep_len(as.numeric(expected), n)
+  del_ploidy = ploidy * rep_len(as.numeric(scale), n)
   low = ploidy <= CNA_PLOIDY_SPLIT
   amp = total >= ifelse(low, CNA_AMP_CN_LOW, CNA_AMP_CN_HIGH)
-  hd  = ifelse(low, total == 0, total < ploidy - CNA_LOSS_OFFSET)
+  hd  = ifelse(del_ploidy <= CNA_PLOIDY_SPLIT, total == 0, total < del_ploidy - CNA_LOSS_OFFSET)
   # Above the ploidy split the CGC threshold can fire on CN >= 1: that is a deep, not a homozygous, deletion
   call = fifelse(amp, "amplification",
          fifelse(hd, fifelse(total == 0, "homozygous deletion", "deep deletion"),
@@ -124,12 +139,12 @@ cna_call = function(total, minor, ploidy, expected) {
   data.table(call = call, loh = loh)
 }
 
-# Coverage fraction a clonal HD leaves (the normal cells' copies only; one copy on a male chrX/chrY)
-cna_hd_expected_fraction = function(chrom, purity, ploidy, sex = "female") {
+# Coverage fraction a clonal HD leaves (the normal cells' copies only; one copy on a male's
+# chrX/chrY outside the PARs: cna_copy_scale())
+cna_hd_expected_fraction = function(chrom, purity, ploidy, sex = "female", start = NA, end = NA,
+                                    reference = NULL) {
   f = 2 * (1 - purity) / (purity * ploidy + 2 * (1 - purity))
-  f = rep_len(f, length(chrom))
-  if (is_male(sex)) f[chrom %in% c("chrX", "chrY")] = f[chrom %in% c("chrX", "chrY")] / 2
-  f
+  rep_len(f, length(chrom)) * cna_copy_scale(chrom, sex, start, end, reference)
 }
 
 # Length-weighted median of cov_a + cov_b over autosomal segments with reads; NA when none
@@ -143,7 +158,7 @@ cna_autosomal_median_coverage = function(seg) {
 }
 
 # list(mask = "zero coverage" | "coverage" | NA, applied, reason, median); the coverage test needs all four inputs
-cna_coverage_mask = function(seg, purity, ploidy, sex = "female") {
+cna_coverage_mask = function(seg, purity, ploidy, sex = "female", reference = NULL) {
   n = nrow(seg)
   mask = rep(NA_character_, n)
   have_cov = all(c("cov_a", "cov_b") %in% names(seg)) && n > 0 &&
@@ -156,7 +171,8 @@ cna_coverage_mask = function(seg, purity, ploidy, sex = "female") {
   reason = if (is.na(purity)) "no purity" else if (is.na(ploidy)) "no ploidy" else
            if (is.na(med)) "no autosomal median coverage" else NA_character_
   if (!is.na(reason)) return(list(mask = mask, applied = FALSE, reason = reason, median = med))
-  expected = cna_hd_expected_fraction(as.character(seg$chrom), purity, ploidy, sex) * med
+  expected = cna_hd_expected_fraction(as.character(seg$chrom), purity, ploidy, sex,
+                                      seg$start, seg$end, reference) * med
   over = is.na(mask) & seg$total %in% 0 & !is.na(cov) & cov > CNA_HD_COVERAGE_TOLERANCE * expected
   mask[over] = "coverage"
   list(mask = mask, applied = TRUE, reason = NA_character_, median = med)
@@ -202,7 +218,7 @@ cna_genome_metrics = function(segments) {
 # segment": its coordinates are the segment's, not the gene's). span_from is NA for a list's
 # own coordinates. Returns list(genes, panels_without_coords).
 cna_gene_calls = function(segments, panels, ploidy, sex, source,
-                          wakhan_genes = NULL, wakhan_ploidy = ploidy) {
+                          wakhan_genes = NULL, wakhan_ploidy = ploidy, reference = NULL) {
   out = list()
   no_coords = character(0)
   have_segs = !is.null(segments) && nrow(segments) > 0 && !is.na(ploidy)
@@ -237,8 +253,10 @@ cna_gene_calls = function(segments, panels, ploidy, sex, source,
       g = iv[, .(gstart = min(start), gend = max(end), from = from[1]), by = .(gene, chrom)]
       ov = foverlaps(g, segs, by.x = c("chrom", "gstart", "gend"), type = "any",
                      nomatch = NA)
-      ov[, expected := cna_expected_cn(chrom, ploidy, sex)]
-      cc = cna_call(ov$total, ov$minor, ploidy, ov$expected)
+      # PAR or not is the gene's span, so a segment clipping a PAR does not decide it
+      ov[, scale := cna_copy_scale(chrom, sex, gstart, gend, reference)]
+      ov[, expected := cna_expected_cn(chrom, ploidy, sex, gstart, gend, reference)]
+      cc = cna_call(ov$total, ov$minor, ploidy, ov$expected, ov$scale)
       ov[, `:=`(seg_call = cc$call, seg_loh = cc$loh)]
       agg = ov[, {
         ok = !is.na(total)
@@ -266,8 +284,9 @@ cna_gene_calls = function(segments, panels, ploidy, sex, source,
       w = wakhan_genes[toupper(gene) %in% toupper(syms)]
       w = w[!duplicated(toupper(gene))]
       if (nrow(w) > 0) {
-        w[, expected := cna_expected_cn(chrom, wakhan_ploidy, sex)]
-        cc = cna_call(w$total, w$minor, wakhan_ploidy, w$expected)
+        w[, expected := cna_expected_cn(chrom, wakhan_ploidy, sex, start, end, reference)]
+        cc = cna_call(w$total, w$minor, wakhan_ploidy, w$expected,
+                      cna_copy_scale(w$chrom, sex, w$start, w$end, reference))
         out[[length(out) + 1L]] = data.table(
           gene = w$gene, chrom = w$chrom, start = w$start, end = w$end,
           min_cn = w$total, max_cn = w$total, min_minor = w$minor,
@@ -387,7 +406,7 @@ cna_parse = function(inputs, section_data, ctx) {
     r = sol_row(p$rank)
     purity = if (!is.null(r) && "cell_purity" %in% names(r)) as.numeric(r$cell_purity) else NA_real_
     ploidy = if (!is.null(r)) as.numeric(r$ploidy) else NA_real_
-    m = cna_coverage_mask(seg, purity, ploidy, sex)
+    m = cna_coverage_mask(seg, purity, ploidy, sex, ctx$reference)
     seg[, mask := m$mask]
     seg[!is.na(mask), c("cn_a", "cn_b", "total", "minor") := NA_real_]
     if (all(is.na(seg$total))) return(NULL)
@@ -462,7 +481,7 @@ cna_parse = function(inputs, section_data, ctx) {
   wk_ploidy = if (!is.null(top) && !is.na(top$ploidy)) top$ploidy else ploidy
 
   panels = if (!is.null(ctx$all_panels)) ctx$all_panels else list()
-  gc = cna_gene_calls(segments, panels, ploidy, sex, source, wakhan_genes, wk_ploidy)
+  gc = cna_gene_calls(segments, panels, ploidy, sex, source, wakhan_genes, wk_ploidy, ctx$reference)
 
   list(
     source = source, purity = purity, ploidy = ploidy, ploidy_estimated = ploidy_estimated,

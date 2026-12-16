@@ -536,14 +536,74 @@ test_that("zero coverage is no data anywhere, and a state-0 segment needs covera
   expect_false(any(p$layers[[2]]$data$chrom %in% c("chr3", "chr4")))
 })
 
-test_that("a male chrX state-0 segment is held to half the expected coverage", {
+test_that("a male chrX state-0 segment is held to half the expected coverage, except in a PAR", {
   d = make_sample_dir("staged", ascat = FALSE, savana = FALSE)
-  write_staged_profile(d, cov_rows)
-  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(sex = "male", panels = cov_panel))
+  # cov_rows' chrX:0-1 Mb is in T2T's PAR1 (two copies in a male); the same state 0 at 10 Mb is not
+  write_staged_profile(d, c(cov_rows, "chrX\t10000000\t10999999\t5\t0\t0.9\t5\t0\t0.9"))
+  panel = cov_panel
+  panel$x = fake_panel("XNONPAR", "chrX", 10100000, 10200000, "XNONPAR")
+  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(sex = "male", panels = panel))
   g = x$genes; setkey(g, gene)
-  expect_true(is.na(g["XHD"]$call))                          # male: 10 > 8.3
+  expect_true(is.na(g["XNONPAR"]$call))                      # male, outside the PAR: 10 > 8.3
+  expect_equal(g["XHD"]$call, "homozygous deletion")         # PAR1: 10 <= 16.7, as an autosome
   expect_equal(g["TRUEHD"]$call, "homozygous deletion")
   expect_equal(x$profiles[[1]]$n_coverage_masked, 2L)
+  expect_equal(x$segments[chrom == "chrX"]$mask, c(NA, "coverage"))
+})
+
+test_that("a male's chrX/chrY deletion threshold is judged on half the ploidy", {
+  # Ploidy 4: an autosome (and a female X) at CN 1 is below 4 - 2.7; a male X expects 2 copies
+  # (ploidy 2 by the same rule), so CN 1 there is a loss and only CN 0 a deletion
+  segs = seg_dt(c("chr1", "chrX", "chrX", "chrY"), c(1, 1e7, 2e7, 1e7), c(1e6, 1.1e7, 2.1e7, 1.1e7),
+                c(1, 1, 0, 1), c(0, 0, 0, 0))
+  p = list(p = fake_panel(c("AUTO", "XONE", "XZERO", "YONE"), segs$chrom, segs$start + 10, segs$start + 20,
+                          c("AUTO", "XONE", "XZERO", "YONE")))
+  m = cna_gene_calls(segs, p, 4, "male", "wakhan", reference = "hg38")$genes; setkey(m, gene)
+  f = cna_gene_calls(segs[chrom != "chrY"], p, 4, "female", "wakhan", reference = "hg38")$genes; setkey(f, gene)
+  expect_equal(m["AUTO"]$call, "deep deletion")
+  expect_equal(m["XONE"]$call, "loss");  expect_equal(m["XONE"]$expected, 2)
+  expect_equal(m["YONE"]$call, "loss")
+  expect_equal(m["XZERO"]$call, "homozygous deletion")
+  expect_equal(f["XONE"]$call, "deep deletion"); expect_equal(f["XZERO"]$call, "homozygous deletion")
+  expect_equal(f["AUTO"]$call, "deep deletion")
+  # After a second doubling (ploidy 8) a male X expects 4: CN 1 is below 4 - 2.7 again
+  expect_equal(cna_gene_calls(segs, p, 8, "male", "wakhan", reference = "hg38")$genes[gene == "XONE"]$call,
+               "deep deletion")
+  # The scale only moves the deletion side; amplification keeps its absolute cut-offs
+  expect_equal(cna_call(c(0, 1, 9), 0, 4, 2, scale = 0.5)$call,
+               c("homozygous deletion", "loss", "amplification"))
+  expect_equal(cna_call(c(0, 1, 9), 0, 4, 4)$call, cna_call(c(0, 1, 9), 0, 4, 4, scale = 1)$call)
+  # A male's X at ploidy 4 with CN 0 the coverage of a deletion supports stays a deletion
+  s = seg_dt(c("chr1", "chrX"), c(1, 1e7), c(1e7, 1.1e7), c(2, 0), c(2, 0))
+  s[, `:=`(cov_a = c(20, 0.5), cov_b = c(20, 0.5))]
+  expect_true(is.na(cna_coverage_mask(s, 0.6, 4, "male", "hg38")$mask[2]))
+})
+
+test_that("pseudoautosomal segments and genes count as two copies in a male, on hg38 and t2t", {
+  # chrX:2.5 Mb is in PAR1 on hg38 (ends 2,781,479), outside it on t2t (ends 2,394,410)
+  expect_equal(cna_expected_cn(c("chrX", "chrX"), 2, "male", c(1e6, 2.5e6), c(1.1e6, 2.6e6), "hg38"), c(2, 2))
+  expect_equal(cna_expected_cn(c("chrX", "chrX"), 2, "male", c(1e6, 2.5e6), c(1.1e6, 2.6e6), "t2t"), c(2, 1))
+  expect_equal(cna_expected_cn(c("chrY", "chrY"), 2, "male", c(1e6, 2e7), c(1.1e6, 2.1e7), "t2t"), c(2, 1))
+  expect_equal(cna_expected_cn("chrX", 2, "female", 2e7, 2.1e7, "hg38"), 2)
+  # No reference: every chrX/chrY interval is halved, as before
+  expect_equal(cna_expected_cn("chrX", 2, "male", 1e6, 1.1e6), 1)
+  expect_equal(cna_hd_expected_fraction(c("chrX", "chrX"), 0.5, 2, "male", c(1e6, 2.5e6), c(1.1e6, 2.6e6), "hg38"),
+               c(0.5, 0.5))
+  expect_equal(cna_hd_expected_fraction(c("chrX", "chrX"), 0.5, 2, "male", c(1e6, 2.5e6), c(1.1e6, 2.6e6), "t2t"),
+               c(0.5, 0.25))
+  # PAR2 on both references
+  expect_equal(cna_expected_cn("chrX", 2, "male", 155800000, 155800100, "hg38"), 2)
+  expect_equal(cna_expected_cn("chrX", 2, "male", 154000000, 154000100, "t2t"), 2)
+  # A segment counts as PAR when at least half of it is: one clipping PAR1 stays hemizygous
+  expect_equal(cna_hd_expected_fraction("chrX", 0.5, 2, "male", 2e6, 2e7, "hg38"), 0.25)
+  # Gene calls: a PAR gene on one copy in a male is a loss with LOH, not neutral; two copies are neutral
+  for (ref in c("hg38", "t2t")) {
+    segs = seg_dt(c("chrX", "chrX"), c(1, 2e7), c(1.5e6, 2.1e7), c(1, 1), c(0, 0))
+    p = list(p = fake_panel(c("PARG", "XG1"), c("chrX", "chrX"), c(1e6, 2.05e7), c(1.01e6, 2.06e7), c("PARG", "XG1")))
+    g = cna_gene_calls(segs, p, 2, "male", "wakhan", reference = ref)$genes; setkey(g, gene)
+    expect_equal(g["PARG"]$call, "loss"); expect_true(g["PARG"]$loh); expect_equal(g["PARG"]$expected, 2)
+    expect_equal(g["XG1"]$call, "neutral"); expect_false(g["XG1"]$loh)
+  }
 })
 
 test_that("without a purity the coverage check does not fire, and says so", {

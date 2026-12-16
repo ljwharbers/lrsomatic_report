@@ -254,7 +254,9 @@ segments only reads **no segment**, never a homozygous deletion:
 - **State 0 with more coverage than a deletion can leave.** At purity *p* and ploidy *P*, a clonal
   homozygous deletion keeps only the normal cells' reads: 2(1 − *p*) / (*p* × *P* + 2(1 − *p*)) of
   the autosomal median total coverage (HP1 + HP2, length-weighted, over segments with reads), half
-  that on chrX/chrY in a male. A state-0 segment whose total coverage is more than **1.5×** that is
+  that on chrX/chrY in a male — except in the pseudoautosomal regions, where a male has two copies
+  (a segment counts as pseudoautosomal when at least half of it lies in PAR1 or PAR2 of the
+  report's reference). A state-0 segment whose total coverage is more than **1.5×** that is
   masked. At purity 1 the expected coverage is 0, so every covered state-0 segment is masked. The
   check needs Wakhan's coverage columns, a purity, a ploidy and an autosomal median; without any of
   them it is not applied, state-0 segments are called as before, and the footnote under the
@@ -295,8 +297,17 @@ Above ploidy 2.7 the deletion threshold can be met with copies left (CN 1 at plo
 such a call reads **deep deletion**, and only a total CN of 0 reads homozygous deletion. Both
 are tier 1 key findings.
 
+On chrX/chrY **in a male**, which carry one copy where an autosome carries two, the deletion
+column is applied to **half the ploidy**: at ploidy 4 a male's X is expected at two copies, so
+it is deleted only at CN 0 (half the ploidy, 2, is ≤ 2.7), and CN 1 there is a heterozygous
+loss rather than a deep deletion. The amplification cut-offs (5 and 9) are absolute and the same
+on every chromosome. The pseudoautosomal regions (PAR1 and PAR2, per reference) carry two copies
+in a male and are called like an autosome; a gene counts as pseudoautosomal when at least half
+of its span lies in one.
+
 Otherwise a gene is a **gain** or a **heterozygous loss** against the expected copy number,
-round(ploidy) — and on chrX/chrY in a male, max(1, round(ploidy / 2)). Heterozygous loss means a
+round(ploidy) — and on chrX/chrY in a male, outside the pseudoautosomal regions,
+max(1, round(ploidy / 2)). Heterozygous loss means a
 total CN below the expected one with at least one copy left; above ploidy 2.7 that can be more
 than one copy lost. (Internally the call is still `loss`; only the label changed.)
 
