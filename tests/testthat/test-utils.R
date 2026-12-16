@@ -477,6 +477,104 @@ test_that("plural and fmt_int", {
   expect_equal(fmt_int(c(1234567, NA, 12, 1234.6)), c("1,234,567", "NA", "12", "1,234"))   # truncates, as kf_int did
 })
 
+test_that("fmt_int prints values past the 32-bit integer range", {
+  expect_equal(fmt_int(3e10), "30,000,000,000")
+  expect_equal(fmt_int(c(2^31, NA, 0)), c("2,147,483,648", "NA", "0"))
+  expect_equal(fmt_int(c(-0.4, -1234.6, 5L)), c("0", "-1,234", "5"))
+  # bit64 is optional (not in the image), so this is not a skip: CI fails on unexpected skips
+  if (requireNamespace("bit64", quietly = TRUE))
+    expect_equal(fmt_int(bit64::as.integer64("3000000000")), "3,000,000,000")
+})
+
+test_that("dt_format_int separates thousands on display only, and skips absent columns", {
+  skip_if_not_installed("DT")
+  d = data.table(chrom = c("chr1", "chr2"), pos = c(1234567, 2e10), dp = c(40L, NA), ps = c(9876543L, 1L))
+  w = dt_format_int(DT::datatable(d, rownames = FALSE), c("pos", "dp", "absent"))
+  # the data stays numeric, so sort, filter and an "export" orthogonal see the number
+  expect_identical(w$x$data$pos, d$pos)
+  expect_identical(w$x$data$dp, d$dp)
+  defs = w$x$options$columnDefs
+  rendered = Filter(function(def) !is.null(def$render), defs)
+  expect_setequal(vapply(rendered, function(def) as.integer(def$targets), 1L), c(1L, 2L))
+  for (def in rendered) {
+    expect_match(def$render, "type !== 'display'", fixed = TRUE)
+    expect_match(def$render, 'formatRound(data, 0, 3, ",", ', fixed = TRUE)
+  }
+  # prepended, so these renders win over any later columnDef for the same column
+  expect_false(is.null(defs[[1]]$render))
+  expect_identical(dt_format_int(DT::datatable(d), "absent")$x$options$columnDefs,
+                   DT::datatable(d)$x$options$columnDefs)
+})
+
+test_that("js_num keeps 15 significant digits, never scientific or padded", {
+  expect_equal(js_num(c(1, 2.5, 1e6, 248956422, 0.1 + 0.2, 1e-7, NA)),
+               c("1", "2.5", "1000000", "248956422", "0.3", "0.0000001", "null"))
+  expect_equal(js_num(c(1234567.89, 123456789.5, 3e10, -2.25)),
+               c("1234567.89", "123456789.5", "30000000000", "-2.25"))
+  expect_equal(js_num(c(5L, NA_integer_)), c("5", "null"))
+  expect_equal(js_vec(c(1, 2.5)), "[1,2.5]")
+})
+
+# ---- JS string literals: hostile text must survive an inline <script> ---------------------------
+
+HOSTILE = c("BCL2\\", 'a"b', "a\nb", "a\rb", "a\tb", "x</script><b>y", "x</SCRIPT >", "<!-- c",
+            "p q r", "Ünïcödé β", 'q\\"', "MYC")
+
+# Code points of each element of the JS array literal `lit`, as node evaluates it (`js`) and as
+# JSON.parse reads it (`json`); NULL when node is not available
+node_values = function(lit) {
+  if (!nzchar(Sys.which("node"))) return(NULL)
+  f = tempfile(fileext = ".js")
+  on.exit(unlink(f))
+  src = c(paste0("const lit = ", lit, ";"),
+          "const text = require('fs').readFileSync(process.argv[1], 'utf8');",
+          "const raw = text.slice(text.indexOf('= ') + 2, text.indexOf(';\\n'));",
+          "const line = (k, a) => a.forEach((s) => console.log(k + ' ' + Array.from(s, (c) => c.codePointAt(0)).join(' ')));",
+          "line('js', lit); line('json', JSON.parse(raw));")
+  writeLines(enc2utf8(src), f, useBytes = TRUE)
+  out = system2("node", f, stdout = TRUE)
+  key = sub(" .*", "", out)
+  cps = lapply(strsplit(sub("^\\S+ ?", "", out), " "), as.integer)
+  list(js = cps[key == "js"], json = cps[key == "json"])
+}
+
+expect_script_safe = function(lit) {
+  expect_false(grepl("</script", lit, ignore.case = TRUE))
+  expect_false(grepl("<!--", lit, fixed = TRUE))
+  expect_false(grepl("[\n\r]", lit))
+  expect_false(grepl(" | ", lit))
+}
+
+test_that("js_quote escapes everything an inline script cannot hold, and round-trips", {
+  lit = paste0("[", paste(js_quote(HOSTILE), collapse = ","), "]")
+  expect_script_safe(lit)
+  got = node_values(lit)
+  skip_if(is.null(got), "node not available")
+  want = lapply(HOSTILE, utf8ToInt)
+  expect_equal(got$js, want)
+  expect_equal(got$json, want)
+})
+
+test_that("js_quote output is unchanged for ordinary text, NA included", {
+  expect_equal(js_quote(c("MYC", "chr1", "C11orf95", "p.V600E", "a b", "")),
+               c('"MYC"', '"chr1"', '"C11orf95"', '"p.V600E"', '"a b"', '""'))
+  expect_equal(js_quote(NA), '"NA"')
+  expect_equal(js_quote('a"b'), '"a\\"b"')
+})
+
+test_that("every js_quote consumer is safe for hostile text", {
+  dt = data.table(a = HOSTILE, n = seq_along(HOSTILE))
+  rows = js_rows(dt, c("a", "n"))
+  expect_script_safe(rows)
+  expect_script_safe(js_vec(HOSTILE))
+  expect_script_safe(js_col_index_map(HOSTILE))
+  facets = js_facet_defs(data.table(g = rep(HOSTILE, 2)), "g")
+  expect_script_safe(facets)
+  got = node_values(js_vec(HOSTILE))
+  skip_if(is.null(got), "node not available")
+  expect_equal(got$js, lapply(HOSTILE, utf8ToInt))
+})
+
 test_that("vcf_info_val is length-preserving and keeps an '=' inside a value", {
   info = c("SVTYPE=BND;END=5", "END=7", NA, ".", "input=BRAF|x|p.V600=;sources=a")
   expect_equal(vcf_info_val(info, "END"), c("5", "7", NA, NA, NA))

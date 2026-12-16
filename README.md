@@ -103,7 +103,8 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --purity-spread-warn  Purity difference (max − min over the top solution of ASCAT, Wakhan
                   and SAVANA) at which the report warns that the callers disagree
                   (default: 0.2; a value above 1 never warns). See Copy-number calls.
---hmf-driver-panel  HMF DriverGenePanel.38.tsv (oncoanalyser resource bundle, GRCh38). Turns on
+--hmf-driver-panel  HMF DriverGenePanel.38.tsv (oncoanalyser resource bundle, GRCh38, or a CHM13 copy
+                  lifted by the pipeline). Turns on
                   the HMF driver annotation section and adds the panel as the selectable gene
                   list hmf_driver. Needs --hmf-ensembl-data-dir. See HMF driver annotation.
 --hmf-ensembl-data-dir  The bundle's common/ensembl_data directory (ensembl_gene_data.csv,
@@ -552,6 +553,12 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   button column out.
 > - Gene-level copy number: the call `loss` is labelled **heterozygous loss**, and a note under
 >   the table says how a gene gets its call (any segment overlapping its span by at least 1 bp).
+> - Small variants: a germline or rejected record at the same position as a somatic call no
+>   longer supplies its **VAF, depth, genotype or phase set** (see
+>   [Expected input layout](#expected-input-layout)); on the cell-line test runs that was up to
+>   2,058 calls per sample. Reading only those records also makes the render about a minute
+>   and a half faster on a merged VCF. A VCF sample named like `P1_normal` is now recognised
+>   as the normal, and a sample chosen by anything but the report's own name always warns.
 >
 > **Changed in 2.3.0:**
 > - Optional **HMF driver annotation** section (`--hmf-driver-panel`, `--hmf-ensembl-data-dir`,
@@ -1259,6 +1266,15 @@ run or not found.
 
 **Small variants come from the VEP annotation only.** `*_SOMATIC_VEP.vcf.gz` defines the
 variant set; VAF, depth, genotype and phase set are joined from the VCF that VEP annotated.
+When that VCF is a merged one (it declares `INFO/CALLER`), only its records the VEP side keeps
+are read: `FILTER` `PASS` or `.`, from a somatic caller. Germline (DeepVariant, Clair3) and
+rejected records at the same position can therefore no longer supply a somatic variant's values.
+If two somatic callers still report one variant, ClairS's record is used, then DeepSomatic's.
+In a VCF with several samples, the one named for the report is read. Otherwise the report takes
+the first whose name does not mark it as the normal (`normal`, `blood`, `germline` or `ref` at
+the start of the name; `normal`, `germline`, `ref` or `reference` as a `_`/`-`/`.`-separated part
+of it, as in `P1_normal`), warns that it guessed, and the footnote names the sample. `blood`
+counts only at the start, because in a blood cancer the blood sample is the tumour.
 DeepSomatic writes the genotype `1/1` on every somatic call by convention, so the genotype of a
 DeepSomatic call (by `INFO/CALLER`, or a VCF with a DeepVariant header and no other caller's
 `##source`) is left blank, and the footnote says those calls carry no phase set. Runs predating `variants/phased/` yield VAF and depth but no phase set. If none is found the
@@ -1347,8 +1363,8 @@ install.packages(c("data.table", "dplyr", "DT", "htmltools", "optparse",
                    "R.utils", "base64enc", "circlize"))
 ```
 
-Plus the `quarto` CLI itself. `R.utils` is not called directly — `data.table::fread()`
-requires it to read the gzipped VCFs.
+Plus the `quarto` CLI itself. `R.utils` is needed by `data.table::fread()` to read the gzipped VCFs, and
+`R.utils::gzip()` writes the full small-variant table as one gzip member.
 
 Tested with R 4.4.1 and Quarto 1.5.57.
 

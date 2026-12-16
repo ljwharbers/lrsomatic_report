@@ -45,10 +45,19 @@
   }
   function r1(x) { return Math.round(x * 10) / 10; }
   function fmtInt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  // R's round() for fmt_bp(): the nearer candidate in double arithmetic, a tie to even (roundR() in full_table.js)
+  function roundHalfEven(x, d) {
+    if (!isFinite(x) || x === 0) return x;
+    if (x < 0) return -roundHalfEven(-x, d);
+    var p = Math.pow(10, d), x10 = p * x, i10 = Math.floor(x10);
+    var xd = i10 / p, xu = Math.ceil(x10) / p;
+    var du = xu - x, dd = x - xd;
+    return (du < dd || (du === dd && i10 % 2 === 1)) ? xu : xd;
+  }
   function fmtBp(n) {
     n = Math.abs(n);
-    if (n >= 1e6) return r1(n / 1e6) + " Mb";
-    if (n >= 1e3) return r1(n / 1e3) + " kb";
+    if (n >= 1e6) return roundHalfEven(n / 1e6, 1) + " Mb";
+    if (n >= 1e3) return roundHalfEven(n / 1e3, 1) + " kb";
     return Math.round(n) + " bp";
   }
   function fmtNum(v) { return v >= 100 ? fmtInt(v) : String(Math.round(v * 10) / 10); }

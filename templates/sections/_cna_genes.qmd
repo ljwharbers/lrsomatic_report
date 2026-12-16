@@ -182,8 +182,8 @@ table_details(
   tags$p(paste0("Purity / ploidy by source: ", pp_txt, ". Wakhan's is the cell purity of its rank-",
                 if (!is.null(wk)) wk$rank else 1, " solution; the calls use the ploidy of the segment source.")),
   if (n_wg > 0 || cna$wakhan_genes_dropped > 0)
-    tags$p("Wakhan's per-gene file (genes_copynumber_states.bed, ", n_wg, " rows kept) is used only for panel genes without coordinates (source “Wakhan gene file”); ",
-           cna$wakhan_genes_dropped, " of its rows were dropped as implausible (haplotype state > ", CNA_MAX_PLAUSIBLE_CN, ")."),
+    tags$p("Wakhan's per-gene file (genes_copynumber_states.bed, ", fmt_int(n_wg), " rows kept) is used only for panel genes without coordinates (source “Wakhan gene file”); ",
+           fmt_int(cna$wakhan_genes_dropped), " of its rows were dropped as implausible (haplotype state > ", CNA_MAX_PLAUSIBLE_CN, ")."),
   summary = "Calls, thresholds and sources"
 )
 ```

@@ -141,6 +141,143 @@ test_that("the VEP text path still joins, and declares VEP space", {
   expect_equal(res[symbol == "RB1"]$vaf, 0.2)   # deletion, reconciled by variant_key()
 })
 
+# --- parse_caller_vcf(): the merged VCF's record filter -----------------------
+
+caller_header = '##INFO=<ID=CALLER,Number=1,Type=String,Description="Variant caller">'
+caller_rec = function(pos, filter, caller, s, ref = "A", alt = "G")
+  list(fixed = c("chr1", pos, ".", ref, alt, ".", filter, paste0("CALLER=", caller)), samples = s)
+
+test_that("a merged VCF keeps only what parse_vep_vcf keeps: PASS records of a somatic caller", {
+  f = write_vcf("GT:DP:AF", "TUM", list(
+    caller_rec("100", "PASS",    "deepvariant", "0/1:90:0.50"),
+    caller_rec("100", "PASS",    "clairs",      "0/1:30:0.20"),
+    caller_rec("200", "RefCall", "deepsomatic", "./.:65:0.20"),
+    caller_rec("200", "PASS",    "DeepSomatic", "1/1:65:0.29"),
+    caller_rec("300", "LowQual", "clair3",      "0/1:10:0.10"),
+    caller_rec("400", ".",       "clairs-to",   "0/1:40:0.40")),
+    extra_header = caller_header)
+  v = parse_caller_vcf(f, sample_id = "TUM")
+  expect_equal(v$pos, c(100L, 200L, 400L))
+  expect_equal(v$dp, c(30L, 65L, 40L))
+  expect_equal(v$vcf_caller, c("clairs", "deepsomatic", "clairs-to"))
+})
+
+test_that("a germline or rejected record at a somatic variant's key never supplies its values", {
+  # Germline calls sort first in the merged VCF; first-per-key used to hand the somatic row their DP
+  f = write_vcf("GT:DP:AF", "TUM", list(
+    caller_rec("100", "PASS",    "deepvariant", "0/1:90:0.50"),
+    caller_rec("100", "PASS",    "clairs",      "0/1:30:0.20"),
+    caller_rec("200", "RefCall", "deepsomatic", "./.:65:0.20"),
+    caller_rec("200", "PASS",    "deepsomatic", "1/1:65:0.29")),
+    extra_header = caller_header)
+  vep = data.table(chrom = "chr1", pos = c(100L, 200L), ref = "A", alt = "G", symbol = c("TP53", "KRAS"),
+                   impact = "MODERATE", caller = c("clairs", "deepsomatic"), coord_space = "vcf")
+  vt = build_variant_table(vep, parse_caller_vcf(f, sample_id = "TUM"))
+  expect_equal(vt[symbol == "TP53"]$dp, 30L)
+  expect_equal(vt[symbol == "TP53"]$vaf, 0.20)
+  expect_equal(vt[symbol == "KRAS"]$vaf, 0.29)
+})
+
+test_that("without a CALLER header nothing is filtered: the VEP text path keeps every record", {
+  f = write_vcf("GT:DP:AF", "TUM", list(
+    list(fixed = c("chr1", "100", ".", "A", "G", ".", "NonSomatic", "."), samples = "0/1:20:0.10"),
+    list(fixed = c("chr1", "200", ".", "A", "G", ".", "PASS", "CALLER=deepvariant"), samples = "0/1:30:0.30")))
+  v = parse_caller_vcf(f, sample_id = "TUM")
+  expect_equal(v$pos, c(100L, 200L))
+  expect_equal(v$vaf, c(0.10, 0.30))
+})
+
+test_that("two somatic callers at one key: ClairS's values win whatever the file order", {
+  vep = data.table(chrom = "chr1", pos = 100L, ref = "A", alt = "G", symbol = "TP53",
+                   impact = "MODERATE", caller = "clairs,deepsomatic", coord_space = "vcf")
+  vaf = data.table(chrom = "chr1", pos = 100L, ref = "A", alt = "G", vaf = c(0.31, 0.25), dp = c(40L, 38L),
+                   gt = c(NA, "0/1"), ps = c(NA, "77"), vcf_caller = c("deepsomatic", "clairs"))
+  vt = build_variant_table(vep, vaf)
+  expect_equal(vt$vaf, 0.25)
+  expect_equal(vt$ps, "77")
+  expect_equal(attr(vt, "n_gt_deepsomatic"), 0L)
+  # Untagged records (no CALLER header) keep file order: the first one wins, as before
+  vt = build_variant_table(copy(vep), vaf[, vcf_caller := NA_character_])
+  expect_equal(vt$vaf, 0.31)
+})
+
+test_that("vcf_info_caller reads the CALLER key only, wherever it sits in INFO", {
+  expect_equal(vcf_info_caller(c("CALLER=clairs", "DP=3;CALLER=DeepSomatic;X=1", "SOMATIC_CALLER=clairs",
+                                 ".", "CALLER=", NA)),
+               c("clairs", "DeepSomatic", NA, NA, NA, NA))
+  expect_true(has_caller_header(caller_header))
+  expect_false(has_caller_header('##INFO=<ID=CALLERS,Number=.,Type=String,Description="x">'))
+})
+
+test_that("variant_key gives every shape seen in real VEP output the key it always had", {
+  # Every variant_id shape in 36 real text-path VEP files, and its VCF record; a change here silently NAs a VAF
+  shapes = data.table(
+    space = c("vcf", "vcf", "vcf", "vcf", "vcf",
+              "vep", "vep", "vep", "vep", "vep", "vep"),
+    pos   = c(100L, 100L, 100L, 100L, 177076L,
+              100L, 100L, 101L, 101L, 101L, 177077L),
+    ref   = c("A", "AC", "TG", "A", "GCC",
+              "A", "AC", "TG", "G", "-", "CC"),
+    alt   = c("G", "GT", "T", "AT", "G",
+              "G", "GT", "T", "-", "T", "-"),
+    expected = c("chr1|100|A|G", "chr1|100|AC|GT", "chr1|101|G|-", "chr1|101|-|T", "chr1|177077|CC|-",
+              "chr1|100|A|G", "chr1|100|AC|GT", "chr1|101|G|-", "chr1|101|G|-", "chr1|101|-|T",
+              "chr1|177077|CC|-"))
+  got = mapply(function(p, r, a, sp) variant_key("chr1", p, r, a, space = sp),
+               shapes$pos, shapes$ref, shapes$alt, shapes$space, USE.NAMES = FALSE)
+  expect_equal(got, shapes$expected)
+})
+
+test_that("the AD fallback divides by every allele's depth", {
+  rec = function(alt, s) list(fixed = c("chr1", "100", ".", "A", alt, ".", "PASS", "."), samples = s)
+  v = parse_caller_vcf(write_vcf("GT:DP:AD", "TUM", list(
+    rec("G",   "0/1:40:30,10"),
+    rec("C,G", "1/2:20:10,5,5"),
+    rec("G",   "0/1:40:.,10"))))
+  expect_equal(v$vaf, c(0.25, 0.25, NA))
+})
+
+test_that("a normal is spotted by a name token anywhere, not just a prefix", {
+  pick = function(s, id = NULL) suppressWarnings(pick_sample_column(s, id))
+  expect_equal(pick(c("P1_normal", "P1_tumor"), "P1"), 2L)
+  expect_equal(pick(c("P1.germline", "P1.tumour"), "P1"), 2L)
+  expect_equal(pick(c("P1_REF", "P1_T"), "P1"), 2L)
+  expect_equal(pick(c("NORMAL", "TUMOR")), 2L)
+  expect_equal(pick(c("reference", "sample")), 2L)
+  expect_equal(pick(c("blood", "TUMOR")), 2L)   # blood keeps its old prefix-only rule
+  # A word merely containing one is not one: abnormal, prefix
+  expect_equal(pick(c("P1_abnormal", "P1_normal"), "P1"), 1L)
+  expect_equal(pick(c("prefix_A", "ref_B")), 1L)
+  # The report's own sample wins even when its name has a normal-looking token
+  expect_equal(pick(c("P1_tumor", "P1_ref"), "P1_ref"), 2L)
+})
+
+test_that("in a blood cancer the blood sample is not taken for the normal", {
+  # The tumour of a haematological sample is often the blood; P1_blood + P1_saliva reads column 1, as on main, and says so
+  expect_warning(i <- pick_sample_column(c("P1_blood", "P1_saliva"), "P1"), "reading 'P1_blood' by name, not 'P1_saliva'")
+  expect_equal(i, 1L)
+  expect_warning(i <- pick_sample_column(c("P1_buccal", "P1-blood2"), "P1"), "reading 'P1_buccal'")
+  expect_equal(i, 1L)
+})
+
+test_that("a column chosen by anything but the exact report name always warns, naming both", {
+  expect_warning(i <- pick_sample_column(c("P1_normal", "P1_tumor"), "P1"),
+                 "none is named 'P1'; reading 'P1_tumor' by name, not 'P1_normal'")
+  expect_equal(i, 2L)
+  expect_warning(pick_sample_column(c("P1_normal", "P1_a", "P1_b"), "P1"), "reading 'P1_a' by name, not 'P1_normal', 'P1_b'")
+  expect_warning(i <- pick_sample_column(c("P1_normal", "P1_germline"), "P1"), "none looks like a tumour")
+  expect_equal(i, 1L)
+  expect_silent(expect_equal(pick_sample_column(c("P1_normal", "P1_tumor"), "P1_tumor"), 2L))
+  expect_silent(expect_equal(pick_sample_column("P1_normal", "P1"), 1L))
+})
+
+test_that("vaf_provenance names the sample a token-matched normal leaves", {
+  f = write_vcf("GT:DP:AF", c("P1_normal", "P1_tumor"), list(snv_rec("0/0:60:0.01", "0/1:50:0.44")))
+  expect_equal(vaf_provenance(f, sample_id = "P1")$sample, "P1_tumor")
+  expect_warning(v <- parse_caller_vcf(f, sample_id = "P1"), "reading 'P1_tumor'")
+  expect_equal(v$vaf, 0.44)
+})
+
 # --- VEP plugin annotations --------------------------------------------------
 
 # A CSQ VCF with the given Format fields, one entry per record, plus optional header lines
@@ -829,4 +966,22 @@ test_that("the somatic-caller filter on a CSQ VCF ignores the CALLER tag's case"
   v = parse_vep_vcf(f)
   expect_equal(v$symbol, c("TP53", "KRAS"))
   expect_equal(v$caller, c("ClairS", "DeepSomatic"))   # stored as written; only the test ignores case
+})
+
+test_that("small variants collapse callers per allele and drop non-PASS, whatever the IDs", {
+  head = paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO"), collapse = "\t")
+  rec = function(pos, id, filter, caller, csq)
+    paste(c("chr1", pos, id, "A", "G", ".", filter, paste0("CALLER=", caller, ";CSQ=", csq)), collapse = "\t")
+  f = write_gz(c(
+    "##fileformat=VCFv4.2",
+    "##INFO=<ID=CALLER,Number=1,Type=String,Description=\"Caller\">",
+    paste0("##INFO=<ID=CSQ,Number=.,Type=String,Description=\"Format: ", csq_base, "\">"),
+    head,
+    rec("100", "clairs_1", "PASS",    "clairs",      "G|missense_variant|MODERATE|TP53|E1"),
+    rec("100", "ds_1",     "PASS",    "deepsomatic", "G|missense_variant|MODERATE|TP53|E1"),
+    rec("200", "clairs_2", "LowQual", "clairs",      "G|missense_variant|MODERATE|KRAS|E2")))
+  v = parse_vep_vcf(f)
+  expect_equal(nrow(v), 1L)
+  expect_equal(v$id, "clairs_1")
+  expect_equal(v$caller, "clairs,deepsomatic")
 })

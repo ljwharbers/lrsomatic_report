@@ -44,10 +44,7 @@ if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
   geom = if (!is.null(circos_res)) circos_res$geometry else NULL
   anchors = if (!is.null(circos_res)) circos_res$anchors else NULL
   has_labels = !is.null(geom) && !is.null(anchors) && nrow(anchors) > 0
-  # js_quote() escapes only double quotes: keep the free-text column to one safe line
   lab_rows = circos_labels[label %in% anchors$gene]
-  if (nrow(lab_rows) > 0)
-    lab_rows[, alteration := gsub("</", "<\\/", gsub("[\\\\\r\n\t]+", " ", alteration), fixed = TRUE)]
   drivers_js = if (has_labels) tags$script(HTML(paste0(
     "window.CIRCOS_DRIVERS = {geom: {",
     paste(sprintf("%s: %s", names(geom), vapply(geom, js_num, character(1))), collapse = ", "),

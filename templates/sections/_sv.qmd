@@ -437,12 +437,12 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
     }
     const el = document.getElementById("bnd-shown-count");
     if (!el) return;
-    const parts = [stats.arcs + " of " + total + " arc" + (total === 1 ? "" : "s") + " shown"];
+    const parts = [stats.arcs.toLocaleString("en-US") + " of " + total.toLocaleString("en-US") + " arc" + (total === 1 ? "" : "s") + " shown"];
     if (stats.genes > 0) {
-      let g = stats.genes + " panel gene" + (stats.genes === 1 ? "" : "s");
+      let g = stats.genes.toLocaleString("en-US") + " panel gene" + (stats.genes === 1 ? "" : "s");
       // Labels that would land too far from their gene are left out; the marker stays, named on hover
       if (typeof stats.labelled === "number" && stats.labelled < stats.genes) {
-        g += ", " + stats.labelled + " labelled (" +
+        g += ", " + stats.labelled.toLocaleString("en-US") + " labelled (" +
              (SELECTED.size > 0 ? "selected rows' genes, then nearest to a breakend" : "nearest to a breakend first") +
              "; hover a marker for its name)";
       }
@@ -707,14 +707,14 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   circos_note = if (!is.null(bnd_res) && !is.null(bnd_res$data))
     sprintf(paste("The circos above draws one arc per breakend with both loci mapped, and",
                   "is redrawn whenever the filter changes — it shows only the chromosomes",
-                  "the visible rows touch, out of the %d these %d arc%s span in total.",
+                  "the visible rows touch, out of the %d these %s arc%s span in total.",
                   "Gene bodies are the panel genes within %s of a breakend — the same test",
                   "that fills the %s column, so a gene is drawn exactly when a visible row",
                   "names it, and a panel carrying no coordinates draws none. Bodies are",
                   "markers at a minimum visible width, not spans to scale. A gene is named",
                   "only where its label fits near its marker (genes of a selected row first,",
                   "then those nearest a breakend); hover an unnamed marker for its gene."),
-            length(bnd_res$chroms), bnd_res$n_links,
+            length(bnd_res$chroms), fmt_int(bnd_res$n_links),
             if (bnd_res$n_links == 1) "" else "s",
             fmt_bp(SV_PANEL_WINDOW_BND), code("panel_hit"))
   else NULL

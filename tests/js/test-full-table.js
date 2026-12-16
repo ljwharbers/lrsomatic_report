@@ -88,6 +88,20 @@ check("row 3", rows[3], ["A&amp;B", 5, 0, 3, "c.1_2insT", true, null, null]);
 check("range", ft.numericRange(rows, 1), [5, 25245350]);
 check("range, all null", ft.numericRange(rows, 7), null);
 
+// Slider labels after Show all go through the column's render as DT's own do: a formatRound-style
+// render (display-only separators) for pos, the plain value elsewhere
+(function () {
+  const sep = function (d, type) {
+    return type !== "display" ? d : Number(d).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  };
+  const defs = [{ targets: 2, render: sep }, { targets: [5, 6], render: "not a function" },
+                { targets: 2, render: () => "shadowed" }, { targets: "_all", className: "dt-left" }];
+  check("slider label, rendered", ft.sliderLabel(defs, 2, "25245350", 0, true), "25,245,350");
+  check("slider label, targets array, non-function render", ft.sliderLabel(defs, 6, "0.125", 3, false), "0.125");
+  check("slider label, no render, integer", ft.sliderLabel(defs, 7, "1234567.000", 3, true), "1234567");
+  check("slider label, no defs", ft.sliderLabel(undefined, 2, "12.50", 2, false), "12.50");
+})();
+
 // VAF% must round exactly as R's round(vaf * 100, 1) did for the embedded rows; expected values
 // from R 4.4 (31.25 ties to even, 21.05000000000000071 is an R tie, 8.75 rounds up to even)
 const vafs = [0.3125, 0.2105, 0.0875, 0.5455, 0.0625, 0.4567, 1e-4, 0.999999];

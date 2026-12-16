@@ -616,12 +616,13 @@ pileup_mods_json = function(mods, reads) {
   x = mods[reads[, .(sid, rk)], on = .(sid, rk), nomatch = NULL]
   if (nrow(x) == 0) return(NULL)
   fams = unique(unname(PILEUP_MOD_FAMILY))
+  fq = js_quote(fams)
   pres = unique(x[, .(sid, code)])
   pres[, `:=`(fam = unname(PILEUP_MOD_FAMILY[code]), ord = match(code, PILEUP_MOD_CODES))]
   pres[, ford := match(fam, fams)]
   setorder(pres, sid, ford, ord)
   pres[, slot := seq_len(.N), by = .(sid, fam)]
-  fo = pres[, .(txt = paste0(js_quote(fam[1]), ":", js_vec(code))), by = .(sid, ford)]
+  fo = pres[, .(txt = paste0(fq[ford[1]], ":", js_vec(code))), by = .(sid, ford)]
   so = fo[, .(txt = paste0('"mods":{', paste(txt, collapse = ","), "},")), by = sid]
   # One row per read, family and base, a q column per slot
   x = pres[, .(sid, code, fam, ford, slot)][x, on = .(sid, code)]
@@ -637,7 +638,7 @@ pileup_mods_json = function(mods, reads) {
   if (K >= 2L) for (k in 2:K) qs = ifelse(g$ns >= k, paste0(qs, ",", g[[paste0("q", k)]]), qs)
   g[, qs := qs]
   setorder(g, sid, rk, ford, off)
-  gr = g[, .(txt = paste0("[", js_quote(fam[1]), ",", paste(off, qs, sep = ",", collapse = ","), "]")),
+  gr = g[, .(txt = paste0("[", fq[ford[1]], ",", paste(off, qs, sep = ",", collapse = ","), "]")),
          by = .(sid, rk, ford)]
   list(sample = setNames(so$txt, as.character(so$sid)),
        reads = gr[, .(mc = paste(txt, collapse = ",")), by = .(sid, rk)])

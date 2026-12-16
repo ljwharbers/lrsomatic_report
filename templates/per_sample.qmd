@@ -373,15 +373,17 @@ function onePanelHits(row, cols, p) {
 
   const isBnd = BND_SVTYPES.indexOf(String(at("svtype"))) >= 0;
   const ca = at("chrom_a"), cb = at("chrom_b");
-  const pa = Number(at("pos_a")), pb = Number(at("pos_b"));
+  // Number(null) and Number("") are 0, which would open a window at the contig start
+  const pos = function (n) { const v = at(n); return v === null || v === undefined || v === "" ? NaN : Number(v); };
+  const pa = pos("pos_a"), pb = pos("pos_b");
   // [chrom, windowStart, windowEnd, side, locusLo, locusHi]; the last two are the unpadded locus
   const q = [];
   if (isBnd) {
     if (ca && isFinite(pa)) q.push([ca, pa - SV_PANEL_WINDOW_BND, pa + SV_PANEL_WINDOW_BND, "A", pa, pa]);
     if (cb && isFinite(pb)) q.push([cb, pb - SV_PANEL_WINDOW_BND, pb + SV_PANEL_WINDOW_BND, "B", pb, pb]);
-  } else if (ca && isFinite(pa)) {
-    const lo = isFinite(pb) ? Math.min(pa, pb) : pa;
-    const hi = isFinite(pb) ? Math.max(pa, pb) : pa;
+  } else if (ca && isFinite(pa) && isFinite(pb)) {
+    // No span without both ends, as sv_panel_hits() drops the row
+    const lo = Math.min(pa, pb), hi = Math.max(pa, pb);
     q.push([ca, lo - SV_PANEL_WINDOW_OTHER, hi + SV_PANEL_WINDOW_OTHER, "span", lo, hi]);
   }
 
@@ -588,11 +590,11 @@ png_quantise_log()
     const parts = [];
     if (window.snvTableElem) {
       const n = $(window.snvTableElem).DataTable().rows({ search: "applied" }).count();
-      parts.push(n + " small variant" + (n === 1 ? "" : "s"));
+      parts.push(n.toLocaleString("en-US") + " small variant" + (n === 1 ? "" : "s"));
     }
     if (window.svTableElem) {
       const n = $(window.svTableElem).DataTable().rows({ search: "applied" }).count();
-      parts.push(n + " SV" + (n === 1 ? "" : "s"));
+      parts.push(n.toLocaleString("en-US") + " SV" + (n === 1 ? "" : "s"));
     }
     const el = document.getElementById("panel-variant-count");
     if (el) el.textContent = parts.length ? parts.join(" · ") + " shown" : "";
