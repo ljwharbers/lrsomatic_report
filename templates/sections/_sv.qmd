@@ -498,7 +498,7 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
     toggleRow(this);
   });
 
-  // Only a key pressed on the row itself: Enter or Space on a row button stays that button's
+  // Only a key on the row itself, as for a click; sv_view.js opens the read view on the same key
   $(document).on("keydown", "#sv-table tbody tr", function (e) {
     if (e.target !== this || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();

@@ -71,7 +71,7 @@ table.dataTable tbody tr.row-details-selected > td:first-child {
   box-shadow: inset 3px 0 0 var(--color-primary), inset 6px 0 0 var(--row-details-accent),
               inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
 }
-// SV rows take keyboard focus (Enter/Space selects them, _sv.qmd); --color-primary is themed for dark mode
+// Unscoped: rows are focusable when either the breakend circos (_sv.qmd) or the read views (sv_view.js) exist
 #sv-table table.dataTable tbody tr:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 // SV table: a breakend-circos selection (report.scss: fill + red stripe on every cell, behind an
 // id selector that would otherwise replace the details frame) and an open details panel on one

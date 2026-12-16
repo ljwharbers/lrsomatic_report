@@ -501,13 +501,14 @@
       return node && $ && $.fn.dataTable && $.fn.dataTable.isDataTable(node) ? $(node).DataTable() : null;
     } catch (err) { return null; }
   }
-  // Selection class re-applied on every draw: Scroller recycles <tr> nodes
+  // Selection class and keyboard focusability, re-applied on every draw: Scroller recycles <tr> nodes
   function paintRows() {
     var host = document.getElementById("sv-table"), t = table();
     if (host) host.classList.add("svv-enabled");
     if (!t) return;
     Array.prototype.forEach.call(t.table().body().rows, function (tr) {
       var d = t.row(tr).data();
+      if (d) tr.tabIndex = 0;
       tr.classList.toggle("svv-selected", !!d && state.id !== null && rowId(d) === state.id);
     });
   }
@@ -625,6 +626,13 @@
     if (!tr || ev.target.closest("a, button, input, select, textarea, label")) return;
     if (window.getSelection && String(window.getSelection()).length > 0) return;   // drag-selecting text
     activateRow(tr);
+  });
+  // Only a key on the row itself: Enter or Space on a row button stays that button's
+  document.addEventListener("keydown", function (ev) {
+    var t = ev.target;
+    if (!(t && t.matches && t.matches("#sv-table tbody tr")) || (ev.key !== "Enter" && ev.key !== " ")) return;
+    ev.preventDefault();
+    activateRow(t);
   });
   if (window.jQuery) {
     window.jQuery(document).on("draw.dt", function (e) { if (e.target === window.svTableElem) paintRows(); });
