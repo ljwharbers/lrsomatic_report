@@ -402,15 +402,14 @@ build_sv_table_from_vep = function(records, vep_sv_vcf) {
   out
 }
 
-# Readable locus/size/genes columns: span (DEL/DUP/INV/INS) vs junction (BND) is decided by svclass, not by chromosome; returns locus, locus_sort, size, size_bp, genes
+# Readable locus/size columns (genes is built in the browser, svGenesLabel()): span vs junction is decided by svclass, not by chromosome
 sv_display_columns = function(sv_table, chrom_levels = NULL) {
   empty = data.table(locus = character(), locus_sort = character(),
-                     size = character(), size_bp = numeric(), genes = character())
+                     size = character(), size_bp = numeric())
   if (is.null(sv_table) || nrow(sv_table) == 0) return(empty)
 
   d = as.data.table(sv_table)
-  need = c("svclass", "chrom_a", "pos_a", "chrom_b", "pos_b", "sv_len",
-           "gene_a", "gene_b")
+  need = c("svclass", "chrom_a", "pos_a", "chrom_b", "pos_b", "sv_len")
   absent = setdiff(need, names(d))
   if (length(absent) > 0)
     stop("sv_display_columns(): sv_table is missing ", paste(absent, collapse = ", "))
@@ -445,20 +444,6 @@ sv_display_columns = function(sv_table, chrom_levels = NULL) {
   # as.character(): fmt_bp() is ifelse()-based and returns logical on an all-NA size_bp
   size = as.character(fmt_bp(size_bp))
 
-  split_genes = function(x) {
-    if (is.na(x) || !nzchar(x)) return(character())
-    g = trimws(strsplit(x, ",", fixed = TRUE)[[1]])
-    unique(g[nzchar(g)])
-  }
-  # Middot rather than spaces: DT escapes &nbsp; and HTML collapses whitespace
-  genes = vapply(seq_len(nrow(d)), function(i) {
-    a = split_genes(d$gene_a[i]); b = split_genes(d$gene_b[i])
-    if (!is_junction[i]) return(paste(unique(c(a, b)), collapse = ", "))
-    sides = c(if (length(a)) paste0("A: ", paste(a, collapse = ",")),
-              if (length(b)) paste0("B: ", paste(b, collapse = ",")))
-    paste(sides, collapse = " · ")
-  }, character(1))
-
   rank = if (length(chrom_levels)) match(d$chrom_a, chrom_levels)
          else rep(NA_integer_, nrow(d))
   rank[is.na(rank)] = 999L
@@ -467,8 +452,7 @@ sv_display_columns = function(sv_table, chrom_levels = NULL) {
   data.table(locus      = fifelse(is.na(locus), "", locus),
              locus_sort = locus_sort,
              size       = fifelse(is.na(size), "", size),
-             size_bp    = size_bp,
-             genes      = genes)
+             size_bp    = size_bp)
 }
 
 # Role column of the SV table: per row, the breakend genes (gene_a, then gene_b) that `roles`

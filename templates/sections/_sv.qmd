@@ -79,9 +79,11 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   sv_display = copy(sv_table)
   # Populated client-side by the panel filter (svPanelHits()), including on load
   sv_display[, panel_hit := ""]
+  # Built client-side from gene_a/gene_b/svclass (svGenesLabel(), per_sample.qmd); its filter box is re-enabled below (dt_enable_filter())
+  sv_display[, genes := ""]
   # Read support (R/sv_view.R): an empty column the browser fills from window.SV_VIEW_INDEX by id
   if (identical(SVVIEW$status, "ok")) sv_display[, reads := NA_character_]
-  # Readable locus/size/gene columns; the raw bedpe columns stay (hidden, exported, read by the JS). See sv_display_columns()
+  # Readable locus/size columns; the raw bedpe columns stay (hidden, exported, read by the JS). See sv_display_columns()
   sv_display = cbind(sv_display, sv_display_columns(sv_display, chromosomes))
   # Roles of the breakend genes (GENE_ROLES, setup chunk). Added here rather than in the section
   # module, whose parse() cannot see the report's gene lists, and absent when no list carries roles.
@@ -122,7 +124,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     };
     var head = v("svclass") || v("svtype") || "SV";
     // A large span lists hundreds of genes: cut like the cell (gene_render); the body has them all
-    var genes = v("genes"), g = genes.split(",");
+    var genes = window.svGenesLabel ? String(window.svGenesLabel(row, cols)) : "", g = genes.split(",");
     if (g.length > 6) genes = g.slice(0, 6).join(",") + " +" + (g.length - 6) + " more";
     return "<strong>" + head + "</strong>" +
            (genes ? ' <span class="row-details__sub">' + genes + "</span>" : "") +
@@ -131,9 +133,10 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   // panel_hit stores nothing: it is a render over the ticked panels, so the panel shows the cell's
   // own display (escaped labels + role pills, per_sample.qmd). refresh re-renders the open panel
   // after a draw when that changed (a panel ticked while it is open)
-  // reads likewise stores nothing: svViewCell() (assets/js/sv_view.js) renders it from SV_VIEW_INDEX
+  // reads and genes likewise store nothing: svViewCell() (assets/js/sv_view.js) and svGenesLabel() render them
   render: {
     panel_hit: function (row, cols) { return window.svPanelHitHtml ? window.svPanelHitHtml(row, cols) : null; },
+    genes: function (row, cols) { return window.svGenesLabel ? window.svGenesLabel(row, cols) : null; },
     reads: function (row) { return window.svViewCell ? window.svViewCell(row, "display") : null; }
   },
   refresh: true,
@@ -209,6 +212,17 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     "  const g = String(data).split(',');",
     "  const t = String(data).replace(/\"/g, '');",
     "  if (g.length <= 6) return '<span title=\"' + t + '\">' + data + '</span>';",
+    "  return '<span title=\"' + t + '\">' + g.slice(0, 6).join(',') + ' +' + (g.length - 6) + ' more</span>';",
+    "}")
+
+  # gene_render's cut, applied to the label svGenesLabel() builds (the stored cell is ""); every other type is the full label
+  genes_render = JS(
+    "function(data, type, row) {",
+    "  const s = window.svGenesLabel ? window.svGenesLabel(row, window.SV_COLS) : '';",
+    "  if (type !== 'display' || !s) return s;",
+    "  const g = s.split(',');",
+    "  const t = s.replace(/\"/g, '');",
+    "  if (g.length <= 6) return '<span title=\"' + t + '\">' + s + '</span>';",
     "  return '<span title=\"' + t + '\">' + g.slice(0, 6).join(',') + ' +' + (g.length - 6) + ' more</span>';",
     "}")
 
@@ -296,7 +310,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
          className = "row-actions", render = actions_render),
     # className sits on the <td>, which rows().invalidate() keeps; createdCell would not rerun
     list(targets = idx0("panel_hit"), render = panel_hit_render, className = "cell-clip cell-clip--xl"),
-    list(targets = idx0("genes"), render = gene_render, className = "cell-clip cell-clip--l"),
+    list(targets = idx0("genes"), render = genes_render, className = "cell-clip cell-clip--l"),
     list(targets = idx0("padfoot_genes"), render = gene_render, className = "cell-clip cell-clip--s"),
     list(targets = idx0("locus"),     render = orthogonal_render("locus_sort")),
     list(targets = idx0("size"),      render = orthogonal_render("size_bp")),
@@ -350,6 +364,8 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
         c("#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#f3e8ff", "#f3e8ff")
       )
     )
+  # genes stores one value (""), so DT would disable its search box; the search runs on genes_render's full label
+  dtbl$x$filterHTML = dt_enable_filter(dtbl$x$filterHTML, idx0("genes"))
   # From sv_display itself: it is sorted, and sv_rescued follows sv_table's row order
   rescue_vals = sort(unique(sv_display$wl_rescue[sv_is_rescued(sv_display)]))
   if (length(rescue_vals) > 0) {

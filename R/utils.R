@@ -563,6 +563,17 @@ row_details_panel = function(table_id) {
                           `aria-live` = "polite", `aria-label` = "Row details")
 }
 
+# DT disables the filter box of a character column holding one distinct value, as a render column storing "" does
+dt_enable_filter = function(filter_html, col0) {
+  if (is.null(filter_html) || length(col0) != 1 || is.na(col0)) return(filter_html)
+  starts = gregexpr("<td\\b", filter_html, perl = TRUE)[[1]]
+  if (starts[1] < 0 || col0 < 0 || col0 >= length(starts)) return(filter_html)
+  from = starts[col0 + 1L]
+  to = if (col0 + 2L <= length(starts)) starts[col0 + 2L] - 1L else nchar(filter_html)
+  cell = sub("(<input\\b[^>]*?)\\s+disabled(=\"[^\"]*\")?", "\\1", substr(filter_html, from, to), perl = TRUE)
+  paste0(substr(filter_html, 1L, from - 1L), cell, substr(filter_html, to + 1L, nchar(filter_html)))
+}
+
 # VEP impact severity order, as used by the styleEqual() palettes
 IMPACT_LEVELS = c("HIGH", "MODERATE", "LOW", "MODIFIER")
 

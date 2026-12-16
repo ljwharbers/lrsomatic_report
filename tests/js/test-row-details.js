@@ -128,19 +128,22 @@ check("default title from the key cells", rd.defaultTitle(row, cols, ["symbol", 
 
 // --- panelParts: what open() writes and a refresh compares (the SV table's panel_hit) -------------
 const svCols = { actions: 0, genes: 1, panel_hit: 2, id: 3, locus_sort: 4, sv_len: 5 };
-const svRow = [null, "MYC", "", "severus_BND1_1", "008:00127000000", -500];
+// genes and panel_hit store "" and are renders, as svGenesLabel() and svPanelHitHtml() are
+const svRow = [null, "", "", "severus_BND1_1", "008:00127000000", -500];
 let ticked = [];
+const genesOf = () => "MYC";
 const svCfg = {
   keyColumns: ["id"],
-  title: (r, c) => "<strong>" + r[c.genes] + "</strong>",
+  title: (r, c) => "<strong>" + genesOf(r, c) + "</strong>",
   // Reads state outside the row, as svPanelHitHtml() reads the ticked panels
-  render: { panel_hit: () => ticked.join(", ") || null },
+  render: { genes: genesOf, panel_hit: () => ticked.join(", ") || null },
   exclude: ["actions", "locus_sort", "size_bp", "sv_len"]
 };
 const svGroups = [{ label: "Genes", columns: [{ name: "genes", label: "Breakend genes" }, { name: "panel_hit", label: "Panel hit" }] },
                   { label: "Event", columns: [{ name: "id", label: "Record ID" }] }];
 const p0 = rd.panelParts(svCfg, svRow, svCols, svGroups);
 check("panelParts title", p0.title, "<strong>MYC</strong>");
+has("genes from its render, not the empty stored cell", p0.body, '<dt title="genes">Breakend genes</dt><dd>MYC</dd>');
 has("panel_hit with nothing ticked is a dash", p0.body, '<dt title="panel_hit">Panel hit</dt><dd>' + rd.MISSING);
 has("sort keys excluded", p0.body, "locus_sort", false);
 has("sv_len excluded", p0.body, "sv_len", false);
