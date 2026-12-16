@@ -28,6 +28,7 @@ Add `--gene-panel lymphoid` (or `sarcoma`, or a TSV; repeatable) to open with a 
 - Use `=` instead of `<-` for assignments.
 - Data manipulation uses `data.table` throughout.
 - All R files in `R/` are `source()`d by the Quarto template — they are not packages or modules, just plain scripts.
+- Thousands separators: `fmt_int()` for text, `dt_format_int()` (display-only `formatRound`, so sort/filter/export stay numeric; a table's Buttons need `orthogonal = "export"`) for DT columns, `toLocaleString("en-US")` in JS — never a bare `toLocaleString()`.
 
 ## Code architecture
 
