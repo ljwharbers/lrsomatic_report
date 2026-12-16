@@ -22,22 +22,25 @@ if (!is.null(whatshap) && nrow(whatshap$per_chrom) > 0) {
   }
 
   htmltools::tagList(
-    DT::datatable(
+    dt_format_int(DT::datatable(
       wt,
       rownames    = FALSE,
       filter      = "top",
       extensions  = c("Buttons", "Scroller"),
       options     = list(
         dom         = "Bfrtip",
-        buttons     = c("copy", "csv"),
+        # Buttons export the "display" orthogonal by default, which would carry the separators
+        buttons     = list(list(extend = "copy", exportOptions = list(orthogonal = "export")),
+                           list(extend = "csv",  exportOptions = list(orthogonal = "export"))),
         scrollX     = TRUE,
         scrollY     = "350px",
         scroller    = TRUE,
         deferRender = TRUE,
         pageLength  = 25,
-        columnDefs  = list(list(className = "dt-left", targets = "_all"))
+        # An "export" request gets a null cell back as is, which the CSV would print as "null"
+        columnDefs  = list(list(className = "dt-left", targets = "_all", defaultContent = ""))
       )
-    ),
+    ), setdiff(show_cols, c("chromosome", "phased_fraction"))),
     # Germline, not somatic, statistics; see table_details() in R/sections.R
     table_details(
       summary = "Source",
