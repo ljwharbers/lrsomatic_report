@@ -103,7 +103,8 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --purity-spread-warn  Purity difference (max − min over the top solution of ASCAT, Wakhan
                   and SAVANA) at which the report warns that the callers disagree
                   (default: 0.2; a value above 1 never warns). See Copy-number calls.
---hmf-driver-panel  HMF DriverGenePanel.38.tsv (oncoanalyser resource bundle, GRCh38). Turns on
+--hmf-driver-panel  HMF DriverGenePanel.38.tsv (oncoanalyser resource bundle, GRCh38, or a CHM13 copy
+                  lifted by the pipeline). Turns on
                   the HMF driver annotation section and adds the panel as the selectable gene
                   list hmf_driver. Needs --hmf-ensembl-data-dir. See HMF driver annotation.
 --hmf-ensembl-data-dir  The bundle's common/ensembl_data directory (ensembl_gene_data.csv,
