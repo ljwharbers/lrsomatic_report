@@ -37,8 +37,9 @@ parse_ascat_segments = function(segments_file) {
 # The genome circos's copy-number ring from the copy-number section's own segments (the source
 # the overview and the gene-level calls use), capped at 4 like parse_ascat_segments();
 # major/minor = the higher/lower of cn_a/cn_b (Wakhan HP1/HP2, ASCAT nMajor/nMinor). Falls back
-# to `ascat_segments` (parse_ascat_segments()). list(segments, source, uncapped) or NULL; `uncapped`
-# (chrom, start, end, major, minor, total) only from the CN section, for the zoom (R/genome_zoom.R)
+# to `ascat_segments` (parse_ascat_segments()). list(segments, source, uncapped, rank) or NULL; `uncapped`
+# (chrom, start, end, major, minor, total) only from the CN section, for the zoom (R/genome_zoom.R); `rank`
+# the Wakhan profile drawn, NULL for ASCAT
 circos_cn_segments = function(cna, ascat_segments = NULL) {
   s = if (!is.null(cna)) cna$segments else NULL
   if (!is.null(s) && nrow(s) > 0 && !is.null(cna$source) && !is.na(cna$source)) {
@@ -47,7 +48,8 @@ circos_cn_segments = function(cna, ascat_segments = NULL) {
       a = if ("cn_a" %in% names(s)) suppressWarnings(as.numeric(s$cn_a)) else rep(NA_real_, nrow(s))
       b = if ("cn_b" %in% names(s)) suppressWarnings(as.numeric(s$cn_b)) else rep(NA_real_, nrow(s))
       chr = ensure_chr_prefix(as.character(s$chrom))
-      return(list(source = cna$source, segments = data.table(
+      rank = if (identical(cna$source, "wakhan") && length(cna$profiles) > 0) cna$profiles[[1]]$rank
+      return(list(source = cna$source, rank = rank, segments = data.table(
         chr = chr, startpos = s$start, endpos = s$end,
         major_cn = pmin(pmax(a, b), 4), minor_cn = pmin(pmin(a, b), 4), total_cn = pmin(s$total, 4)),
         uncapped = data.table(chrom = chr, start = as.numeric(s$start), end = as.numeric(s$end),
@@ -92,15 +94,17 @@ parse_wakhan_solutions = function(tsv_file) {
 
 # ---------------------------------------------------------------------------
 # Unified copy-number segments: data.table(chrom, start, end, cn_a, cn_b, total, minor,
-# conf, sv_ids, conf_a, conf_b). cn_a/cn_b are HP1/HP2 for Wakhan and major/minor for
-# ASCAT; coordinates as written by the tool (both are contiguous inclusive spans).
+# conf, sv_ids, conf_a, conf_b, cov_a, cov_b). cn_a/cn_b are HP1/HP2 for Wakhan and
+# major/minor for ASCAT; cov_a/cov_b are Wakhan's per-haplotype median coverage (NA for
+# ASCAT); coordinates as written by the tool (both are contiguous inclusive spans).
 # Unlike parse_ascat_segments() nothing is capped — that one feeds the circos.
 # ---------------------------------------------------------------------------
 
 .empty_cn_segments = function() {
   data.table(chrom = character(), start = numeric(), end = numeric(),
              cn_a = numeric(), cn_b = numeric(), total = numeric(), minor = numeric(),
-             conf = numeric(), sv_ids = character(), conf_a = numeric(), conf_b = numeric())
+             conf = numeric(), sv_ids = character(), conf_a = numeric(), conf_b = numeric(),
+             cov_a = numeric(), cov_b = numeric())
 }
 
 # Integer allele-specific segments from ASCAT's <id>.segments_raw.txt (nMajor/nMinor; the
@@ -119,7 +123,8 @@ parse_ascat_integer_segments = function(segments_file) {
                    start = as.numeric(dt$startpos), end = as.numeric(dt$endpos),
                    cn_a = maj, cn_b = mnr)
   out[, `:=`(total = cn_a + cn_b, minor = pmin(cn_a, cn_b), conf = NA_real_,
-             sv_ids = NA_character_, conf_a = NA_real_, conf_b = NA_real_)]
+             sv_ids = NA_character_, conf_a = NA_real_, conf_b = NA_real_,
+             cov_a = NA_real_, cov_b = NA_real_)]
   out[]
 }
 
@@ -182,15 +187,16 @@ parse_wakhan_integer_profile = function(path) {
   sv = if ("svs_breakpoints_ids" %in% names(dt)) as.character(dt$svs_breakpoints_ids) else NA_character_
   sv[!is.na(sv) & !nzchar(sv)] = NA_character_
   out[, sv_ids := sv]
+  cc = resolve_columns(dt, list(cov_a = c("hp1_coverage", "coverage_hp1"), cov_b = c("hp2_coverage", "coverage_hp2")))
+  out[, `:=`(cov_a = num(cc[["cov_a"]]), cov_b = num(cc[["cov_b"]]))]
   setcolorder(out, names(.empty_cn_segments()))
   out[]
 }
 
 # Wakhan solution_*/bed_output/<id>_<repo>_copynumbers_segments_HP_{1,2}.bed (the layout
 # of Wakhan builds that write no integer_profile.bed) -> the same unified segments. One file
-# per haplotype, identical boundaries; `copynumber_state` is the haplotype's CN. Appends
-# `zero_coverage`: both haplotypes at median coverage 0, i.e. no reads at all — an
-# unmappable gap (centromere, heterochromatin) reads as CN 0 there, not as a deletion.
+# per haplotype, identical boundaries; `copynumber_state` is the haplotype's CN and
+# `coverage` its median coverage (cov_a/cov_b).
 parse_wakhan_hp_segments = function(hp1_path, hp2_path) {
   a = read_hash_header_table(hp1_path); b = read_hash_header_table(hp2_path)
   if (is.null(a) || is.null(b)) return(NULL)
@@ -206,7 +212,7 @@ parse_wakhan_hp_segments = function(hp1_path, hp2_path) {
   out = m[, .(chrom, start, end, cn_a = cn_a, cn_b = cn_b, total = cn_a + cn_b,
               minor = pmin(cn_a, cn_b), conf = pmin(conf_a, conf_b),
               sv_ids = fifelse(sv_a %in% c("", "[]"), NA_character_, sv_a),
-              conf_a, conf_b, zero_coverage = cov_a %in% 0 & cov_b %in% 0)]
+              conf_a, conf_b, cov_a, cov_b)]
   setorder(out, chrom, start)
   out[]
 }
@@ -219,14 +225,17 @@ parse_wakhan_genes = function(path, max_cn = 100) {
   if (is.null(dt)) return(NULL)
   empty = data.table(chrom = character(), start = numeric(), end = numeric(),
                      gene = character(), hp1_state = numeric(), hp2_state = numeric(),
-                     total = numeric(), minor = numeric())
+                     cov_a = numeric(), cov_b = numeric(), total = numeric(), minor = numeric())
   if (nrow(dt) == 0) return(list(genes = empty, n_dropped = 0L))
   cn = resolve_columns(dt, list(hp1 = c("hp1_state", "copynumber_state_hp1"),
-                                hp2 = c("hp2_state", "copynumber_state_hp2")))
+                                hp2 = c("hp2_state", "copynumber_state_hp2"),
+                                cov_a = c("actual_coverage_hp1", "coverage_hp1"),
+                                cov_b = c("actual_coverage_hp2", "coverage_hp2")))
   num = function(k) if (!is.na(k)) suppressWarnings(as.numeric(dt[[k]])) else rep(NA_real_, nrow(dt))
   out = data.table(chrom = ensure_chr_prefix(dt$chr), start = as.numeric(dt$start),
                    end = as.numeric(dt$end), gene = as.character(dt$gene),
-                   hp1_state = num(cn[["hp1"]]), hp2_state = num(cn[["hp2"]]))
+                   hp1_state = num(cn[["hp1"]]), hp2_state = num(cn[["hp2"]]),
+                   cov_a = num(cn[["cov_a"]]), cov_b = num(cn[["cov_b"]]))
   bad = is.na(out$hp1_state) | is.na(out$hp2_state) |
         out$hp1_state > max_cn | out$hp2_state > max_cn
   out = out[!bad]

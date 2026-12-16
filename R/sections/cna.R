@@ -11,22 +11,31 @@
 #                        ploidy is the length-weighted mean total CN of the autosomes
 #     purity_by_source = data.table(source, purity, ploidy, used),   # every source found
 #     segments         = data.table(chrom, start, end, cn_a, cn_b, total, minor, conf, sv_ids,
-#                                   conf_a, conf_b),
+#                                   conf_a, conf_b, cov_a, cov_b, mask),
 #                        # Wakhan: cn_a/cn_b = HP1/HP2 state, conf = min of the two haplotype
-#                        # confidences. ASCAT: cn_a/cn_b = nMajor/nMinor, conf NA. Uncapped.
+#                        # confidences, cov_a/cov_b = their median coverage. ASCAT: cn_a/cn_b =
+#                        # nMajor/nMinor, conf and coverage NA. Uncapped. mask = "zero coverage" |
+#                        # "coverage" | NA: a masked segment keeps its row with cn_a, cn_b, total
+#                        # and minor all NA, so every consumer filtering !is.na(total) skips it.
 #     genome           = list(wgd, loh_fraction, wgd_source, major2_fraction, autosomal_bp,
 #                             ascat_wgd, ascat_loh, ascat_gi),
 #     genes            = data.table(panel, gene, chrom, start, end, min_cn, max_cn, min_minor,
-#                                   n_segments, call, partial, loh, source, role, expected),
+#                                   n_segments, call, partial, loh, source, role, expected,
+#                                   span_from, call_seg_bp, call_conf),
+#                        # call_seg_bp / call_conf: total length and lowest confidence of the
+#                        # segments carrying the gene's call (key-findings tier gate)
 #                        # call: "amplification" | "homozygous deletion" | "deep deletion" |
 #                        # "gain" | "loss" |
 #                        # "neutral" | NA (gene span overlaps no segment, n_segments == 0)
-#     wakhan_genes     = data.table(chrom, start, end, gene, hp1_state, hp2_state, total, minor),
+#     wakhan_genes     = data.table(chrom, start, end, gene, hp1_state, hp2_state, cov_a, cov_b, total, minor),
 #     wakhan_genes_dropped = integer(1),   # rows dropped as state > CNA_MAX_PLAUSIBLE_CN
 #     panels_without_coords = character(), # panels contributing no coordinate rows
 #     solutions        = data.table(),     # wakhan/solutions_ranks.tsv, ordered by rank
-#     profiles         = list(list(rank, purity, ploidy, confidence, path, segments)),
-#                        # every ranked Wakhan integer profile found (rank 1 first)
+#     profiles         = list(list(rank, purity, ploidy, confidence, path, segments,
+#                                  wakhan_genes, n_zero_coverage, n_coverage_masked,
+#                                  coverage_check = list(applied, reason, median))),
+#                        # every ranked Wakhan profile that parsed, best rank first; the first
+#                        # is the one used, whatever its rank
 #     wakhan_dir       = character(1),     # NA when there is no Wakhan output
 #     wakhan_heatmap   = character(1),     # NA unless the heatmap HTML is present
 #     ascat_metrics    = list() | NULL     # parse_ascat_metrics()
@@ -35,12 +44,15 @@
 #   )
 #
 # Wakhan segments come from the rank's integer_profile.bed, or — Wakhan builds that write
-# none — from bed_output/*_copynumbers_segments_HP_{1,2}.bed (parse_wakhan_hp_segments(),
-# which adds a zero_coverage column). Zero-coverage segments over a reference gap band are
-# dropped here, for every consumer (gene calls, genome metrics, circos, HMF): no reads there is
-# no data, not CN 0. Off the gaps they stay, as a homozygous deletion (cna_gap_segments()).
+# none — from bed_output/*_copynumbers_segments_HP_{1,2}.bed (parse_wakhan_hp_segments()).
+# Masking happens once, in cna_parse()'s profile loop, for every consumer (gene calls, genome
+# metrics, ploidy estimate, circos, profile plot, HMF, key findings): a segment with no reads on
+# either haplotype is no data, not CN 0; a state-0 segment whose coverage is more than
+# CNA_HD_COVERAGE_TOLERANCE x what a clonal homozygous deletion leaves at the profile's purity and
+# ploidy (and above CNA_HD_MIN_FRACTION of the median) is not a deletion either (cna_coverage_mask()).
+# ASCAT segments are never masked.
 #
-# Precedence. Segments: Wakhan rank-1 integer_profile.bed, else ASCAT segments_raw.txt.
+# Precedence. Segments: the best-ranked readable Wakhan profile, else ASCAT segments_raw.txt.
 # Purity/ploidy are those of `source`, so the call thresholds and the segments share one
 # ploidy scale; with no segments at all: Wakhan, else ASCAT, else SAVANA. Wakhan's purity is
 # `cell_purity` (fraction of tumour cells, the quantity ASCAT's AberrantCellFraction and
@@ -64,6 +76,10 @@ CNA_PROFILE_MIN_FRAC = 0.001  # profile only: segments narrower than this genome
                               # drawn widened (centred) so focal events stay visible
 CNA_CALL_LEVELS      = c("amplification", "homozygous deletion", "deep deletion", "loss", "gain",
                          "neutral")
+CNA_HD_COVERAGE_TOLERANCE = 1.5    # state 0 masked above this x the clonal-deletion coverage
+CNA_HD_MIN_FRACTION       = 0.1    # ... and above this fraction of the median (residual reads near purity 1)
+CNA_KF_MIN_SEGMENT_BP     = 50000  # one Wakhan bin; below it or CNA_KF_MIN_CONFIDENCE a CN key finding is tier 3
+CNA_KF_MIN_CONFIDENCE     = 0.4
 
 # Display label per call token. The tokens themselves (key findings, tiers, ReConPlot captions,
 # the .cna-call--<token> CSS slugs) never change; only the table cell and its footnote print
@@ -110,19 +126,73 @@ cna_call = function(total, minor, ploidy, expected) {
   data.table(call = call, loh = loh)
 }
 
-# Which zero-coverage segments overlap a reference gap band (acen / gvar / stalk) of `cytobands`
-# (load_cytobands()). Without cytobands every zero-coverage segment counts as a gap
-CNA_GAP_STAINS = c("acen", "gvar", "stalk")
-cna_gap_segments = function(seg, cytobands = NULL) {
-  zc = seg$zero_coverage %in% TRUE
-  if (is.null(cytobands) || !any(zc)) return(zc)
-  gap = as.data.table(cytobands)[stain %in% CNA_GAP_STAINS,
-                                 .(chrom, start = as.numeric(start), end = as.numeric(end))]
-  setkey(gap, chrom, start, end)
-  q = data.table(i = seq_len(nrow(seg)), chrom = as.character(seg$chrom),
-                 start = as.numeric(seg$start), end = as.numeric(seg$end))
-  hit = foverlaps(q, gap, by.x = c("chrom", "start", "end"), nomatch = NULL)$i
-  zc & seq_len(nrow(seg)) %in% hit
+# Coverage fraction a clonal HD leaves (the normal cells' copies only; one copy on a male chrX/chrY)
+cna_hd_expected_fraction = function(chrom, purity, ploidy, sex = "female") {
+  f = 2 * (1 - purity) / (purity * ploidy + 2 * (1 - purity))
+  f = rep_len(f, length(chrom))
+  if (is_male(sex)) f[chrom %in% c("chrX", "chrY")] = f[chrom %in% c("chrX", "chrY")] / 2
+  f
+}
+
+# Length-weighted median of cov_a + cov_b over autosomal segments with reads; NA when none
+cna_autosomal_median_coverage = function(seg) {
+  cov = seg$cov_a + seg$cov_b
+  ok = seg$chrom %in% paste0("chr", 1:22) & !is.na(cov) & cov > 0
+  if (!any(ok)) return(NA_real_)
+  cov = cov[ok]; len = pmax(0, seg$end[ok] - seg$start[ok] + 1)
+  o = order(cov)
+  cov[o][which(cumsum(len[o]) >= sum(len) / 2)[1]]
+}
+
+# The two rules, row by row (profile segments and Wakhan gene-file rows): "zero coverage" | "coverage" | NA.
+# Rows with NA coverage are never masked; the coverage rule needs purity, ploidy and `med`
+cna_mask_rows = function(chrom, total, cov_a, cov_b, purity, ploidy, med, sex = "female") {
+  mask = rep(NA_character_, length(total))
+  have = !is.na(cov_a) & !is.na(cov_b)
+  mask[have & cov_a == 0 & cov_b == 0] = "zero coverage"
+  if (is.na(purity) || is.na(ploidy) || is.na(med)) return(mask)
+  expected = cna_hd_expected_fraction(as.character(chrom), purity, ploidy, sex) * med
+  limit = pmax(CNA_HD_COVERAGE_TOLERANCE * expected, CNA_HD_MIN_FRACTION * med)
+  mask[is.na(mask) & total %in% 0 & have & cov_a + cov_b > limit] = "coverage"
+  mask
+}
+
+# list(mask = "zero coverage" | "coverage" | NA, applied, reason, median); the coverage test needs all four inputs
+cna_coverage_mask = function(seg, purity, ploidy, sex = "female") {
+  n = nrow(seg)
+  have_cov = all(c("cov_a", "cov_b") %in% names(seg)) && n > 0 &&
+             any(!is.na(seg$cov_a) & !is.na(seg$cov_b))
+  if (!have_cov)
+    return(list(mask = rep(NA_character_, n), applied = FALSE, reason = "no Wakhan coverage columns", median = NA_real_))
+  med = cna_autosomal_median_coverage(seg)
+  reason = if (is.na(purity)) "no purity" else if (is.na(ploidy)) "no ploidy" else
+           if (is.na(med)) "no autosomal median coverage" else NA_character_
+  list(mask = cna_mask_rows(seg$chrom, seg$total, seg$cov_a, seg$cov_b, purity, ploidy, med, sex),
+       applied = is.na(reason), reason = reason, median = med)
+}
+
+# The gene-level footnote's account of what cna_coverage_mask() masked in profile `wk`, or why it could not run
+cna_mask_note = function(wk, male = FALSE) {
+  f = function(x, d = 3) if (is.na(x)) "NA" else trimws(formatC(x, format = "fg", digits = d))
+  cc = wk$coverage_check
+  if (identical(cc$reason, "no Wakhan coverage columns"))
+    return(paste0("Neither coverage rule could be applied: the Wakhan profile has no coverage columns, so ",
+                  "segments without reads and state-0 segments are called on Wakhan's state alone."))
+  n0 = wk$n_zero_coverage; nc = wk$n_coverage_masked
+  zero = paste0(n0, " Wakhan segment", if (n0 == 1) "" else "s", " with no reads on either haplotype ",
+                if (n0 == 1) "is" else "are",
+                " no data, not copy number 0, whether or not over a centromere or other reference gap. ")
+  cov = if (isTRUE(cc$applied))
+    paste0(nc, " segment", if (nc == 1) "" else "s", " at state 0 ", if (nc == 1) "has" else "have",
+           " more than ", CNA_HD_COVERAGE_TOLERANCE, "× the coverage a clonal homozygous deletion leaves at purity ",
+           f(wk$purity), " and ploidy ", f(wk$ploidy), " — ",
+           f(100 * cna_hd_expected_fraction("chr1", wk$purity, wk$ploidy), 2),
+           "% of the autosomal median total coverage (", f(cc$median), "×)",
+           if (male) ", half that on chrX/chrY" else "", ", and at least ", 100 * CNA_HD_MIN_FRACTION,
+           "% of that median — and ", if (nc == 1) "is" else "are", " not called a deletion. ") else
+    paste0("The coverage check of state-0 segments was not applied (", cc$reason,
+           "): they are called on Wakhan's state alone. ")
+  paste0(zero, cov, "A gene on masked segments only reads “no segment”.")
 }
 
 # Genome-level metrics over the autosomes, as fractions of the autosomal length covered by
@@ -147,7 +217,8 @@ cna_genome_metrics = function(segments) {
              start = numeric(), end = numeric(), min_cn = numeric(), max_cn = numeric(),
              min_minor = numeric(), n_segments = integer(), call = character(),
              partial = logical(), loh = logical(), source = character(),
-             role = character(), expected = numeric(), span_from = character())
+             role = character(), expected = numeric(), span_from = character(),
+             call_seg_bp = numeric(), call_conf = numeric())
 }
 
 # Collapse per-segment calls to one gene call: most severe present, in CNA_CALL_LEVELS order
@@ -169,7 +240,9 @@ cna_gene_calls = function(segments, panels, ploidy, sex, source,
   no_coords = character(0)
   have_segs = !is.null(segments) && nrow(segments) > 0 && !is.na(ploidy)
   if (have_segs) {
-    segs = segments[!is.na(total), .(chrom, start, end, total, minor)]
+    segs = segments[!is.na(total), .(chrom, start, end, total, minor,
+                                     conf = if ("conf" %in% names(segments)) conf else NA_real_)]
+    segs[, seg_bp := end - start + 1]
     setkey(segs, chrom, start, end)
   }
   # Every embedded list's gene spans, for symbols another list leaves without coordinates
@@ -203,14 +276,18 @@ cna_gene_calls = function(segments, panels, ploidy, sex, source,
       agg = ov[, {
         ok = !is.na(total)
         calls = unique(seg_call[ok])
+        gcall = .cna_collapse_call(seg_call[ok])
+        carry = ok & seg_call %in% gcall
         list(min_cn = if (any(ok)) min(total[ok]) else NA_real_,
              max_cn = if (any(ok)) max(total[ok]) else NA_real_,
              min_minor = if (any(ok & !is.na(minor))) min(minor[ok], na.rm = TRUE) else NA_real_,
              n_segments = sum(ok),
-             call = .cna_collapse_call(seg_call[ok]),
+             call = gcall,
              partial = length(calls[!is.na(calls)]) > 1,
              loh = any(seg_loh[ok]),
-             expected = expected[1])
+             expected = expected[1],
+             call_seg_bp = if (any(carry)) sum(seg_bp[carry]) else NA_real_,
+             call_conf = if (any(carry & !is.na(conf))) min(conf[carry], na.rm = TRUE) else NA_real_)
       }, by = .(gene, chrom, start = gstart, end = gend, span_from = from)]
       agg[, `:=`(panel = nm, source = source)]
       out[[length(out) + 1L]] = agg
@@ -226,9 +303,12 @@ cna_gene_calls = function(segments, panels, ploidy, sex, source,
         cc = cna_call(w$total, w$minor, wakhan_ploidy, w$expected)
         out[[length(out) + 1L]] = data.table(
           gene = w$gene, chrom = w$chrom, start = w$start, end = w$end,
-          min_cn = w$total, max_cn = w$total, min_minor = w$minor, n_segments = 1L,
+          min_cn = w$total, max_cn = w$total, min_minor = w$minor,
+          n_segments = as.integer(!is.na(w$total)),
           call = cc$call, partial = FALSE, loh = cc$loh, expected = w$expected,
-          panel = nm, source = "wakhan-genes", span_from = "Wakhan segment")
+          panel = nm, source = "wakhan-genes", span_from = "Wakhan segment",
+          call_seg_bp = if ("seg_bp" %in% names(w)) w$seg_bp else NA_real_,
+          call_conf = if ("seg_conf" %in% names(w)) w$seg_conf else NA_real_)
       }
     }
   }
@@ -337,23 +417,45 @@ cna_parse = function(inputs, section_data, ctx) {
     seg = if (!is.null(p$bed_hp2)) parse_wakhan_hp_segments(p$bed, p$bed_hp2)
           else parse_wakhan_integer_profile(p$bed)
     if (is.null(seg) || nrow(seg) == 0) return(NULL)
-    # No reads on either haplotype over a reference gap (centromere, heterochromatin, acrocentric
-    # stalk) is no data, not CN 0: left out, so a gene there reads "no segment". Off the gaps a
-    # zero-coverage segment is kept: a clonal homozygous deletion has no reads either (DMD on
-    # COLO829-PB, which ASCAT also calls 0/0)
-    n_zero = 0L
-    if ("zero_coverage" %in% names(seg)) {
-      drop = cna_gap_segments(seg, ctx$cytobands)
-      n_zero = sum(drop)
-      seg = seg[!drop]
-      if (nrow(seg) == 0) return(NULL)
-    }
     r = sol_row(p$rank)
-    list(rank = p$rank,
-         purity = if (!is.null(r) && "cell_purity" %in% names(r)) as.numeric(r$cell_purity) else NA_real_,
-         ploidy = if (!is.null(r)) as.numeric(r$ploidy) else NA_real_,
+    purity = if (!is.null(r) && "cell_purity" %in% names(r)) as.numeric(r$cell_purity) else NA_real_
+    ploidy = if (!is.null(r)) as.numeric(r$ploidy) else NA_real_
+    m = cna_coverage_mask(seg, purity, ploidy, sex)
+    seg[, mask := m$mask]
+    seg[!is.na(mask), c("cn_a", "cn_b", "total", "minor") := NA_real_]
+    if (all(is.na(seg$total))) return(NULL)
+    wg = parse_wakhan_genes(p$genes, CNA_MAX_PLAUSIBLE_CN)
+    if (!is.null(wg) && nrow(wg$genes) > 0) {
+      # Wakhan copies a row's state from the segment at its start; own coverage 0/0 means no phased hets, not no reads
+      g = wg$genes
+      het = !(g$cov_a %in% 0 & g$cov_b %in% 0)
+      gm = !is.na(cna_mask_rows(g$chrom, g$total, ifelse(het, g$cov_a, NA_real_), ifelse(het, g$cov_b, NA_real_),
+                                purity, ploidy, m$median, sex))
+      if (any(!is.na(seg$mask))) {
+        ms = seg[!is.na(mask), .(chrom, start, end)]
+        setkey(ms, chrom, start, end)
+        gm[unique(foverlaps(g[, .(i = .I, chrom, start, end = start)], ms, nomatch = NULL)$i)] = TRUE
+      }
+      wg$genes[gm, c("hp1_state", "hp2_state", "total", "minor") := NA_real_]
+    }
+    if (!is.null(wg) && nrow(wg$genes) > 0) {
+      us = seg[!is.na(total), .(chrom, start, end, stotal = total, conf)]
+      setkey(us, chrom, start, end)
+      ov = foverlaps(wg$genes[, .(i = .I, chrom, start, end, total)], us, nomatch = NULL)
+      # The segments carrying the row's own state, else every segment under it
+      ov = ov[, if (any(stotal == total, na.rm = TRUE)) .SD[stotal %in% total] else .SD, by = i]
+      sup = ov[, .(seg_bp = sum(end - start + 1), seg_conf = if (all(is.na(conf))) NA_real_ else min(conf, na.rm = TRUE)), by = i]
+      wg$genes[, `:=`(seg_bp = NA_real_, seg_conf = NA_real_)]
+      wg$genes[sup$i, `:=`(seg_bp = sup$seg_bp, seg_conf = sup$seg_conf)]
+      wg$genes[is.na(total), `:=`(seg_bp = NA_real_, seg_conf = NA_real_)]
+    }
+    list(rank = p$rank, purity = purity, ploidy = ploidy,
          confidence = if (!is.null(r) && "confidence" %in% names(r)) as.numeric(r$confidence) else NA_real_,
-         path = p$bed, genes_path = p$genes, segments = seg, n_zero_coverage = n_zero)
+         path = p$bed, genes_path = p$genes, segments = seg,
+         wakhan_genes = wg,
+         n_zero_coverage = sum(seg$mask %in% "zero coverage"),
+         n_coverage_masked = sum(seg$mask %in% "coverage"),
+         coverage_check = m[c("applied", "reason", "median")])
   }))
   top = if (length(profiles) > 0) profiles[[1]] else NULL
 
@@ -363,8 +465,9 @@ cna_parse = function(inputs, section_data, ctx) {
   ascat_metrics = parse_ascat_metrics(inputs$ascat_metrics)
   savana = parse_savana_purity(inputs$savana_purity)
 
-  # Purity/ploidy of every source found
-  wk_pp = if (!is.null(solutions)) {
+  # Purity/ploidy of every source found; Wakhan's from the profile used, else its rank 1
+  wk_pp = if (!is.null(top) && !is.null(sol_row(top$rank))) list(purity = top$purity, ploidy = top$ploidy) else
+          if (!is.null(solutions)) {
     r = solutions[1]
     list(purity = if ("cell_purity" %in% names(r)) as.numeric(r$cell_purity) else NA_real_,
          ploidy = as.numeric(r$ploidy))
@@ -405,7 +508,7 @@ cna_parse = function(inputs, section_data, ctx) {
   genome$ascat_loh = if (!is.null(ascat_metrics)) ascat_metrics$loh else NA_real_
   genome$ascat_gi  = if (!is.null(ascat_metrics)) ascat_metrics$gi else NA_real_
 
-  wg = if (!is.null(top)) parse_wakhan_genes(top$genes_path, CNA_MAX_PLAUSIBLE_CN) else NULL
+  wg = if (!is.null(top)) top$wakhan_genes else NULL
   wakhan_genes = if (!is.null(wg)) wg$genes else NULL
   wk_ploidy = if (!is.null(top) && !is.na(top$ploidy)) top$ploidy else ploidy
 
@@ -445,7 +548,7 @@ cna_profile_plot = function(segments, chromosomes, chrom_lens, labels = c("HP1",
   if (length(chroms) == 0) return(NULL)
   lens = as.numeric(chrom_lens[chroms])
   off  = setNames(c(0, cumsum(lens)[-length(lens)]), chroms)
-  s = segments[chrom %in% chroms]
+  s = segments[chrom %in% chroms & !is.na(total)]
   if (nrow(s) == 0) return(NULL)
 
   dodge = 0.09
