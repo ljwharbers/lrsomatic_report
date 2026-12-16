@@ -485,6 +485,26 @@ test_that("fmt_int prints values past the 32-bit integer range", {
   expect_equal(fmt_int(bit64::as.integer64("3000000000")), "3,000,000,000")
 })
 
+test_that("dt_format_int separates thousands on display only, and skips absent columns", {
+  skip_if_not_installed("DT")
+  d = data.table(chrom = c("chr1", "chr2"), pos = c(1234567, 2e10), dp = c(40L, NA), ps = c(9876543L, 1L))
+  w = dt_format_int(DT::datatable(d, rownames = FALSE), c("pos", "dp", "absent"))
+  # the data stays numeric, so sort, filter and an "export" orthogonal see the number
+  expect_identical(w$x$data$pos, d$pos)
+  expect_identical(w$x$data$dp, d$dp)
+  defs = w$x$options$columnDefs
+  rendered = Filter(function(def) !is.null(def$render), defs)
+  expect_setequal(vapply(rendered, function(def) as.integer(def$targets), 1L), c(1L, 2L))
+  for (def in rendered) {
+    expect_match(def$render, "type !== 'display'", fixed = TRUE)
+    expect_match(def$render, 'formatRound(data, 0, 3, ",", ', fixed = TRUE)
+  }
+  # prepended, so these renders win over any later columnDef for the same column
+  expect_false(is.null(defs[[1]]$render))
+  expect_identical(dt_format_int(DT::datatable(d), "absent")$x$options$columnDefs,
+                   DT::datatable(d)$x$options$columnDefs)
+})
+
 test_that("js_num keeps 15 significant digits, never scientific or padded", {
   expect_equal(js_num(c(1, 2.5, 1e6, 248956422, 0.1 + 0.2, 1e-7, NA)),
                c("1", "2.5", "1000000", "248956422", "0.3", "0.0000001", "null"))

@@ -118,19 +118,21 @@ if (nrow(ss_all) > 0) {
            c("chrom", "n_sv", "n_del", "n_dup", "n_h2hinv", "n_t2tinv", "n_tra", "n_sv_incl_tra", "n_oscillating"),
            c("chromosome", "intra SVs", "DEL", "DUP", "h2hINV", "t2tINV", "TRA", "SVs incl. TRA", "oscillating CN (2 states)"),
            skip_absent = TRUE)
-  DT::datatable(
+  dt_format_int(DT::datatable(
     ss_all,
     rownames   = FALSE,
     filter     = "top",
     extensions = c("Buttons"),
     options    = list(
       dom        = "Bfrtip",
-      buttons    = c("copy", "csv"),
+      # Buttons export the "display" orthogonal by default, which would carry the separators
+      buttons    = list(list(extend = "copy", exportOptions = list(orthogonal = "export")),
+                        list(extend = "csv",  exportOptions = list(orthogonal = "export"))),
       scrollX    = TRUE,
       pageLength = 23,
       columnDefs = list(list(className = "dt-left", targets = "_all"))
     )
-  )
+  ), c("start", "end"))
 } else {
   section_notice("ShatterSeek output is empty.")
 }
