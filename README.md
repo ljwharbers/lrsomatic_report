@@ -223,6 +223,7 @@ From the gene-level calls of the copy-number section:
 | 1 | Amplification — not listed at all for a tumour suppressor |
 | 1 | Homozygous or deep deletion — tier 2 for an oncogene |
 | 3 | Either call in a **pseudoautosomal region** (reads from the chrX and chrY copies map to one of them, so a PAR gene can read CN 0 with nothing deleted) or at an **IG/TR locus** (physiologically rearranged and deleted in lymphocytes) |
+| 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one Wakhan bin), or the lowest Wakhan confidence among them is below **0.4**. ASCAT segments have no confidence and are judged on length only |
 
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
 Tier 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
@@ -237,13 +238,35 @@ genes on an embedded list.
 
 Segments come from Wakhan's rank-1 `integer_profile.bed` (haplotype-resolved) — or, for Wakhan
 builds that write none, its `bed_output/*_copynumbers_segments_HP_{1,2}.bed` pair — else ASCAT's
-`segments_raw.txt`. In the HP pair, a segment with no reads on either haplotype (median coverage
-0) that overlaps a reference gap band (centromere, heterochromatin, acrocentric stalk: `acen`,
-`gvar`, `stalk` in the cytobands) is no data rather than CN 0. It is left out, so a gene there
-reads "no segment", not a homozygous deletion. A zero-coverage segment off the gaps is kept: a
-clonal homozygous deletion has no reads either. The purity and ploidy used are those of the same source, so the thresholds
+`segments_raw.txt`. The best-ranked Wakhan solution with a readable profile is used, and the
+section names its rank. The purity and ploidy used are those of the same source, so the thresholds
 and the segments share one ploidy scale; every source found (Wakhan cell purity, ASCAT, SAVANA)
 is listed, because they can disagree.
+
+**Wakhan segments without copy-number support are masked** (ASCAT segments never are). A masked
+segment has no copy number at all — not in the gene calls, the genome-level WGD / LOH fractions,
+the estimated ploidy, the circos ring, the profile plot or the HMF calls — so a gene on masked
+segments only reads **no segment**, never a homozygous deletion:
+
+- **No reads on either haplotype** (median coverage 0 on both) is no data, wherever it is. These
+  are mostly centromeres, heterochromatin and acrocentric arms, where Wakhan writes state 0 for
+  lack of reads; a real clonal deletion cannot be told apart from them without reads either.
+- **State 0 with more coverage than a deletion can leave.** At purity *p* and ploidy *P*, a clonal
+  homozygous deletion keeps only the normal cells' reads: 2(1 − *p*) / (*p* × *P* + 2(1 − *p*)) of
+  the autosomal median total coverage (HP1 + HP2, length-weighted, over segments with reads), half
+  that on chrX/chrY in a male. A state-0 segment whose total coverage is more than **1.5×** that is
+  masked. At purity 1 the expected coverage is 0, so every covered state-0 segment is masked. The
+  check needs Wakhan's coverage columns, a purity, a ploidy and an autosomal median; without any of
+  them it is not applied, state-0 segments are called as before, and the footnote under the
+  gene-level table says so.
+
+The footnote also counts the segments masked each way. The 1.5× tolerance comes from the twelve
+COLO829 / CCS15 / HG008 cell-line runs (ONT and PacBio, paired and tumour-only): the CDKN2A/B
+deletion of CCS15 sits at 0.3–1.1× the expected coverage in all four of its runs, while state-0
+segments with plainly too much coverage — a 21 Mb chr4 "deletion" at 69 % of the median (1.7×), a
+chrY pericentromeric segment (4.5×), the CT47 segmental duplication on chrX (1.9×) — sit above
+1.5×. It does not help on a low-purity solution, where a deletion and a single-copy loss leave
+similar coverage.
 
 **Purity disagreement warning.** Only each caller's top solution is compared — Wakhan's rank 1
 (`solutions_ranks.tsv`, cell purity), ASCAT's fit (`purityploidy.txt`) and SAVANA's rank 1
@@ -343,8 +366,8 @@ SAGE's more sensitive calling tier, and it says nothing about actionability.
 over the gene's canonical exons, for genes with `reportDeletion` or `reportAmplification`:
 DEL = minimum total CN **< 0.5**; AMP = minimum total CN **> amplificationRatio × ploidy**
 (amplificationRatio from the panel, default **3**; halved on chrX in a male); PARTIAL_AMP = only
-the maximum exceeds it. Wakhan's zero-coverage segments over reference gaps are left out (see
-Copy number above), so a gene there is "uncovered" rather than deleted; the footnote lists uncovered genes per source, because an ASCAT
+the maximum exceeds it. Wakhan's masked segments (no reads, or state 0 with more coverage than a
+deletion leaves; see Copy-number calls above) are left out, so a gene there is "uncovered" rather than deleted; the footnote lists uncovered genes per source, because an ASCAT
 gap can hide a homozygous deletion. In addition, every **deletion called by an SV caller**
 (Severus DEL, SAVANA `+-` pair) that removes canonical exons of a `reportDeletion` gene is listed
 — whatever the copy number says, and possibly heterozygous, and however large (SAVANA's typed `+-`
@@ -468,6 +491,14 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
 > **Unreleased:**
+> - **Wakhan copy number needs coverage support** (#39). A Wakhan segment with no reads on either
+>   haplotype is no data everywhere — before, only over a reference gap band, and only in the
+>   `bed_output/` HP-pair layout: from `integer_profile.bed` it was always read as CN 0, which called
+>   NBEAP1, NOTCH2 and other pericentromeric genes homozygously deleted in every paired run. A
+>   state-0 segment with more than 1.5× the coverage a clonal deletion leaves at the solution's
+>   purity and ploidy is masked too. An amplification or deletion key finding on segments shorter
+>   than 50 kb or below Wakhan confidence 0.4 is tier 3. The gene-level footnote counts the masked
+>   segments and names the Wakhan rank used. See [Copy-number calls](#copy-number-calls).
 > - The small-variant and SV tables open **sorted by predicted pathogenicity** (see
 >   [Small-variant table](#small-variant-table) and [SV table](#sv-table)); they used to open in
 >   file order. The sidecar `*_small_variants.tsv.gz` has the same row order.
