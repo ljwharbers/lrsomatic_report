@@ -29,6 +29,7 @@ params:
   embed:         "slim" # --embed: "slim" embeds the relevant small-variant rows, "full" all
   embed_full_table: true # --embed-full-table: the sidecar's bytes go into the HTML too
   embed_full_table_max_mb: NULL # --embed-full-table-max-mb (NULL: FULL_TABLE_EMBED_MAX_MB)
+  png_quantise: true     # --png-quantise: embedded PNGs go through pngquant (R/utils.R)
   purity_spread_warn: NULL # --purity-spread-warn; NULL = PURITY_SPREAD_WARN (R/key_findings.R)
   hmf: NULL              # --hmf-*: named list of HMF resource paths; NULL = HMF section off
   sv_views: NULL         # --sv-views*: SV read views (R/sv_view.R); NULL = off
@@ -70,6 +71,8 @@ outputs = params$outputs
 sample_id = params$sample_id
 sample_dir = params$sample_dir
 embed = if (!is.null(params$embed)) as.character(params$embed) else "slim"
+png_quantise_reset(if (is.null(params$png_quantise)) TRUE else
+                     isTRUE(as.logical(unlist(params$png_quantise))))
 all_panels = if (!is.null(params$all_panels) && length(params$all_panels) > 0)
                params$all_panels else list()
 # Gene roles for the table columns: data.table(gene (upper), role code), curated lists first,
@@ -531,6 +534,11 @@ cat("</script>\n")
 {{< include sections/_hmf.qmd >}}
 
 {{< include sections/_qc.qmd >}}
+
+```{r png-quantise-log, include=FALSE}
+# After the last section, so after every embed_png(): one render-log line on the quantised PNGs
+png_quantise_log()
+```
 
 *Report generated `r format(Sys.time(), "%Y-%m-%d %H:%M")` · LRSomatic report v`r readLines(file.path(repo_dir, "VERSION"), warn = FALSE)[1]`*
 

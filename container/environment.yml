@@ -30,3 +30,5 @@ dependencies:
   - conda-forge::r-svglite
   - conda-forge::r-yaml
   - bioconda::samtools=1.21
+  # Palette quantisation of the embedded PNG figures (--png-quantise); figures stay as they are without it
+  - conda-forge::pngquant=3.0.*
