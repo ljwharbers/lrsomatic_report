@@ -88,6 +88,20 @@ test_that("the partner locus parses from all four ALT bracket forms, with or wit
   expect_equal(r$pos_b, 555L)
 })
 
+test_that("a partner contig whose name holds colons parses to its last colon", {
+  # HLA contigs (GRCh38 analysis set) are named like HLA-A*01:01:01:01
+  alts = c("N[HLA-A*01:01:01:01:2500[", "]HLA-A*01:01:01:01:2500]N",
+           "N]HLA-A*01:01:01:01:2500]", "[HLA-A*01:01:01:01:2500[N")
+  for (a in alts) {
+    v = write_severus_vcf(rec("chr6", 100L, "b1", a, "SVTYPE=BND"))
+    r = parse_severus_somatic_records(v)
+    unlink(v)
+    expect_equal(r$chrom_b, "chrHLA-A*01:01:01:01", info = a)
+    expect_equal(r$pos_b, 2500L, info = a)
+    expect_equal(r$svclass, "translocation", info = a)
+  }
+})
+
 test_that("a VCF with no END and a malformed BND ALT parses instead of erroring", {
   # No record carries END= or SVLEN=, and one ALT has no partner locus at all.
   v = write_severus_vcf(c(
@@ -155,8 +169,8 @@ write_vep_sv_vcf = function(records) {
   path
 }
 
-vep_rec = function(chrom, pos, id, alt, csq) {
-  paste(chrom, pos, id, "N", alt, "60.0", "PASS", paste0("SVTYPE=X;CSQ=", csq), sep = "\t")
+vep_rec = function(chrom, pos, id, alt, csq, filter = "PASS") {
+  paste(chrom, pos, id, "N", alt, "60.0", filter, paste0("SVTYPE=X;CSQ=", csq), sep = "\t")
 }
 
 test_that("the annotation join is keyed on record ID, not locus", {
@@ -183,6 +197,37 @@ test_that("the annotation join is keyed on record ID, not locus", {
   expect_equal(t[id == "severus_BND2_1", gene_b], "SIDEB")
   # ...and the higher-impact side supplies consequence/impact.
   expect_equal(t[id == "severus_BND2_1", impact], "HIGH")
+})
+
+test_that("two symbolic SVs at one position keep their own annotation", {
+  # Same CHROM/POS/REF/ALT, different IDs: collapsed as one variant, the second ID had no annotation
+  sv = write_severus_vcf(c(
+    rec("chr14", 106332593L, "severus_DEL1810", "<DEL>", "SVTYPE=DEL;END=106332924;SVLEN=331"),
+    rec("chr14", 106332593L, "severus_DEL1811", "<DEL>", "SVTYPE=DEL;END=106334119;SVLEN=1526")))
+  vep = write_vep_sv_vcf(c(
+    vep_rec("chr14", 106332593L, "severus_DEL1810", "<DEL>", "deletion|downstream_gene_variant|MODIFIER|IGHV3-30|E1"),
+    vep_rec("chr14", 106332593L, "severus_DEL1811", "<DEL>", "deletion|feature_truncation|HIGH|IGHV3-32|E2")))
+  on.exit(unlink(c(sv, vep)))
+
+  t = build_sv_table_from_vep(sv, vep)
+  setkey(t, id)
+  expect_equal(t["severus_DEL1810"]$gene_a, "IGHV3-30")
+  expect_equal(t["severus_DEL1810"]$impact, "MODIFIER")
+  expect_equal(t["severus_DEL1811"]$gene_a, "IGHV3-32")
+  expect_equal(t["severus_DEL1811"]$impact, "HIGH")
+  expect_equal(t["severus_DEL1811"]$consequence, "feature_truncation")
+  # The coverage footnote counts both as annotated
+  expect_equal(attr(t, "n_annotated"), 2L)
+})
+
+test_that("the locus fallback still reads one record per locus", {
+  # No ID overlaps, so the join falls back to the locus; that path keeps its old reading
+  sv = write_severus_vcf(rec("chr1", 5000L, "caller_DEL1", "<DEL>", "SVTYPE=DEL;END=9000;SVLEN=4000"))
+  vep = write_vep_sv_vcf(c(
+    vep_rec("chr1", 5000L, "other_A", "<DEL>", "deletion|feature_truncation|HIGH|GENEA|E1"),
+    vep_rec("chr1", 5000L, "other_B", "<DEL>", "deletion|feature_truncation|HIGH|GENEB|E2")))
+  on.exit(unlink(c(sv, vep)))
+  expect_equal(build_sv_table_from_vep(sv, vep)$gene_a, "GENEA")
 })
 
 test_that("a missing SV VEP VCF leaves the gene columns empty but keeps every SV", {
@@ -426,6 +471,27 @@ test_that("a non-PASS record is dropped unless rescued, mate pairs as one", {
   r2 = parse_severus_somatic_records(v2)
   expect_equal(nrow(r2), 0L)
   expect_equal(attr(r2, "n_failed"), 1L)
+})
+
+test_that("a whitelist-rescued SV that failed a filter still gets its VEP genes", {
+  sv = write_severus_vcf(c(
+    frec("ok",   "PASS",      "SVTYPE=DEL;END=900;SVLEN=800"),
+    frec("kept", "FAIL_VNTR", "SVTYPE=DEL;END=3900;SVLEN=800;WL_RESCUE=WHITELIST", pos = 3100)))
+  vep = write_vep_sv_vcf(c(
+    vep_rec("chr1", 100L,  "ok",   "<DEL>", "deletion|feature_truncation|HIGH|GENEOK|E1"),
+    vep_rec("chr1", 3100L, "kept", "<DEL>", "deletion|feature_truncation|HIGH|GENEKEPT|E2",
+            filter = "FAIL_VNTR"),
+    # A failed record the SV table did not keep has nothing to join to
+    vep_rec("chr1", 5100L, "gone", "<DEL>", "deletion|feature_truncation|HIGH|GENEGONE|E3",
+            filter = "FAIL_LOWSUPP")))
+  on.exit(unlink(c(sv, vep)))
+
+  t = build_sv_table_from_vep(sv, vep)
+  setkey(t, id)
+  expect_equal(t["ok"]$gene_a, "GENEOK")
+  expect_equal(t["kept"]$gene_a, "GENEKEPT")
+  expect_false("GENEGONE" %in% c(t$gene_a, t$gene_b))
+  expect_equal(attr(t, "n_annotated"), 2L)
 })
 
 test_that("both SV table builders return exactly the shared column contract", {

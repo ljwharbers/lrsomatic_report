@@ -273,7 +273,8 @@ parse_vep_text = function(vep_file) {
 }
 
 # Parse a VCF with VEP CSQ annotation; same column contract as parse_vep_text()
-parse_vep_vcf = function(vep_file) {
+# `sv = TRUE` (build_sv_table_from_vep()): every FILTER kept, collapsed per ID, as two symbolic SVs can share CHROM/POS/REF/ALT
+parse_vep_vcf = function(vep_file, sv = FALSE) {
   if (is.null(vep_file) || !file.exists(vep_file)) return(NULL)
 
   # Skip header to #CHROM, capturing the CSQ field order (the last CSQ line's) and whether a CALLER tag exists
@@ -306,7 +307,7 @@ parse_vep_vcf = function(vep_file) {
   if (is.null(dt) || nrow(dt) == 0) return(NULL)
 
   # Drop records the callers themselves rejected (RefCall / LowQual / GERMLINE).
-  dt = dt[FILTER %in% c("PASS", ".")]
+  if (!sv) dt = dt[FILTER %in% c("PASS", ".")]
   if (nrow(dt) == 0) return(NULL)
 
   # Fixed-string splits: much faster than sub() over millions of rows
@@ -326,7 +327,7 @@ parse_vep_vcf = function(vep_file) {
   # Collapse multi-caller duplicates to one row per variant before CSQ expansion; ID rides along for the SV join
   dt = dt[, .(CSQ = CSQ[1], id = ID[1],
               caller = paste(sort(unique(caller)), collapse = ",")),
-          by = .(CHROM, POS, REF, ALT)]
+          by = c("CHROM", "POS", "REF", "ALT", if (sv) "ID")]
   dt[id == ".", id := NA_character_]
 
   # One row per gene/transcript annotation (comma-separated CSQ entries)

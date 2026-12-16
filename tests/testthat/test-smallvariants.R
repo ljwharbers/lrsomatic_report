@@ -830,3 +830,21 @@ test_that("the somatic-caller filter on a CSQ VCF ignores the CALLER tag's case"
   expect_equal(v$symbol, c("TP53", "KRAS"))
   expect_equal(v$caller, c("ClairS", "DeepSomatic"))   # stored as written; only the test ignores case
 })
+
+test_that("small variants collapse callers per allele and drop non-PASS, whatever the IDs", {
+  head = paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO"), collapse = "\t")
+  rec = function(pos, id, filter, caller, csq)
+    paste(c("chr1", pos, id, "A", "G", ".", filter, paste0("CALLER=", caller, ";CSQ=", csq)), collapse = "\t")
+  f = write_gz(c(
+    "##fileformat=VCFv4.2",
+    "##INFO=<ID=CALLER,Number=1,Type=String,Description=\"Caller\">",
+    paste0("##INFO=<ID=CSQ,Number=.,Type=String,Description=\"Format: ", csq_base, "\">"),
+    head,
+    rec("100", "clairs_1", "PASS",    "clairs",      "G|missense_variant|MODERATE|TP53|E1"),
+    rec("100", "ds_1",     "PASS",    "deepsomatic", "G|missense_variant|MODERATE|TP53|E1"),
+    rec("200", "clairs_2", "LowQual", "clairs",      "G|missense_variant|MODERATE|KRAS|E2")))
+  v = parse_vep_vcf(f)
+  expect_equal(nrow(v), 1L)
+  expect_equal(v$id, "clairs_1")
+  expect_equal(v$caller, "clairs,deepsomatic")
+})
