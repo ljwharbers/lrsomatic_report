@@ -440,14 +440,17 @@ hmf_small_variants = function(vep_data, variant_table, res) {
 # PURPLE's gene calls from one segment set: min/max total CN over the canonical exons of every
 # panel gene flagged for amplification or deletion. Wakhan segments cna_parse() masked (zero
 # coverage, or state 0 with more coverage than a deletion leaves: cna_coverage_mask()) have total
-# NA and are skipped here, so a gene inside one reads as uncovered
+# NA and are skipped here, so a gene inside one reads as uncovered. call_seg_bp / call_conf: total
+# length and lowest confidence of the segments carrying the call (key-findings tier gate)
 hmf_cn_calls = function(segments, ploidy, label, res, sex = "female") {
   panel = res$panel[(report_amplification | report_deletion) & !is.na(gene_id)]
   ex = res$ensembl$exons[gene %in% panel$gene]
   if (is.null(segments) || nrow(segments) == 0 || nrow(ex) == 0) return(NULL)
   seg = copy(segments)
   seg = seg[!is.na(total), .(chrom = ensure_chr_prefix(chrom), start = as.integer(start),
-                            end = as.integer(end), total = as.numeric(total))]
+                            end = as.integer(end), total = as.numeric(total),
+                            conf = if ("conf" %in% names(seg)) as.numeric(conf) else NA_real_,
+                            seg_id = .I)]
   setkey(seg, chrom, start, end)
   e = ex[, .(gene, chrom, start, end)]
   hit = foverlaps(e, seg, by.x = c("chrom", "start", "end"), nomatch = NULL)
@@ -470,6 +473,11 @@ hmf_cn_calls = function(segments, ploidy, label, res, sex = "female") {
     report_amplification & !is.na(threshold) & !is.na(min_cn) & min_cn > threshold,  "AMP",
     report_amplification & !is.na(threshold) & !is.na(max_cn) & max_cn > threshold,  "PARTIAL_AMP",
     default = NA_character_)]
+  sup = merge(hit, g[!is.na(call), .(gene, call, threshold)], by = "gene")
+  sup = unique(sup[fifelse(call == "DEL", total < HMF_DEL_MAX_CN, total > threshold)], by = c("gene", "seg_id"))
+  sup = sup[, .(call_seg_bp = as.numeric(sum(end - start + 1L)),
+                call_conf = if (all(is.na(conf))) NA_real_ else min(conf, na.rm = TRUE)), by = gene]
+  g = merge(g, sup, by = "gene", all.x = TRUE)
   g[, `:=`(source = label, ploidy = ploidy)]
   g[]
 }
@@ -518,7 +526,8 @@ hmf_copy_number = function(cna, sv_table, res, sex = "female") {
   empty = data.table(gene = character(), chrom = character(), start = integer(), end = integer(),
                      source = character(), call = character(), min_cn = numeric(),
                      max_cn = numeric(), threshold = numeric(), coverage = numeric(),
-                     note = character(), role = character(), sv_size = numeric())
+                     note = character(), role = character(), sv_size = numeric(),
+                     call_seg_bp = numeric(), call_conf = numeric())
   per = list()
   if (!is.null(cna)) {
     # profiles[[1]] is the profile the CN section used, whatever its rank
@@ -536,13 +545,14 @@ hmf_copy_number = function(cna, sv_table, res, sex = "female") {
   rows = rbindlist(lapply(per, function(g) g[!is.na(call), .(gene, chrom, start, end, source, call,
     min_cn, max_cn, threshold, coverage,
     note = fifelse(coverage < 1, paste0(round(100 * coverage), "% of exonic bp covered"), ""),
-    role)]), fill = TRUE)
+    role, call_seg_bp, call_conf)]), fill = TRUE)
   svd = hmf_sv_deletions(sv_table, res)
   if (!is.null(svd))
     rows = rbind(rows, svd[, .(gene, chrom, start, end, source, call, min_cn = NA_real_,
                                max_cn = NA_real_, threshold = NA_real_, coverage = NA_real_,
                                note, role, sv_size = as.numeric(sv_end - sv_start + 1))], fill = TRUE)
-  if (nrow(rows) > 0 && !"sv_size" %in% names(rows)) rows[, sv_size := NA_real_]
+  if (nrow(rows) > 0) for (k in c("sv_size", "call_seg_bp", "call_conf"))
+    if (!k %in% names(rows)) rows[, (k) := NA_real_]
   out = if (nrow(rows) > 0) rows else empty
   if (nrow(out) > 0) {
     src_rank = function(x) fifelse(x == "Wakhan", 1L, fifelse(x == "ASCAT", 2L, 3L))
