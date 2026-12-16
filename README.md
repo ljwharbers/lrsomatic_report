@@ -491,6 +491,12 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   button column out.
 > - Gene-level copy number: the call `loss` is labelled **heterozygous loss**, and a note under
 >   the table says how a gene gets its call (any segment overlapping its span by at least 1 bp).
+> - Small variants: a germline or rejected record at the same position as a somatic call no
+>   longer supplies its **VAF, depth, genotype or phase set** (see
+>   [Expected input layout](#expected-input-layout)); on the cell-line test runs that was up to
+>   2,058 calls per sample. Reading only those records also makes the render about a minute
+>   and a half faster and several GB lighter on a merged VCF. A VCF sample named like
+>   `P1_normal` is now recognised as the normal.
 >
 > **Changed in 2.3.0:**
 > - Optional **HMF driver annotation** section (`--hmf-driver-panel`, `--hmf-ensembl-data-dir`,
@@ -1198,6 +1204,13 @@ run or not found.
 
 **Small variants come from the VEP annotation only.** `*_SOMATIC_VEP.vcf.gz` defines the
 variant set; VAF, depth, genotype and phase set are joined from the VCF that VEP annotated.
+When that VCF is a merged one (it declares `INFO/CALLER`), only its records the VEP side keeps
+are read: `FILTER` `PASS` or `.`, from a somatic caller. Germline (DeepVariant, Clair3) and
+rejected records at the same position can therefore no longer supply a somatic variant's values.
+If two somatic callers still report one variant, ClairS's record is used, then DeepSomatic's.
+In a VCF with several samples, the one named for the report is read; otherwise the first whose
+name does not mark it as the normal (`normal`, `blood`, `germline` or `ref` at the start of the
+name or as a `_`/`-`/`.`-separated part of it, as in `P1_normal`), and the footnote names it.
 DeepSomatic writes the genotype `1/1` on every somatic call by convention, so the genotype of a
 DeepSomatic call (by `INFO/CALLER`, or a VCF with a DeepVariant header and no other caller's
 `##source`) is left blank, and the footnote says those calls carry no phase set. Runs predating `variants/phased/` yield VAF and depth but no phase set. If none is found the
