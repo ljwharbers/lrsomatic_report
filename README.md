@@ -264,6 +264,14 @@ segments only reads **no segment**, never a homozygous deletion:
   under the gene-level table says so. Without coverage columns neither rule can run, and the
   footnote says that instead of counting zero segments without reads.
 
+A row of Wakhan's per-gene file is masked the same way. Wakhan copies each row's state from the
+segment holding the row's start, so the row is masked when that segment is; a row that only runs
+on into a masked segment keeps its call, as a gene with coordinates over the same span does. A
+state-0 row is also held to the coverage rule on its own coverage (`actual_coverage_hp1` +
+`actual_coverage_hp2`, Wakhan's mean allele depth at the phased heterozygous SNPs in the gene).
+That coverage is 0 where the gene has no phased heterozygous SNP, not where it has no reads, so a
+0 there masks nothing.
+
 The footnote also counts the segments masked each way. The 1.5× tolerance comes from the twelve
 COLO829 / CCS15 / HG008 cell-line runs (ONT and PacBio, paired and tumour-only): the CDKN2A/B
 deletion of CCS15 sits at 0.3–1.1× the expected coverage in all four of its runs, and state-0
@@ -519,7 +527,8 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   state-0 segment with more than 1.5× the coverage a clonal deletion leaves at the solution's
 >   purity and ploidy, and more than 10 % of the median, is masked too. An amplification or deletion key finding on segments shorter
 >   than 50 kb or below Wakhan confidence 0.4 is tier 3. The gene-level footnote counts the masked
->   segments and names the Wakhan rank used. See [Copy-number calls](#copy-number-calls).
+>   segments and names the Wakhan rank used, as does the genome zoom's note. A row of Wakhan's per-gene
+>   file is masked with the segment at its start, or on its own coverage. See [Copy-number calls](#copy-number-calls).
 > - The small-variant and SV tables open **sorted by predicted pathogenicity** (see
 >   [Small-variant table](#small-variant-table) and [SV table](#sv-table)); they used to open in
 >   file order. The sidecar `*_small_variants.tsv.gz` has the same row order.
@@ -821,7 +830,7 @@ The tracks, top to bottom:
 | Genes | The genes of the ticked gene lists, or of every embedded list when none is ticked, plus genes typed under Custom… that an embedded list places (a typed gene on no list has no position in the report, and the notes under the panel name it); **bold** for a tier 1–2 key finding of the ticked lists (none is bold with no list ticked). A name that does not fit keeps its box | The lists' own coordinates (every row, whatever `applies_to`), and the circos label positions for key-finding genes on no list |
 | SNV density | Somatic single-nucleotide variants per **100 kb** bin, shown per Mb, the axis scaled to the densest bin in view; below a 2 Mb view the note calls the bins coarse | The same SNVs as the ring's 1 Mb density |
 | SVs | One lane per type (INS, DEL, INV, DUP), then a junction lane: a breakend pair on this chromosome is an arc, one to another chromosome a stub naming it; a stub to a contig the circos does not plot is dashed and not clickable. Each junction is listed under both of its chromosomes | The same SV caller and calls as the circos SV ring and links (Severus when it has calls, else SAVANA; whitelist-rescued calls are left out, as on the ring) |
-| Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (the Wakhan rank used, normally 1, else ASCAT, named in the note), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
+| Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (the Wakhan rank used, normally 1, else ASCAT; the note names the source and the Wakhan rank), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
 
 Notes under the panel say which tracks are absent and why. The zoom needs a browser with
 `DecompressionStream` (current Chrome, Edge, Firefox and Safari); an older one shows a message in

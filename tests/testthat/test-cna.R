@@ -663,7 +663,7 @@ test_that("the gene calls carry the length and lowest confidence of the segments
   expect_equal(a$call_seg_bp, c(2e6, 2e6))
 })
 
-test_that("a masked segment also masks Wakhan's per-gene file over it", {
+test_that("a per-gene file row starting in a zero-coverage segment is masked", {
   d = make_sample_dir("staged", ascat = FALSE, savana = FALSE)
   write_staged_profile(d, c("chr1\t0\t999999\t13\t1\t0.9\t13\t1\t0.9",
                             "chr2\t0\t29999\t40\t3\t0.2\t40\t3\t0.9",
@@ -685,6 +685,71 @@ test_that("a masked segment also masks Wakhan's per-gene file over it", {
   kf = kf_cna_rows(x, data.table(gene = character(), role = character()), "hg38")
   expect_equal(kf[gene == "AMPG"]$tier, 3L)
   expect_match(kf[gene == "AMPG"]$evidence, "confidence 0.2", fixed = TRUE)
+})
+
+# Wakhan's per-gene file with columns `cols` and rows `rows`, over the staged fixture's link
+write_staged_genes = function(d, rows, cols = c("actual_coverage_hp1", "actual_coverage_hp2",
+                                                  "adjusted_coverage_hp1", "adjusted_coverage_hp2")) {
+  f = file.path(d, "wakhan", "solution_rank_1", "genes", "genes_copynumber_states.bed")
+  unlink(f)
+  writeLines(c(paste(c("#chr", "start", "end", "gene", cols, "hp1_state", "hp2_state"), collapse = "\t"), rows), f)
+}
+
+test_that("a per-gene file row is masked with the segment at its start, or on its own coverage", {
+  d = make_sample_dir("staged", ascat = FALSE, savana = FALSE)
+  write_staged_profile(d, c("chr1\t0\t999999\t13\t1\t0.9\t13\t1\t0.9",
+                            "chr6\t0\t499999\t13\t1\t0.9\t13\t1\t0.9",
+                            "chr6\t500000\t999999\t0\t0\t0.9\t0\t0\t0.9",
+                            "chr6\t1000000\t1999999\t13\t1\t0.9\t13\t1\t0.9",
+                            "chr8\t0\t999999\t5\t0\t0.9\t5\t0\t0.9"))
+  # Wakhan's writer: each row's state is the state of the segment holding its start
+  write_staged_genes(d, c("chr6\t400000\t600000\tPARTG\t13\t13\t13\t13\t1\t1",
+                          "chr6\t900000\t1100000\tSTARTM\t0\t0\t0\t0\t0\t0",
+                          "chr8\t100\t200\tNEARG\t12\t12\t0\t0\t0\t0",
+                          "chr8\t300\t400\tHDG\t5\t5\t0\t0\t0\t0",
+                          "chr8\t500\t600\tNOHET\t0\t0\t0\t0\t0\t0",
+                          "chr1\t100\t200\tONNEUT\t12\t12\t13\t13\t0\t0"))
+  p = list(p = fake_panel(c("PARTC", "PARTG", "STARTM", "NEARG", "HDG", "NOHET", "ONNEUT"), "chr6", 400000, 600000, "PARTC"))
+  g = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(panels = p))$genes; setkey(g, gene)
+  # Running on into a zero-coverage segment: still called, as the coordinate gene over the same span is
+  expect_equal(g["PARTC"]$call, "neutral")
+  expect_equal(g["PARTG"]$call, g["PARTC"]$call)
+  # Starting in it: the row's state is that segment's, so no call (never a homozygous deletion)
+  expect_true(is.na(g["STARTM"]$call)); expect_equal(g["STARTM"]$n_segments, 0L)
+  # State 0 on a kept state-0 segment: own coverage 24 of a median 26 is no deletion (limit 16.7), 10 is
+  expect_true(is.na(g["NEARG"]$call)); expect_equal(g["NEARG"]$n_segments, 0L)
+  expect_equal(g["HDG"]$call, "homozygous deletion")
+  # Own coverage 0/0 is no phased hets, not no reads
+  expect_equal(g["NOHET"]$call, "homozygous deletion")
+  # The coverage rule reads the row's own coverage whatever the segment's state
+  expect_true(is.na(g["ONNEUT"]$call))
+  # Without coverage columns the coverage rule cannot fire; the start segment still masks
+  write_staged_genes(d, c("chr6\t400000\t600000\tPARTG\t1\t1", "chr6\t900000\t1100000\tSTARTM\t0\t0",
+                          "chr8\t100\t200\tNEARG\t0\t0"), cols = character())
+  p = list(p = fake_panel(c("PARTG", "STARTM", "NEARG")))
+  g = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(panels = p))$genes; setkey(g, gene)
+  expect_equal(g["PARTG"]$call, "neutral")
+  expect_true(is.na(g["STARTM"]$call))
+  expect_equal(g["NEARG"]$call, "homozygous deletion")
+})
+
+test_that("a male's PAR gene-file row is two-copy for the coverage rule and is never LOH", {
+  d = make_sample_dir("staged", ascat = FALSE, savana = FALSE)
+  # Median 26; T2T PAR1 ends at 2,394,410. Clonal-HD limit 16.7 as an autosome, 8.3 on a male's X
+  write_staged_profile(d, c("chr1\t0\t999999\t13\t1\t0.9\t13\t1\t0.9",
+                            "chrX\t0\t999999\t13\t1\t0.9\t13\t0\t0.9",
+                            "chrX\t10000000\t10999999\t13\t1\t0.9\t13\t0\t0.9"))
+  write_staged_genes(d, c("chrX\t100000\t200000\tPARGF\t5\t5\t0\t0\t0\t0",
+                          "chrX\t10100000\t10200000\tXGF\t5\t5\t0\t0\t0\t0",
+                          "chrX\t300000\t400000\tPARLOH\t13\t13\t0\t0\t1\t0"))
+  p = list(p = fake_panel(c("PARGF", "XGF", "PARLOH")))
+  m = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(sex = "male", panels = p))$genes; setkey(m, gene)
+  expect_equal(m["PARGF"]$call, "homozygous deletion")       # 10 <= 16.7: two copies in a PAR
+  expect_true(is.na(m["XGF"]$call))                           # 10 > 8.3: masked
+  expect_equal(m["PARLOH"]$call, "loss"); expect_false(m["PARLOH"]$loh)
+  f = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(sex = "female", panels = p))$genes; setkey(f, gene)
+  expect_equal(f["XGF"]$call, "homozygous deletion")
+  expect_equal(f["PARLOH"]$call, "loss"); expect_true(f["PARLOH"]$loh)
 })
 
 test_that("near purity 1 a state-0 segment keeps a floor of residual reads (CNA_HD_MIN_FRACTION)", {

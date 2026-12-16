@@ -4,7 +4,8 @@
 //
 // Inlined at the end of templates/per_sample.qmd after circos_drivers.js; reads what R/genome_zoom.R emits:
 //   window.GENOME_ZOOM   {v: 1, geom: {width, height, cx, cy, r_outer, r_inner}, sectors: [sector], bin,
-//                        cn: {source, capped} | null}
+//                        cn: {source, capped, rank} | null}   rank: the Wakhan profile drawn; absent for ASCAT
+//                                                             and in reports from before it was added
 //                        sector = [chrom, startDeg, endDeg, x0, x1]: circlize's degrees (counter-clockwise
 //                        from 3 o'clock, start > end) at the ends of the chromosome's x-range
 //   #genome-zoom-data    inert base64 of one zlib-deflated JSON blob (R's memCompress(type = "gzip"))
@@ -37,7 +38,7 @@
   var COARSE_SPAN = 2e6;                  // below this the 100 kb density bins are called coarse
   var STAINS = ["gneg", "gpos25", "gpos50", "gpos75", "gpos100", "acen", "gvar", "stalk"];
   var SV_NAMES = { INS: "insertion", DEL: "deletion", INV: "inversion", DUP: "duplication" };
-  var CN_SOURCES = { wakhan: "Wakhan rank-1 haplotype-resolved segments", ascat: "ASCAT allele-specific segments" };
+  var CN_SOURCES = { wakhan: "Wakhan haplotype-resolved segments", ascat: "ASCAT allele-specific segments" };
 
   function esc(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -204,6 +205,12 @@
     return Math.min(CN_CEIL, Math.ceil(m));
   }
 
+  // The blob's cn with the index's Wakhan rank, when the index has one
+  function zoomCn(blobCn, indexCn) {
+    if (!blobCn || !indexCn || indexCn.rank == null) return blobCn;
+    return { source: blobCn.source, capped: blobCn.capped, rank: indexCn.rank };
+  }
+
   function viewNotes(chr, view, opts) {
     opts = opts || {};
     var t = opts.tracks || {}, out = [], span = view.end - view.start, b = chr.b || 1e5;
@@ -221,7 +228,8 @@
     else out.push("No structural-variant calls were found, so there are no SV tracks.");
     var cn = opts.cn || {};
     if (t.cn !== false) {
-      var src = CN_SOURCES[cn.source] || cn.source || "copy-number segments";
+      var src = cn.source === "wakhan" && cn.rank != null ? "Wakhan rank-" + cn.rank + " haplotype-resolved segments"
+        : CN_SOURCES[cn.source] || cn.source || "copy-number segments";
       out.push(cn.capped
         ? "Copy number: " + src + ", capped at 4 as on the ring (the uncapped values were not available)."
         : "Copy number: " + src + ", uncapped (the ring caps at 4); values above " + CN_CEIL + " are drawn at " + CN_CEIL + " and marked.");
@@ -488,7 +496,7 @@
   var api = { renderSvg: renderSvg, sectorAt: sectorAt, ringPoint: ringPoint, thetaToPos: thetaToPos, posToTheta: posToTheta,
               annularPath: annularPath, brushToRange: brushToRange, zoomOut: zoomOut, zoomIn: zoomIn, fitRange: fitRange,
               wholeChrom: wholeChrom, visibleGenes: visibleGenes, unplacedGenes: unplacedGenes, placeGeneLabels: placeGeneLabels,
-              viewNotes: viewNotes, viewTitle: viewTitle, cnTop: cnTop, tickStep: tickStep, tickLabel: tickLabel, fmtBp: fmtBp,
+              viewNotes: viewNotes, zoomCn: zoomCn, viewTitle: viewTitle, cnTop: cnTop, tickStep: tickStep, tickLabel: tickLabel, fmtBp: fmtBp,
               blobSupported: blobSupported, MIN_SPAN: MIN_SPAN, DRAG_PX: DRAG_PX, CN_CEIL: CN_CEIL, SV_TYPES: SV_TYPES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.genomeZoom = api;
@@ -706,7 +714,7 @@
     ui.whole.disabled = whole;
     ui.notes.textContent = "";
     var un = unplacedGenes(state.blob.chroms, (state.panels || {}).customGenes);
-    viewNotes(c, v, { tracks: state.blob.tracks, cn: state.blob.cn, unplaced: un }).forEach(function (n) { h("p", null, ui.notes, n); });
+    viewNotes(c, v, { tracks: state.blob.tracks, cn: zoomCn(state.blob.cn, Z.cn), unplaced: un }).forEach(function (n) { h("p", null, ui.notes, n); });
     keepFocus(was);
   }
   // The panel sits under a tall figure: bring it into view when it opens, or when it is off screen

@@ -91,6 +91,18 @@ test_that("copy number is uncapped from the CN section, capped and flagged from 
   expect_match(genome_zoom_json(gz_build()), '"cn":{"source":"wakhan","capped":false}', fixed = TRUE)
 })
 
+test_that("the index names the Wakhan rank the ring drew; the blob does not", {
+  cc = circos_cn_segments(c(gz_cna, list(profiles = list(list(rank = 2L)))), NULL)
+  expect_equal(cc$rank, 2L)
+  geom = list(width = 576, height = 576, cx = 288, cy = 288, r_outer = 250.5, r_inner = 115.25)
+  Z = build_genome_zoom(list(geometry = geom, sectors = gz_sectors), gz_lens, circos_cn = cc)
+  expect_true(endsWith(Z$index, 'cn:{source:"wakhan",capped:false,rank:2}}'))
+  expect_match(genome_zoom_json(Z$data), '"cn":{"source":"wakhan","capped":false}', fixed = TRUE)
+  ascat = data.table(chr = "chr1", startpos = 1, endpos = 100, major_cn = 4, minor_cn = 1, total_cn = 4)
+  Z = build_genome_zoom(list(geometry = geom, sectors = gz_sectors), gz_lens, circos_cn = circos_cn_segments(NULL, ascat))
+  expect_true(endsWith(Z$index, 'cn:{source:"ascat",capped:true}}'))
+})
+
 test_that("genes: every list's genes with their lists, plus key-finding loci on no list", {
   g = genome_zoom_genes(gz_panels, gz_loci)
   expect_equal(g$lists, c("lymphoid", "sarcoma"))
