@@ -65,6 +65,7 @@ source(file.path(repo_dir, "R/key_findings.R"))
 source(file.path(repo_dir, "R/hmf.R"))
 source(file.path(repo_dir, "R/pileup.R"))
 source(file.path(repo_dir, "R/sv_view.R"))
+source(file.path(repo_dir, "R/genome_zoom.R"))
 
 outputs = params$outputs
 sample_id = params$sample_id
@@ -236,6 +237,11 @@ tryCatch({
   message("Circos plot failed: ", e$message)
   circos_tmp <<- NULL
 })
+# The circos zoom (R/genome_zoom.R), from the objects the ring was just drawn from; NULL without a circos
+GENOME_ZOOM = tryCatch(
+  build_genome_zoom(circos_res, chrom_lens, cytobands, snv_circos, SECTION_DATA$sv$circos,
+                    SECTION_DATA$cna, circos_cn, all_panels, circos_loci),
+  error = function(e) { message("Circos zoom left out: ", conditionMessage(e)); NULL })
 ```
 
 ```{r panel-js-data, results='asis'}
@@ -656,4 +662,9 @@ inline_js(file.path(params$repo_dir, "assets/js/sv_view.js"))
 ```{r circos-drivers-js, results='asis'}
 # Circos driver labels, inlined after key_findings.js: it reuses window.keyFindings.kfRowMatches
 inline_js(file.path(params$repo_dir, "assets/js/circos_drivers.js"))
+```
+
+```{r genome-zoom-js, results='asis', eval=!is.null(GENOME_ZOOM)}
+# Circos zoom, after circos_drivers.js: it emphasises the genes those labels would name
+inline_js(file.path(params$repo_dir, "assets/js/genome_zoom.js"))
 ```

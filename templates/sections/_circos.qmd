@@ -58,16 +58,22 @@ if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
     "};"))) else NULL
   # No viewBox in the markup: circos_drivers.js sets it from geom (Quarto lowercases
   # attributes on markup it processes, and an SVG `viewbox` is ignored)
+  # The zoom's hit targets (assets/js/genome_zoom.js) sit under the labels, in their own overlay:
+  # circos_drivers.js empties its overlay on every redraw
+  has_zoom = !is.null(GENOME_ZOOM)
   plate = tags$div(class = "circos-plate",
     tags$img(src = paste0("data:image/svg+xml;base64,", img_b64), alt = "Genome circos plot"),
+    if (has_zoom) tags$svg(class = "circos-zoom-hits", role = "group", `aria-label` = "Chromosomes of the circos"),
     if (has_labels) tags$svg(class = "circos-drivers", `aria-hidden` = "true")
   )
 
   # Plate and legend side by side (.circos-figure grid); the track order is the caption
-  tags$div(class = "circos-figure",
+  figure = tags$div(class = "circos-figure",
     drivers_js,
     tags$figure(class = paste("circos-container", if (has_labels) "has-driver-labels"),
       plate,
+      if (has_zoom) tags$p(class = "circos-zoom-hint report-figure__caption",
+                           "Click a chromosome, or drag along its sector, to show it below as linear tracks."),
       if (has_labels) tags$p(class = "circos-drivers-hint report-figure__caption",
                              "Tick a gene list to label its tier 1–2 findings."),
       tags$figcaption(class = "report-figure__caption",
@@ -122,6 +128,7 @@ if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
       )
     )
   )
+  tagList(figure, if (has_zoom) HTML(genome_zoom_scripts(GENOME_ZOOM)), genome_zoom_panel(GENOME_ZOOM))
 
 } else {
   section_notice(paste("Circos plot could not be generated. Check that ASCAT and Severus",
