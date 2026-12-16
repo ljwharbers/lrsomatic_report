@@ -164,3 +164,39 @@ test_that("the index and the blob: strict JSON, zlib, and a round trip", {
   expect_match(as.character(genome_zoom_panel(Z)), 'id="genome-zoom-panel"', fixed = TRUE)
   expect_null(genome_zoom_panel(NULL))
 })
+
+test_that("genome_zoom_json() still writes the JS test's fixture byte for byte", {
+  source(file.path(repo_root, "tests", "fixtures", "genome_zoom", "make_fixture.R"), local = TRUE)
+  f = file.path(repo_root, "tests", "fixtures", "genome_zoom", "blob.json")
+  json = genome_zoom_json(genome_zoom_fixture())
+  expect_identical(json, readChar(f, file.size(f), useBytes = TRUE))
+  b64 = trimws(readLines(file.path(repo_root, "tests", "fixtures", "genome_zoom", "blob_r.b64"), warn = FALSE))
+  expect_identical(rawToChar(memDecompress(base64enc::base64decode(b64), type = "gzip")), json)
+})
+
+test_that("genes from lists that have round-tripped through Quarto's YAML params", {
+  panels = list(a = load_gene_panel(file.path(repo_root, "tests", "fixtures", "overview", "panel_a.hg38.tsv"), "hg38"))
+  # A sequence can come back list-typed, an empty gene set as NULL or list()
+  panels$listy = list(name = "listy", all_chrom = list("chr8", "chr1"), all_start = list(127735434L, 10L),
+                      all_end = list(127742951L, 20L), all_gene = list("myc", "ONE"))
+  panels$empty_null = list(name = "empty_null", genes = list("TP53"), all_chrom = NULL, all_start = NULL,
+                           all_end = NULL, all_gene = NULL)
+  panels$empty_list = list(name = "empty_list", genes = "TP53", all_chrom = list(), all_start = list(),
+                           all_end = list(), all_gene = list())
+  y = yaml::yaml.load(yaml::as.yaml(panels))
+  y$listy = panels$listy
+  y$empty_null = panels$empty_null
+  y$sentinel = "__all__"
+  g = genome_zoom_genes(y)
+  # Every list keeps its index, the non-list entry is skipped
+  expect_equal(g$lists, c("a", "listy", "empty_null", "empty_list"))
+  myc = g$genes[toupper(gene) == "MYC"]
+  expect_equal(nrow(myc), 1)
+  expect_equal(myc$lists[[1]], c(0L, 1L))
+  expect_equal(g$genes[gene == "ONE"]$chrom, "chr1")
+  expect_true(all(vapply(g$genes$lists, function(l) all(l %in% c(0L, 1L)), logical(1))))
+  expect_type(g$genes$start, "double")
+  d = genome_zoom_data(data.table(chrom = c("chr8", "chr1"), x1 = c(1.5e8, 2.5e8)), NULL, genes = g)
+  expect_true(d$tracks$genes)
+  expect_match(genome_zoom_json(d), '"lists":["a","listy","empty_null","empty_list"]', fixed = TRUE)
+})

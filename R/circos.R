@@ -324,7 +324,6 @@ draw_circos = function(snv_data = NULL,
     secs = get.all.sector.index()
     s1 = secs[1]
     r_names = get.cell.meta.data("cell.top.radius", sector.index = s1, track.index = 1)
-    r_cn = get.cell.meta.data("cell.bottom.radius", sector.index = s1, track.index = cnv_track_index)
     dev_x = function(v) grconvertX(v, "user", "device")
     dev_y = function(v) grconvertY(v, "user", "device")
     cx = dev_x(0); cy = dev_y(0)
@@ -335,15 +334,23 @@ draw_circos = function(snv_data = NULL,
                     cx = round(cx, 2), cy = round(cy, 2),
                     r_anchor = round(r_anchor, 2),
                     r_label  = round((r_names + 0.07) * unit, 2),
-                    r_max    = round(canvas * unit, 2),
-                    r_outer  = round(r_names * unit, 2),
-                    r_inner  = round(r_cn * unit, 2))
-    meta = function(k, s) get.cell.meta.data(k, sector.index = s, track.index = 1)
-    sectors = data.table(chrom = secs,
-                         start_deg = vapply(secs, function(s) meta("cell.start.degree", s), numeric(1)),
-                         end_deg = vapply(secs, function(s) meta("cell.end.degree", s), numeric(1)),
-                         x0 = vapply(secs, function(s) meta("xlim", s)[1], numeric(1)),
-                         x1 = vapply(secs, function(s) meta("xlim", s)[2], numeric(1)))
+                    r_max    = round(canvas * unit, 2))
+    # The zoom's hit band and sectors: a failure here costs the zoom (no sectors), never the circos
+    zoom = tryCatch({
+      meta = function(k, s) get.cell.meta.data(k, sector.index = s, track.index = 1)
+      r_cn = get.cell.meta.data("cell.bottom.radius", sector.index = s1, track.index = cnv_track_index)
+      list(r_outer = round(r_names * unit, 2), r_inner = round(r_cn * unit, 2),
+           sectors = data.table(chrom = secs,
+                                start_deg = vapply(secs, function(s) meta("cell.start.degree", s), numeric(1)),
+                                end_deg = vapply(secs, function(s) meta("cell.end.degree", s), numeric(1)),
+                                x0 = vapply(secs, function(s) meta("xlim", s)[1], numeric(1)),
+                                x1 = vapply(secs, function(s) meta("xlim", s)[2], numeric(1))))
+    }, error = function(e) NULL)
+    if (!is.null(zoom)) {
+      geometry$r_outer = zoom$r_outer
+      geometry$r_inner = zoom$r_inner
+      sectors = zoom$sectors
+    }
     if (!is.null(lab)) {
       # circlize() takes one sector per call
       pol = do.call(rbind, lapply(seq_len(nrow(lab)), function(i)

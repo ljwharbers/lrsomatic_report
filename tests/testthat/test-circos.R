@@ -114,3 +114,58 @@ test_that("draw_circos sectors map position to angle linearly, with or without l
   expect_null(png_res$sectors)
   expect_null(png_res$geometry)
 })
+
+test_that("draw_circos r_inner / r_outer bound the copy-number and chromosome-name tracks", {
+  skip_if_not_installed("circlize")
+  skip_if_not_installed("svglite")
+  suppressPackageStartupMessages(library(circlize))
+  source(file.path(repo_root, "R/circos.R"))
+  cyto = load_cytobands("hg38", file.path(repo_root, "assets"))
+  lens = load_chrom_lengths("hg38", file.path(repo_root, "assets"))
+  chroms = c("chr1", "chr2", "chr3")
+  out = tempfile(fileext = ".svg")
+  g = draw_circos(cytobands = cyto, chrom_lengths = lens, chromosomes = chroms, output_path = out)$geometry
+  svg = paste(readLines(out, warn = FALSE), collapse = "\n")
+  radii = function(pts) {
+    xy = matrix(as.numeric(unlist(strsplit(pts, "[ ,]+"))), ncol = 2, byrow = TRUE)
+    sqrt((xy[, 1] - g$cx)^2 + (xy[, 2] - g$cy)^2)
+  }
+  # Track backgrounds are the polygons filled with the track surface colour; the copy-number track is the
+  # innermost, so its bottom edge is the nearest any of them comes to the centre
+  bg = regmatches(svg, gregexpr("<polygon points='[^']+'[^>]*fill: #FBFAF6", svg, ignore.case = TRUE))[[1]]
+  expect_gt(length(bg), 0)
+  r_bg = unlist(lapply(sub("<polygon points='([^']+)'.*", "\\1", bg), radii))
+  expect_equal(min(r_bg), g$r_inner, tolerance = 0.5 / g$r_inner)
+  # The chromosome names sit in the outermost track, r_outer its top: a name turned to read upright on the
+  # lower half is anchored on that edge
+  nm = regmatches(svg, gregexpr("translate\\([0-9.]+,[0-9.]+\\)[^>]*>[0-9XY]+</text>", svg))[[1]]
+  r_nm = radii(sub("translate\\(([0-9.]+,[0-9.]+)\\).*", "\\1", nm))
+  expect_length(r_nm, length(chroms))
+  expect_true(all(r_nm <= g$r_outer + 0.05 & r_nm > g$r_outer - 15))
+  expect_equal(max(r_nm), g$r_outer, tolerance = 0.05 / g$r_outer)
+  expect_gt(g$r_outer, max(r_bg))
+})
+
+test_that("a failure reading the zoom's sectors costs the zoom, not the circos", {
+  skip_if_not_installed("circlize")
+  skip_if_not_installed("svglite")
+  suppressPackageStartupMessages(library(circlize))
+  source(file.path(repo_root, "R/circos.R"))
+  cyto = load_cytobands("hg38", file.path(repo_root, "assets"))
+  lens = load_chrom_lengths("hg38", file.path(repo_root, "assets"))
+  # draw_circos() was sourced into the global environment, so a global binding shadows circlize's
+  assign("get.cell.meta.data", function(name, ...) {
+    if (name == "cell.bottom.radius") stop("no such track")
+    circlize::get.cell.meta.data(name, ...)
+  }, envir = globalenv())
+  on.exit(rm("get.cell.meta.data", envir = globalenv()))
+  out = tempfile(fileext = ".svg")
+  loci = data.table(gene = "MID2", chrom = "chr2", pos = lens[["chr2"]] / 2)
+  res = draw_circos(cytobands = cyto, chrom_lengths = lens, chromosomes = c("chr1", "chr2"),
+                    output_path = out, label_loci = loci)
+  expect_true(file.exists(out))
+  expect_null(res$sectors)
+  expect_null(res$geometry$r_outer)
+  expect_equal(res$anchors$gene, "MID2")
+  expect_true(is.numeric(res$geometry$r_anchor))
+})

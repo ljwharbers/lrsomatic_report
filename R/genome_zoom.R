@@ -11,7 +11,6 @@ suppressPackageStartupMessages({
 # SNV density bin of the zoom (the ring's is CIRCOS_SNV_BIN, 1 Mb)
 GENOME_ZOOM_BIN = 1e5
 GENOME_ZOOM_DATA_ID = "genome-zoom-data"
-GENOME_ZOOM_SV_TYPES = c("DEL", "DUP", "INV", "INS")
 
 .gz_num = function(x) {
   x = suppressWarnings(as.numeric(x))
@@ -96,7 +95,7 @@ genome_zoom_data = function(sectors, chrom_lens, cytobands = NULL, snv = NULL, s
 
   nt = sv_circos$nontrans
   nt = if (.gz_has(nt, c("chrom", "pos", "svtype")))
-         as.data.table(nt)[svtype %in% GENOME_ZOOM_SV_TYPES & !is.na(pos) & chrom %in% chroms] else NULL
+         as.data.table(nt)[svtype %in% names(SV_YPOS) & !is.na(pos) & chrom %in% chroms] else NULL
   if (!is.null(nt)) {
     ends = if ("end" %in% names(nt)) suppressWarnings(as.numeric(nt$end)) else rep(NA_real_, nrow(nt))
     nt = data.table(chrom = nt$chrom, type = nt$svtype, start = as.numeric(nt$pos),

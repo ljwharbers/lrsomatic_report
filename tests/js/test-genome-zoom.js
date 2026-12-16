@@ -1,8 +1,8 @@
 // node tests/js/test-genome-zoom.js
 // The genome circos zoom's pure half (assets/js/genome_zoom.js) and its PNG tool's CSS.
-// blob_r.b64 is blob.json as R compresses it (pileup_blob()); regenerate with
-//   Rscript -e 'j = paste(readLines("tests/fixtures/genome_zoom/blob.json"), collapse = "\n");
-//               writeLines(base64enc::base64encode(memCompress(charToRaw(j), type = "gzip")), "tests/fixtures/genome_zoom/blob_r.b64")'
+// blob.json is genome_zoom_json() on the documented input in tests/fixtures/genome_zoom/make_fixture.R (R output,
+// not a hand-written copy; test-genome-zoom.R pins it byte for byte), blob_r.b64 its pileup_blob(). Regenerate with
+//   Rscript tests/fixtures/genome_zoom/make_fixture.R
 "use strict";
 var assert = require("assert"), fs = require("fs"), path = require("path"), zlib = require("zlib");
 var root = path.join(__dirname, "..", "..");
@@ -24,6 +24,7 @@ function near(a, b, tol) { assert.ok(Math.abs(a - b) <= (tol || 1e-6), a + " vs 
 test("R's compression is a zlib stream holding the same JSON", function () {
   var raw = Buffer.from(fs.readFileSync(fx("blob_r.b64"), "utf8").trim(), "base64");
   assert.strictEqual(raw[0], 0x78);
+  assert.strictEqual(zlib.inflateSync(raw).toString("utf8"), fs.readFileSync(fx("blob.json"), "utf8"));
   assert.deepStrictEqual(JSON.parse(zlib.inflateSync(raw).toString("utf8")), blob);
   assert.deepStrictEqual(tool.inflate(fs.readFileSync(fx("blob_r.b64"), "utf8")), blob);
   assert.ok(z.blobSupported(blob) && !z.blobSupported({ v: 2, chroms: [] }) && !z.blobSupported(null));
