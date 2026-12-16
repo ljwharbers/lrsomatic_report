@@ -623,9 +623,7 @@ fmt_bp = function(x) {
       paste0(x, " bp")))
 }
 
-# Embedded PNGs are palette-quantised with pngquant (--png-quantise): lossy, so a result is kept
-# only when pngquant's own quality score reaches PNG_QUANT_FLOOR and the file shrinks; any
-# other outcome (floor missed, larger, error, timeout, no binary) embeds the original bytes
+# pngquant is lossy: its output is kept only at PNG_QUANT_FLOOR or better and smaller, else the original bytes
 PNG_QUANT_FLOOR   = 95
 PNG_QUANT_TIMEOUT = 120 # seconds per image; the widest CoRAL plot (27,000 px) took 3.3 s
 PNG_QUANT = new.env()
@@ -664,8 +662,7 @@ png_quantised_bytes = function(path) {
   out
 }
 
-# One render-log line on what quantisation did. cat() to stderr: knitr swallows message() in
-# chunks run with message = FALSE, which the template sets
+# cat() to stderr, not message(): knitr swallows message() in chunks run with message = FALSE
 png_quantise_log = function() {
   if (!isTRUE(PNG_QUANT$enabled) || PNG_QUANT$n == 0L) return(invisible(NULL))
   mb = function(b) sprintf("%.2f MB", b / 1e6)

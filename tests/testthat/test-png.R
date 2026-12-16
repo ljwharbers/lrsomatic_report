@@ -1,6 +1,4 @@
-# PNG quantisation of embedded figures (png_quantised_bytes() / embed_png(), R/utils.R).
-# tests/fixtures/png/plot.png is a small truecolour plot (flat fills, anti-aliased edges) that
-# pngquant 3.0.3 shrinks at the floor, so the accept path is really exercised
+# tests/fixtures/png/plot.png is a truecolour plot pngquant shrinks at the floor, so the accept path is exercised
 
 png_fx = file.path(repo_root, "tests", "fixtures", "png", "plot.png")
 file_bytes = function(p) readBin(p, "raw", n = file.size(p))
