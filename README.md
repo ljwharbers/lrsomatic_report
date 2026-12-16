@@ -449,8 +449,10 @@ PNGs it took them from 8.19 MB to 3.07 MB, with pngquant's own quality score 97-
 image and a worst-case PSNR of 48 dB (under 0.5 % of pixels more than 8 levels off in any
 image). A figure keeps its original bytes whenever pngquant's score falls below 95, the result
 would not be smaller, pngquant fails, or it is not installed (the render log says so); the
-render never fails because of it. Dithering is off: these are flat-colour plots, where it costs
-bytes and leaves specks along colour edges. `--png-quantise no` embeds the files as they are.
+render never fails because of it. Dithering is off: the figures are mostly flat colour, where it
+costs bytes and leaves specks along colour edges. The one gradient figure, ASCAT's sunrise plot,
+loses some of its colour steps, visible only when zoomed in. `--png-quantise no` embeds the files
+as they are.
 
 **Wakhan's interactive Plotly plots are no longer embedded.** They remain in the pipeline's
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
