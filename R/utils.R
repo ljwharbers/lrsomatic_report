@@ -637,13 +637,7 @@ embed_png = function(path, max_width = "900px", caption = NULL) {
   )
 }
 
-# svglite writes a ~90-byte inline style='...' on every element, from a handful of distinct
-# values. svg_slim() moves each distinct value into one class rule and returns the same drawing
-# in a quarter to a half fewer bytes; anything that is not svglite output comes back unchanged.
-# The rules are `.svglite .sN.sN` (0,3,0): an inline style beat every rule in svglite's own
-# stylesheet, and a bare `.sN` (0,1,0) would lose to `.svglite line` (0,1,1) and
-# `.svglite g.glyphgroup path` (0,2,2). Only elements inside <g class='svglite'> are rewritten,
-# so that every rewritten element has the `.svglite` ancestor its rule needs.
+# Inline styles -> class rules `.svglite .sN.sN`: a bare class would lose to svglite's own stylesheet
 svg_slim = function(svg) {
   if (!is.character(svg) || length(svg) != 1 || is.na(svg)) return(svg)
   root = regexpr("<g class='svglite'>", svg, fixed = TRUE)
@@ -689,12 +683,7 @@ read_svg = function(path) {
   paste(readLines(path, encoding = "UTF-8", warn = FALSE), collapse = "\n")
 }
 
-# SVG text -> `data:image/svg+xml,` URI with minimal percent-encoding: about 15% smaller
-# than base64, since the coordinate lists that are most of the bytes (digits, spaces, commas) stay
-# raw. Newlines and tabs become spaces (a URL parser would delete them, joining tokens), and
-# formatting whitespace between tags goes; `%` is encoded first so nothing is encoded twice.
-# `'` is encoded too although a URI allows it: htmltools writes it as `&#39;`, and the rendered
-# HTML keeps that 5-byte form. `?` (the XML declaration) is a URL delimiter, so it is encoded.
+# Percent-encoded data URI; `'` and `?` are encoded because htmltools writes `&#39;` and `?` is a URL delimiter
 svg_data_uri = function(svg) {
   s = enc2utf8(svg)
   s = gsub(">\\s*[\r\n]\\s*<", "><", s, perl = TRUE)
@@ -709,9 +698,7 @@ svg_img_src = function(path) {
   svg_data_uri(svg_slim(read_svg(path)))
 }
 
-# ggplot (or a zero-argument function drawing base graphics) -> svglite SVG -> data-URI
-# <img> tag via svg_img_src(); width/height in inches. Same route as the genome circos so the
-# report stays self-contained.
+# ggplot (or a zero-argument function drawing base graphics) -> svglite <img> tag; width/height in inches
 embed_svg_plot = function(p, width, height, alt = "", class = "report-figure") {
   if (is.null(p)) return(NULL)
   tmp = tempfile(fileext = ".svg")
