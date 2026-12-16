@@ -1358,7 +1358,7 @@ tool, not an R package); without it they are simply left out. PNG quantisation a
 Install in your R environment if missing:
 
 ```r
-install.packages(c("data.table", "dplyr", "DT", "htmltools", "optparse",
+install.packages(c("data.table", "DT", "htmltools", "optparse",
                    "quarto", "yaml", "ggplot2", "svglite", "knitr",
                    "R.utils", "base64enc", "circlize"))
 ```

@@ -26,7 +26,7 @@ Add `--gene-panel lymphoid` (or `sarcoma`, or a TSV; repeatable) to open with a 
 ## R conventions
 
 - Use `=` instead of `<-` for assignments.
-- Data manipulation uses `data.table` throughout (`dplyr` is still a declared dependency).
+- Data manipulation uses `data.table` throughout.
 - All R files in `R/` are `source()`d by the Quarto template — they are not packages or modules, just plain scripts.
 - Thousands separators: `fmt_int()` for text, `dt_format_int()` (display-only `formatRound`, so sort/filter/export stay numeric; a table's Buttons need `orthogonal = "export"`) for DT columns, `toLocaleString("en-US")` in JS — never a bare `toLocaleString()`.
 
@@ -318,7 +318,7 @@ dependency without adding it to both files; the only non-R ones are `samtools` (
 deliberately absent — JS payloads go through `js_vec`/`js_rows`/`js_num`/`js_quote`.
 
 ```r
-install.packages(c("data.table", "dplyr", "DT", "htmltools", "optparse",
+install.packages(c("data.table", "DT", "htmltools", "optparse",
                    "quarto", "yaml", "ggplot2", "svglite", "knitr",
                    "R.utils", "base64enc", "circlize"))
 ```

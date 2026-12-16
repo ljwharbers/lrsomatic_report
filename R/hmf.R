@@ -535,8 +535,7 @@ hmf_copy_number = function(cna, sv_table, res, sex = "female") {
     wk_ploidy = if (!is.null(wk) && !is.na(wk$ploidy)) wk$ploidy else
                 if (identical(cna$source, "wakhan")) cna$ploidy else NA_real_
     if (!is.null(wk)) per$wakhan = hmf_cn_calls(wk$segments, wk_ploidy, "Wakhan", res, sex)
-    as_seg = if (!is.null(cna$ascat_segments)) cna$ascat_segments else
-             if (identical(cna$source, "ascat")) cna$segments else NULL
+    as_seg = cna$ascat_segments
     as_ploidy = if (!is.null(cna$ascat_ploidy) && !is.na(cna$ascat_ploidy)) cna$ascat_ploidy else
                 if (identical(cna$source, "ascat")) cna$ploidy else NA_real_
     per$ascat = hmf_cn_calls(as_seg, as_ploidy, "ASCAT", res, sex)
