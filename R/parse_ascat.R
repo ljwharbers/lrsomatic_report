@@ -223,14 +223,17 @@ parse_wakhan_genes = function(path, max_cn = 100) {
   if (is.null(dt)) return(NULL)
   empty = data.table(chrom = character(), start = numeric(), end = numeric(),
                      gene = character(), hp1_state = numeric(), hp2_state = numeric(),
-                     total = numeric(), minor = numeric())
+                     cov_a = numeric(), cov_b = numeric(), total = numeric(), minor = numeric())
   if (nrow(dt) == 0) return(list(genes = empty, n_dropped = 0L))
   cn = resolve_columns(dt, list(hp1 = c("hp1_state", "copynumber_state_hp1"),
-                                hp2 = c("hp2_state", "copynumber_state_hp2")))
+                                hp2 = c("hp2_state", "copynumber_state_hp2"),
+                                cov_a = c("actual_coverage_hp1", "coverage_hp1"),
+                                cov_b = c("actual_coverage_hp2", "coverage_hp2")))
   num = function(k) if (!is.na(k)) suppressWarnings(as.numeric(dt[[k]])) else rep(NA_real_, nrow(dt))
   out = data.table(chrom = ensure_chr_prefix(dt$chr), start = as.numeric(dt$start),
                    end = as.numeric(dt$end), gene = as.character(dt$gene),
-                   hp1_state = num(cn[["hp1"]]), hp2_state = num(cn[["hp2"]]))
+                   hp1_state = num(cn[["hp1"]]), hp2_state = num(cn[["hp2"]]),
+                   cov_a = num(cn[["cov_a"]]), cov_b = num(cn[["cov_b"]]))
   bad = is.na(out$hp1_state) | is.na(out$hp2_state) |
         out$hp1_state > max_cn | out$hp2_state > max_cn
   out = out[!bad]

@@ -27,7 +27,7 @@
 #                        # call: "amplification" | "homozygous deletion" | "deep deletion" |
 #                        # "gain" | "loss" |
 #                        # "neutral" | NA (gene span overlaps no segment, n_segments == 0)
-#     wakhan_genes     = data.table(chrom, start, end, gene, hp1_state, hp2_state, total, minor),
+#     wakhan_genes     = data.table(chrom, start, end, gene, hp1_state, hp2_state, cov_a, cov_b, total, minor),
 #     wakhan_genes_dropped = integer(1),   # rows dropped as state > CNA_MAX_PLAUSIBLE_CN
 #     panels_without_coords = character(), # panels contributing no coordinate rows
 #     solutions        = data.table(),     # wakhan/solutions_ranks.tsv, ordered by rank
@@ -144,25 +144,31 @@ cna_autosomal_median_coverage = function(seg) {
   cov[o][which(cumsum(len[o]) >= sum(len) / 2)[1]]
 }
 
+# The two rules, row by row (profile segments and Wakhan gene-file rows): "zero coverage" | "coverage" | NA.
+# Rows with NA coverage are never masked; the coverage rule needs purity, ploidy and `med`
+cna_mask_rows = function(chrom, total, cov_a, cov_b, purity, ploidy, med, sex = "female") {
+  mask = rep(NA_character_, length(total))
+  have = !is.na(cov_a) & !is.na(cov_b)
+  mask[have & cov_a == 0 & cov_b == 0] = "zero coverage"
+  if (is.na(purity) || is.na(ploidy) || is.na(med)) return(mask)
+  expected = cna_hd_expected_fraction(as.character(chrom), purity, ploidy, sex) * med
+  limit = pmax(CNA_HD_COVERAGE_TOLERANCE * expected, CNA_HD_MIN_FRACTION * med)
+  mask[is.na(mask) & total %in% 0 & have & cov_a + cov_b > limit] = "coverage"
+  mask
+}
+
 # list(mask = "zero coverage" | "coverage" | NA, applied, reason, median); the coverage test needs all four inputs
 cna_coverage_mask = function(seg, purity, ploidy, sex = "female") {
   n = nrow(seg)
-  mask = rep(NA_character_, n)
   have_cov = all(c("cov_a", "cov_b") %in% names(seg)) && n > 0 &&
              any(!is.na(seg$cov_a) & !is.na(seg$cov_b))
   if (!have_cov)
-    return(list(mask = mask, applied = FALSE, reason = "no Wakhan coverage columns", median = NA_real_))
-  cov = seg$cov_a + seg$cov_b
-  mask[!is.na(seg$cov_a) & !is.na(seg$cov_b) & seg$cov_a == 0 & seg$cov_b == 0] = "zero coverage"
+    return(list(mask = rep(NA_character_, n), applied = FALSE, reason = "no Wakhan coverage columns", median = NA_real_))
   med = cna_autosomal_median_coverage(seg)
   reason = if (is.na(purity)) "no purity" else if (is.na(ploidy)) "no ploidy" else
            if (is.na(med)) "no autosomal median coverage" else NA_character_
-  if (!is.na(reason)) return(list(mask = mask, applied = FALSE, reason = reason, median = med))
-  expected = cna_hd_expected_fraction(as.character(seg$chrom), purity, ploidy, sex) * med
-  limit = pmax(CNA_HD_COVERAGE_TOLERANCE * expected, CNA_HD_MIN_FRACTION * med)
-  over = is.na(mask) & seg$total %in% 0 & !is.na(cov) & cov > limit
-  mask[over] = "coverage"
-  list(mask = mask, applied = TRUE, reason = NA_character_, median = med)
+  list(mask = cna_mask_rows(seg$chrom, seg$total, seg$cov_a, seg$cov_b, purity, ploidy, med, sex),
+       applied = is.na(reason), reason = reason, median = med)
 }
 
 # The gene-level footnote's account of what cna_coverage_mask() masked in profile `wk`, or why it could not run
@@ -419,11 +425,18 @@ cna_parse = function(inputs, section_data, ctx) {
     seg[!is.na(mask), c("cn_a", "cn_b", "total", "minor") := NA_real_]
     if (all(is.na(seg$total))) return(NULL)
     wg = parse_wakhan_genes(p$genes, CNA_MAX_PLAUSIBLE_CN)
-    if (!is.null(wg) && nrow(wg$genes) > 0 && any(!is.na(seg$mask))) {
-      ms = seg[!is.na(mask), .(chrom, start, end)]
-      setkey(ms, chrom, start, end)
-      hit = unique(foverlaps(wg$genes[, .(i = .I, chrom, start, end)], ms, nomatch = NULL)$i)
-      wg$genes[hit, c("hp1_state", "hp2_state", "total", "minor") := NA_real_]
+    if (!is.null(wg) && nrow(wg$genes) > 0) {
+      # Wakhan copies a row's state from the segment at its start; own coverage 0/0 means no phased hets, not no reads
+      g = wg$genes
+      het = !(g$cov_a %in% 0 & g$cov_b %in% 0)
+      gm = !is.na(cna_mask_rows(g$chrom, g$total, ifelse(het, g$cov_a, NA_real_), ifelse(het, g$cov_b, NA_real_),
+                                purity, ploidy, m$median, sex))
+      if (any(!is.na(seg$mask))) {
+        ms = seg[!is.na(mask), .(chrom, start, end)]
+        setkey(ms, chrom, start, end)
+        gm[unique(foverlaps(g[, .(i = .I, chrom, start, end = start)], ms, nomatch = NULL)$i)] = TRUE
+      }
+      wg$genes[gm, c("hp1_state", "hp2_state", "total", "minor") := NA_real_]
     }
     if (!is.null(wg) && nrow(wg$genes) > 0) {
       us = seg[!is.na(total), .(chrom, start, end, stotal = total, conf)]

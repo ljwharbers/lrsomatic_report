@@ -262,6 +262,14 @@ segments only reads **no segment**, never a homozygous deletion:
   under the gene-level table says so. Without coverage columns neither rule can run, and the
   footnote says that instead of counting zero segments without reads.
 
+A row of Wakhan's per-gene file is masked the same way. Wakhan copies each row's state from the
+segment holding the row's start, so the row is masked when that segment is; a row that only runs
+on into a masked segment keeps its call, as a gene with coordinates over the same span does. A
+state-0 row is also held to the coverage rule on its own coverage (`actual_coverage_hp1` +
+`actual_coverage_hp2`, Wakhan's mean allele depth at the phased heterozygous SNPs in the gene).
+That coverage is 0 where the gene has no phased heterozygous SNP, not where it has no reads, so a
+0 there masks nothing.
+
 The footnote also counts the segments masked each way. The 1.5× tolerance comes from the twelve
 COLO829 / CCS15 / HG008 cell-line runs (ONT and PacBio, paired and tumour-only): the CDKN2A/B
 deletion of CCS15 sits at 0.3–1.1× the expected coverage in all four of its runs, and state-0
