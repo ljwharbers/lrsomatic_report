@@ -637,9 +637,67 @@ embed_png = function(path, max_width = "900px", caption = NULL) {
   )
 }
 
-# ggplot (or a zero-argument function drawing base graphics) -> svglite SVG -> base64
-# <img src="data:image/svg+xml;base64,..."> tag; width/height in inches. Same route as the
-# genome circos (svglite to a temp file, base64enc) so the report stays self-contained.
+# svglite writes a ~90-byte inline style='...' on every element, from a handful of distinct
+# values. svg_slim() moves each distinct value into one class rule and returns the same drawing
+# in about two thirds of the bytes; anything that is not svglite output comes back unchanged.
+# The rules are `.svglite .sN.sN` (0,3,0): an inline style beat every rule in svglite's own
+# stylesheet, and a bare `.sN` (0,1,0) would lose to `.svglite line` (0,1,1) and
+# `.svglite g.glyphgroup path` (0,2,2). Only elements inside <g class='svglite'> are rewritten,
+# so that every rewritten element has the `.svglite` ancestor its rule needs.
+svg_slim = function(svg) {
+  if (!is.character(svg) || length(svg) != 1 || is.na(svg)) return(svg)
+  root = regexpr("<g class='svglite'>", svg, fixed = TRUE)
+  if (root < 0) return(svg)
+  cut  = root + attr(root, "match.length") - 1L
+  head = substr(svg, 1L, cut)
+  body = substr(svg, cut + 1L, nchar(svg))
+  m = gregexpr("<[A-Za-z][^<>]*\\sstyle='[^']*'[^<>]*>", body, perl = TRUE)
+  tags = regmatches(body, m)[[1]]
+  if (length(tags) == 0) return(svg)
+  style = regmatches(tags, regexpr("(?<=\\sstyle=')[^']*", tags, perl = TRUE))
+  u = unique(style)
+  u = u[order(-tabulate(match(style, u), nbins = length(u)), seq_along(u))]
+  taken = unlist(strsplit(gsub("^\\s*class='|'$", "",
+                               regmatches(svg, gregexpr("\\sclass='[^']*'", svg, perl = TRUE))[[1]],
+                               perl = TRUE), "\\s+", perl = TRUE))
+  # Most frequent style gets the shortest name
+  cls = setdiff(sprintf("s%x", seq_len(length(u) + length(taken)) - 1L), taken)[seq_along(u)]
+  k = cls[match(style, u)]
+  has_class = grepl("\\sclass='", tags, perl = TRUE)
+  out = tags
+  r = regexpr("\\sstyle='[^']*'", out, perl = TRUE)
+  regmatches(out, r) = ifelse(has_class, "", paste0(" class='", k, "'"))
+  if (any(has_class)) {
+    sub_out = out[has_class]
+    r = regexpr("\\sclass='[^']*", sub_out, perl = TRUE)
+    regmatches(sub_out, r) = paste0(regmatches(sub_out, r), " ", k[has_class])
+    out[has_class] = sub_out
+  }
+  regmatches(body, m) = list(out)
+  css = paste0("<style type='text/css'>",
+               paste0(".svglite .", cls, ".", cls, "{", u, "}", collapse = ""), "</style>")
+  end_style = regexpr("</style>", body, fixed = TRUE)
+  body = if (end_style > 0) {
+    at = end_style + attr(end_style, "match.length") - 1L
+    paste0(substr(body, 1L, at), "\n", css, substr(body, at + 1L, nchar(body)))
+  } else paste0("\n", css, body)
+  paste0(head, body)
+}
+
+# An SVG file as one UTF-8 string
+read_svg = function(path) {
+  paste(readLines(path, encoding = "UTF-8", warn = FALSE), collapse = "\n")
+}
+
+# The <img> src for an svglite SVG file: slimmed (svg_slim()), base64 data URI
+svg_img_src = function(path) {
+  paste0("data:image/svg+xml;base64,",
+         base64enc::base64encode(charToRaw(enc2utf8(svg_slim(read_svg(path))))))
+}
+
+# ggplot (or a zero-argument function drawing base graphics) -> svglite SVG -> data-URI
+# <img> tag via svg_img_src(); width/height in inches. Same route as the genome circos so the
+# report stays self-contained.
 embed_svg_plot = function(p, width, height, alt = "", class = "report-figure") {
   if (is.null(p)) return(NULL)
   tmp = tempfile(fileext = ".svg")
@@ -651,7 +709,7 @@ embed_svg_plot = function(p, width, height, alt = "", class = "report-figure") {
   }, finally = grDevices::dev.off(dev))
   htmltools::tags$img(
     class = class,
-    src   = paste0("data:image/svg+xml;base64,", base64enc::base64encode(tmp)),
+    src   = svg_img_src(tmp),
     alt   = alt,
     style = "max-width:100%; height:auto; display:block; margin:auto;"
   )

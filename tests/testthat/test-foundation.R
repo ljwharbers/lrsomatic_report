@@ -65,7 +65,65 @@ test_that("embed_svg_plot inlines a ggplot as a base64 SVG <img>", {
   b64 = sub('.*base64,([^"]+)".*', "\\1", html)
   svg = rawToChar(base64enc::base64decode(b64))
   expect_match(svg, "<svg")
+  expect_false(grepl(" style=", svg, fixed = TRUE))
   expect_null(embed_svg_plot(NULL, 4, 3))
+})
+
+# ---- svg_slim ----------------------------------------------------------------------
+
+test_that("svg_slim turns every inline style of a real svglite drawing into one class rule each", {
+  skip_if_not_installed("svglite")
+  f = tempfile(fileext = ".svg")
+  on.exit(unlink(f), add = TRUE)
+  svglite::svglite(f, width = 4, height = 3)
+  print(ggplot2::ggplot(data.frame(x = 1:3, y = 1:3, g = c("a", "b", "c")),
+                        ggplot2::aes(x, y, colour = g)) +
+          ggplot2::geom_point() + ggplot2::ggtitle("A & <B>"))
+  grDevices::dev.off()
+  svg = read_svg(f)
+  styles = regmatches(svg, gregexpr("(?<= style=')[^']*", svg, perl = TRUE))[[1]]
+  expect_gt(length(styles), 10)
+  slim = svg_slim(svg)
+  expect_false(grepl(" style=", slim, fixed = TRUE))
+  rules = regmatches(slim, gregexpr("\\.svglite \\.s[0-9a-f]+\\.s[0-9a-f]+\\{[^}]*\\}", slim))[[1]]
+  expect_equal(length(rules), length(unique(styles)))
+  expect_setequal(sub("^[^{]*\\{(.*)\\}$", "\\1", rules), unique(styles))
+  # Every element that carried a style now carries exactly one class
+  expect_equal(length(gregexpr(" class='s[0-9a-f]+'", slim)[[1]]), length(styles))
+  expect_lt(nchar(slim, "bytes"), nchar(svg, "bytes"))
+})
+
+test_that("svg_slim merges into an existing class attribute and leaves text content alone", {
+  svg = paste0("<svg><g class='svglite'><defs><style type='text/css'>.svglite text{}</style></defs>",
+               "<g class='glyphgroup' style='fill: #FF0000;'><path d='M 0 0'/></g>",
+               "<text style='font-size: 9.60px;'>a style='x' b</text>",
+               "<rect style='fill: #FF0000;'/></g></svg>")
+  slim = svg_slim(svg)
+  expect_match(slim, "<g class='glyphgroup s0'>", fixed = TRUE)
+  expect_match(slim, "<rect class='s0'/>", fixed = TRUE)
+  expect_match(slim, "<text class='s1'>a style='x' b</text>", fixed = TRUE)
+  expect_match(slim, "</style>\n<style type='text/css'>.svglite .s0.s0{fill: #FF0000;}.svglite .s1.s1{font-size: 9.60px;}</style>",
+               fixed = TRUE)
+  expect_equal(lengths(regmatches(slim, gregexpr("class=", slim, fixed = TRUE))), 4L)
+})
+
+test_that("svg_slim keeps the tail of an SVG over 1 MB (substring()'s default `last`)", {
+  rects = strrep("<rect x='0.00' y='0.00' width='10.00' style='stroke: none; fill: #FFFFFF;'/>\n", 20000)
+  svg = paste0("<svg><g class='svglite'><defs><style type='text/css'></style></defs>\n", rects,
+               "<circle r='1' style='fill: #000000;'/></g></svg>")
+  expect_gt(nchar(svg), 1e6)
+  slim = svg_slim(svg)
+  expect_match(slim, "<circle r='1' class='s1'/></g></svg>$")
+  expect_equal(lengths(regmatches(slim, gregexpr("<rect ", slim, fixed = TRUE))), 20000L)
+})
+
+test_that("svg_slim returns non-svglite and style-free SVGs unchanged", {
+  plain = "<svg xmlns='http://www.w3.org/2000/svg'><rect style='fill: red;'/></svg>"
+  expect_identical(svg_slim(plain), plain)
+  bare = "<svg><g class='svglite'><rect x='0' width='1'/></g></svg>"
+  expect_identical(svg_slim(bare), bare)
+  expect_identical(svg_slim(NA_character_), NA_character_)
+  expect_null(svg_slim(NULL))
 })
 
 test_that("embed_svg_plot accepts a base-graphics function and closes its device", {

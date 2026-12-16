@@ -112,7 +112,14 @@ Contract traps:
   base-graphics function) → base64 SVG `<img>`, the same route as the circos; no new graphics
   dependency, and the report stays self-contained. Raw HTML emitted from a `results='asis'` chunk
   inside a tabset/callout fence goes through a ```` ```{=html} ```` block so Pandoc leaves the
-  base64 alone (`_reconplot.qmd`, `_signatures.qmd`).
+  base64 alone (`_reconplot.qmd`, `_signatures.qmd`). Both routes build the `src` with
+  `svg_img_src()` (`R/utils.R`), which first runs `svg_slim()`: svglite's per-element inline
+  `style='…'` (a few dozen distinct values over thousands of elements) becomes one class rule per
+  distinct value, about a quarter of the bytes, drawing unchanged. The rules must be
+  `.svglite .sN.sN`, not `.sN`: an inline style beat every rule of svglite's own stylesheet, and a
+  bare class (0,1,0) loses to `.svglite rect` (0,1,1), turning every fill to `none` with no error.
+  To check a figure, pull the `src` out of the rendered HTML, decode it, and rasterise it with
+  `rsvg-convert -z 2` (which honours the class rules) to diff against a render from before.
 - **Plain HTML tables need `data-quarto-disable-processing="true"`** (key findings, gene-level CN),
   or Quarto adds Bootstrap classes and odd/even striping that does not follow rows the JS hides.
 - **Quarto moves a heading's `{#id}` onto the wrapping `<section>`.** An element that needs a
