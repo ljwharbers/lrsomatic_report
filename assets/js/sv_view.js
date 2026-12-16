@@ -476,6 +476,19 @@
       return type === "display" ? f.html : numeric ? f.sort : f.text;
     } catch (err) { return numeric ? -1 : ""; }
   };
+  // The view button of the row buttons column (_sv.qmd): {ok, why}, or null before SV_VIEW_INDEX
+  // exists. Pure in the row, like svViewCell, since DT renders a cell once per <tr>; the reasons
+  // are those openView() prints for the same row
+  window.svViewState = function (row) {
+    try {
+      if (!window.SV_VIEW_INDEX) return null;
+      var e = entryFor(rowId(row));
+      if (!e) return { ok: false, why: "No reads were extracted for this row" };
+      if (e.status === 0) return { ok: false, why: "The reads could not be extracted for this row" };
+      if (!e.blob) return { ok: false, why: "The view of this row was left out to keep the report small" };
+      return { ok: true, why: "Show the reads and layout of this rearrangement" };
+    } catch (err) { return null; }
+  };
   if (typeof document === "undefined" || !window.SV_VIEW_INDEX) return;
 
   // --- DOM -------------------------------------------------------------------------------------
@@ -596,13 +609,22 @@
   }
   window.svView = { open: openView, close: closeView };
 
-  // The row click is shared with the breakend circos' selection (_sv.qmd), which keeps its own state
-  document.addEventListener("click", function (ev) {
-    var tr = ev.target && ev.target.closest ? ev.target.closest("#sv-table tbody tr") : null, t = table();
-    if (!tr || !t) return;
-    var id = rowId(t.row(tr).data());
+  function activateRow(tr) {
+    var t = table(), id = t ? rowId(t.row(tr).data()) : null;
     if (id === null) return;
     if (state.id === id) closeView(); else openView(id);
+  }
+  // The view button (row buttons column, _sv.qmd) goes through here: the same toggle as a row click
+  window.svViewOpenRow = function (tr) {
+    if (tr && tr.closest && tr.closest("#sv-table tbody")) activateRow(tr);
+  };
+  // The row click is shared with the breakend circos' selection (_sv.qmd), which keeps its own state.
+  // Clicks on the row's controls (the row buttons, links) are theirs, not the row's
+  document.addEventListener("click", function (ev) {
+    var tr = ev.target && ev.target.closest ? ev.target.closest("#sv-table tbody tr") : null;
+    if (!tr || ev.target.closest("a, button, input, select, textarea, label")) return;
+    if (window.getSelection && String(window.getSelection()).length > 0) return;   // drag-selecting text
+    activateRow(tr);
   });
   if (window.jQuery) {
     window.jQuery(document).on("draw.dt", function (e) { if (e.target === window.svTableElem) paintRows(); });
@@ -612,4 +634,7 @@
     resizeTimer = setTimeout(redraw, 150);
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paintRows); else paintRows();
+  // A table that drew before svViewOpenRow/svViewState existed has row buttons without the view button
+  var t0 = table();
+  if (t0) { t0.rows().invalidate(); t0.draw(false); }
 })();

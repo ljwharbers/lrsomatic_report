@@ -528,9 +528,10 @@ test_that("columns come out in reading order whatever order the annotations were
   v = parse_vep_vcf(write_csq_vcf(fmt, "G|missense_variant|MODERATE|TP53|E1|deleterious(0.01)|Pathogenic|12|likely_pathogenic|0.9|P1:p.A1T|T1:c.1G>A|1/2|T1|25",
                                   extra_header = '##VEP="v115" COSMIC="99" dbSNP="156"'))
   vt = build_variant_table(v, NULL)
-  expect_equal(names(vt), c("symbol", "chrom", "pos", "ref", "alt", "consequence", "impact", "hgvsc", "hgvsp",
-                            "transcript", "exon", "vaf", "dp", "gt", "ps", "callers", "clinvar", "clinvar_id",
-                            "cosmic", "dbsnp", "am_class", "am_score", "sift", "sift_score", "cadd"))
+  expect_equal(names(vt), c("symbol", "hgvsp", "hgvsc", "consequence", "impact", "vaf", "dp", "clinvar",
+                            "am_class", "cosmic", "chrom", "pos", "ref", "alt", "exon", "transcript",
+                            "gt", "ps", "callers", "clinvar_id", "dbsnp", "am_score", "sift", "sift_score",
+                            "cadd"))
   expect_true(all(names(vt) %in% SNV_DISPLAY_COLUMNS))
 })
 
@@ -640,9 +641,9 @@ test_that("role and mane take their places in the reading order", {
   fmt = paste(csq_base, "Feature|HGVSc|HGVSp|EXON|MANE_SELECT", sep = "|")
   v = parse_vep_vcf(write_csq_vcf(fmt, "G|missense_variant|MODERATE|TP53|E1|T1|T1:c.1G>A|P1:p.A1T|1/2|NM_1.1"))
   vt = build_variant_table(v, NULL, roles = data.table(gene = "TP53", role = "tsg"))
-  expect_equal(names(vt), c("symbol", "role", "chrom", "pos", "ref", "alt", "consequence", "impact",
-                            "hgvsc", "hgvsp", "transcript", "mane", "exon", "vaf", "dp", "gt", "ps",
-                            "callers", "cosmic", "dbsnp"))
+  expect_equal(names(vt), c("symbol", "role", "hgvsp", "hgvsc", "consequence", "impact", "vaf", "dp",
+                            "cosmic", "chrom", "pos", "ref", "alt", "exon", "transcript", "mane",
+                            "gt", "ps", "callers", "dbsnp"))
   expect_equal(c(vt$role, vt$mane), c("TSG", "Select"))
 })
 

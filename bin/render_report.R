@@ -60,6 +60,13 @@ option_list = list(
               help = paste("Largest full table (MB, gzipped) --embed-full-table embeds; a larger",
                            "one stays only next to the report. The HTML grows by ~4/3 of it",
                            "(default: %default).")),
+  make_option("--png-quantise", type = "character", default = "yes",
+              help = paste("Palette-quantise the embedded PNG figures (ReConPlot, CoRAL, ASCAT) with",
+                           "pngquant at a quality floor of", paste0(PNG_QUANT_FLOOR, ","),
+                           "keeping a figure's original bytes",
+                           "whenever that floor is missed or the file would not shrink: yes | no",
+                           "(default: yes; needs pngquant on the PATH, else the figures stay as",
+                           "they are). Not pixel-identical.")),
   make_option("--run-mode",    type = "character", default = NULL,
               help = paste("Run mode: paired | tumour_only. Overrides the mode inferred from",
                            "normal-side QC files (default: inferred).")),
@@ -120,7 +127,7 @@ option_list = list(
   make_option("--pileup-max-reads", type = "character", default = as.character(PILEUP_MAX_READS),
               help = "Reads drawn per sample in a read view; counts always use all reads (default: %default)."),
   make_option("--pileup-max-variants", type = "character", default = as.character(PILEUP_MAX_VARIANTS),
-              help = "Most variants reads are extracted for, most relevant first (default: %default)."),
+              help = "Most variants reads are extracted for: key findings first, then the table from the top (default: %default)."),
   make_option("--pileup-max-mb", type = "character", default = as.character(PILEUP_MAX_MB),
               help = paste("Size budget (MB) of the embedded read views; variants past it keep their",
                            "read counts but no drawing (default: %default).")),
@@ -176,6 +183,9 @@ embed_full_table_max_mb = parse_positive_mb(opt[["embed-full-table-max-mb"]])
 if (is.na(embed_full_table_max_mb))
   abort(paste0("--embed-full-table-max-mb must be a number above 0 (got '",
                opt[["embed-full-table-max-mb"]], "')"))
+png_quantise = parse_yes_no(opt[["png-quantise"]])
+if (is.na(png_quantise))
+  abort(paste0("--png-quantise must be 'yes' or 'no' (got '", opt[["png-quantise"]], "')"))
 
 purity_spread_warn = opt[["purity-spread-warn"]]
 if (!is.null(purity_spread_warn)) {
@@ -381,6 +391,8 @@ default_panels = unique(default_panels)
 if (length(default_panels) == 0) default_panels = "__all__"
 message("Gene panels selected on load: ",
         if (identical(default_panels, "__all__")) "none" else paste(default_panels, collapse = ", "))
+if (png_quantise && !nzchar(Sys.which("pngquant")))
+  message("pngquant is not on the PATH: embedded PNG figures are left as they are (--png-quantise yes)")
 
 # ---- Render: copy templates/ and assets/ to a writable dir (the repo may be read-only and Quarto writes next to the .qmd) ----
 # A unique name in the current directory: a fixed one let two renders started from the same
@@ -429,6 +441,7 @@ render_in = function(work) {
       embed         = embed,
       embed_full_table = embed_full_table,
       embed_full_table_max_mb = embed_full_table_max_mb,
+      png_quantise  = png_quantise,
       purity_spread_warn = purity_spread_warn,
       # NULL (section off) or a named list of paths; plain strings survive the YAML round trip
       hmf           = if (length(hmf_files) > 0) hmf_files else NULL,

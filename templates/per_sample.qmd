@@ -29,6 +29,7 @@ params:
   embed:         "slim" # --embed: "slim" embeds the relevant small-variant rows, "full" all
   embed_full_table: true # --embed-full-table: the sidecar's bytes go into the HTML too
   embed_full_table_max_mb: NULL # --embed-full-table-max-mb (NULL: FULL_TABLE_EMBED_MAX_MB)
+  png_quantise: true     # --png-quantise: embedded PNGs go through pngquant (R/utils.R)
   purity_spread_warn: NULL # --purity-spread-warn; NULL = PURITY_SPREAD_WARN (R/key_findings.R)
   hmf: NULL              # --hmf-*: named list of HMF resource paths; NULL = HMF section off
   sv_views: NULL         # --sv-views*: SV read views (R/sv_view.R); NULL = off
@@ -71,6 +72,8 @@ outputs = params$outputs
 sample_id = params$sample_id
 sample_dir = params$sample_dir
 embed = if (!is.null(params$embed)) as.character(params$embed) else "slim"
+png_quantise_reset(if (is.null(params$png_quantise)) TRUE else
+                     isTRUE(as.logical(unlist(params$png_quantise))))
 all_panels = if (!is.null(params$all_panels) && length(params$all_panels) > 0)
                params$all_panels else list()
 # Gene roles for the table columns: data.table(gene (upper), role code), curated lists first,
@@ -138,6 +141,8 @@ vaf_prov = vaf_provenance(outputs$somatic_vaf_vcf, sample_dir, sample_id = param
 
 # variant_table is the FULL table: TMB, n_vaf, n_multi, header counts and the overview read it
 variant_table = build_variant_table(vep_data, vaf_data, roles = GENE_ROLES)
+# Predicted-pathogenicity order (R/parse_smallvariants.R), before slimming and the sidecar, so the embedded rows, the sidecar and "Show all" share it; the DT is given no `order` of its own
+variant_table = order_variants_by_pathogenicity(variant_table, chromosomes)
 tmb_info = compute_tmb(variant_table)
 
 # Small-variant counts (SNV vs indel) for the header card. NB: "sv" = small variants here,
@@ -207,14 +212,17 @@ PILEUP = if (!is.null(params$pileup))
            build_pileups(variant_table, all_panels, OVERVIEW$findings, params$pileup, ctx) else
            pileup_off("off", "not requested")
 
-# Read views of the SVs (R/sv_view.R), ordered by the same key findings. Never stops the render either
+# SV table display order (R/parse_severus.R), after the overview: its tier 1-2 SV findings break ties. Read by _sv.qmd and the SV read views
+SV_ORDER = sv_display_order(SECTION_DATA$sv$table, chromosomes, OVERVIEW$findings)
+
+# Read views of the SVs (R/sv_view.R): key findings first, then SV_ORDER. Never stops the render either
 SVVIEW = if (!is.null(params$sv_views))
-           build_sv_views(SECTION_DATA$sv$table, OVERVIEW$findings, params$sv_views, ctx) else
+           build_sv_views(SECTION_DATA$sv$table, OVERVIEW$findings, params$sv_views, ctx, SV_ORDER) else
            sv_view_off("off", "not requested")
 
 # Genome circos, after the overview: its driver labels are the overview's tier 1-2 findings
 # (circos_driver_rows() in R/key_findings.R). Drawn to a temp SVG that sections/_circos.qmd
-# embeds as base64; the labels are drawn over it in the browser (assets/js/circos_drivers.js)
+# embeds via svg_img_src(); the labels are drawn over it in the browser (assets/js/circos_drivers.js)
 circos_labels = circos_driver_rows(OVERVIEW$findings)
 circos_loci = circos_label_loci(circos_labels$label, all_panels, SECTION_DATA, variant_table)
 # Copy-number ring: the CN section's source (Wakhan, else ASCAT), as in the overview
@@ -281,6 +289,7 @@ cat("const DEFAULT_PANELS = ", js_vec(default_panels), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_BND = ",   format(SV_PANEL_WINDOW_BND,   scientific = FALSE), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_OTHER = ", format(SV_PANEL_WINDOW_OTHER, scientific = FALSE), ";\n", sep = "")
 cat("const BND_SVTYPES = [", paste(js_quote(BND_SVTYPES), collapse = ","), "];\n", sep = "")
+cat("const SV_JUNCTION_CLASSES = ", js_vec(SV_JUNCTION_CLASSES), ";\n", sep = "")
 # Upper-case symbol -> role label ("oncogene" | "TSG" | "oncogene/TSG"), from GENE_ROLES (the
 # R table keeps the codes); {} when no list carries roles. Read with hasOwnProperty: it is a
 # plain object. js_object(): symbols come from users' TSVs, so they are escaped properly
@@ -428,7 +437,34 @@ function svPanelHitHtml(row, cols) {
   }).join(", ");
 }
 
+// Split on "," only, not splitGenes(): cells arrive HTML-escaped, and "&amp;" carries a ";"
+function svGenesSide(cell) {
+  if (cell === null || cell === undefined) return [];
+  const seen = new Set(), out = [];
+  String(cell).split(",").forEach(function (g) {
+    g = g.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+    if (g.length > 0 && !seen.has(g)) { seen.add(g); out.push(g); }
+  });
+  return out;
+}
+
+// The SV `genes` cell, built here so the payload does not carry each gene list a third time
+function svGenesLabel(row, cols) {
+  cols = cols || {};
+  const at = function (n) { return cols[n] === undefined ? null : row[cols[n]]; };
+  const a = svGenesSide(at("gene_a")), b = svGenesSide(at("gene_b"));
+  if (SV_JUNCTION_CLASSES.indexOf(String(at("svclass"))) < 0) {
+    const inA = new Set(a);
+    return a.concat(b.filter(function (g) { return !inA.has(g); })).join(", ");
+  }
+  const sides = [];
+  if (a.length) sides.push("A: " + a.join(","));
+  if (b.length) sides.push("B: " + b.join(","));
+  return sides.join(" · ");
+}
+
 window.activePanelDefs = activePanelDefs;
+window.svGenesLabel    = svGenesLabel;
 window.svPanelHits     = svPanelHits;
 window.svPanelHitLabel = function (row, cols) { return svPanelHits(row, cols).join(", "); };
 window.svPanelHitRole  = svPanelHitRole;
@@ -504,6 +540,11 @@ cat("</script>\n")
 {{< include sections/_hmf.qmd >}}
 
 {{< include sections/_qc.qmd >}}
+
+```{r png-quantise-log, include=FALSE}
+# After the last section, so after every embed_png(): one render-log line on the quantised PNGs
+png_quantise_log()
+```
 
 *Report generated `r format(Sys.time(), "%Y-%m-%d %H:%M")` · LRSomatic report v`r readLines(file.path(repo_dir, "VERSION"), warn = FALSE)[1]`*
 
@@ -647,6 +688,11 @@ inline_js(file.path(params$repo_dir, "assets/js/key_findings.js"))
 ```{r full-table-js, results='asis'}
 # Download / show-all for the embedded full small-variant table; after facet_filter.js, whose reload hook it calls
 inline_js(file.path(params$repo_dir, "assets/js/full_table.js"))
+```
+
+```{r row-details-js, results='asis'}
+# Row details panels (the details button in a table's first column); tables register through window.rowDetailsQueue from their own section, before or after this runs
+inline_js(file.path(params$repo_dir, "assets/js/row_details.js"))
 ```
 
 ```{r pileup-js, results='asis', eval=identical(PILEUP$status, "ok")}

@@ -457,6 +457,14 @@ check("v1 notes", [pu.modNote(blob.t, "Tumour", [], metaOk), pu.modNote(blob.t, 
 check("v2 layout as v1", pu.layoutPileup(mblob, { group: true, dp: { t: 5, n: 3 } }).samples.map((s) => [s.key, s.rows, s.label]),
       [["t", 6, "Tumour · all 5 reads over the site drawn, 1 of 2 others"], ["n", 3, "Normal · 3 reads over the site"]]);
 
+// Read-view button state (row buttons column): enabled only when a drawing is embedded
+check("view: no entry", pu.viewAvailability(null).ok, false);
+check("view: failed extraction", pu.viewAvailability({ status: 0, blob: 1 }).ok, false);
+check("view: counts only", pu.viewAvailability({ status: 1, blob: 0 }).ok, false);
+check("view: drawn", pu.viewAvailability({ status: 1, blob: 1 }).ok, true);
+check("view: reasons differ", new Set([null, { status: 0 }, { status: 1, blob: 0 }, { status: 1, blob: 1 }]
+      .map((e) => pu.viewAvailability(e).why)).size, 4);
+
 Promise.all(pending).catch((e) => { failed++; console.error("FAIL " + e); }).then(() => {
   if (failed) { console.error(failed + " check(s) failed"); process.exit(1); }
   console.log("test-pileup: all checks passed (" + pending.length + " async)");

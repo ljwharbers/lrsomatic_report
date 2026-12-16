@@ -136,8 +136,8 @@ pileup_sites = function(vt, space = "vep", window = PILEUP_WINDOW) {
   d[]
 }
 
-# Sites in extraction order, with which ones get a read view. Priority: key findings by tier, ClinVar pathogenic, HIGH, MODERATE in a gene-list gene, other MODERATE, the rest
-pileup_select = function(vt_slim, findings, all_panels, mode = "slim", max_variants = PILEUP_MAX_VARIANTS) {
+# Sites in extraction order, with which ones get a read view: key findings by tier (1-3), then table order (vt_slim is sorted by order_variants_by_pathogenicity() and slimming keeps it)
+pileup_select = function(vt_slim, findings, mode = "slim", max_variants = PILEUP_MAX_VARIANTS) {
   vt = as.data.table(vt_slim)
   if (nrow(vt) == 0) return(NULL)
   key = snv_row_key(vt$chrom, vt$pos, vt$ref, vt$alt)
@@ -149,21 +149,16 @@ pileup_select = function(vt_slim, findings, all_panels, mode = "slim", max_varia
       tier_of = tapply(rep(f$tier, lengths(ids)), trimws(unlist(ids)), min)
     }
   }
-  genes  = panel_snv_genes(all_panels)
-  impact = if ("impact" %in% names(vt)) vt$impact else rep(NA_character_, nrow(vt))
-  in_panel = "symbol" %in% names(vt) & toupper(vt$symbol) %in% genes
-  prio = rep(8L, nrow(vt))
-  prio[impact %in% "MODERATE"] = 7L
-  prio[impact %in% "MODERATE" & in_panel] = 6L
-  prio[impact %in% "HIGH"] = 5L
-  if ("clinvar" %in% names(vt)) prio[clinvar_is_pathogenic(vt$clinvar)] = 4L
+  prio = rep(4L, nrow(vt))
   kt = unname(tier_of[key])
   prio[!is.na(kt)] = pmin(3L, as.integer(kt[!is.na(kt)]))
   vaf = if ("vaf" %in% names(vt)) vt$vaf else rep(NA_real_, nrow(vt))
   # data.table(key = ) is its sort-key argument, so the column is named afterwards
-  sel = data.table(k = key, prio = prio, vaf = vaf)[, .(prio = min(prio), vaf = vaf[1]), by = "k"]
+  sel = data.table(k = key, prio = prio, vaf = vaf, row = seq_len(nrow(vt)))[
+    , .(prio = min(prio), vaf = vaf[1], row = row[1]), by = "k"]
   setnames(sel, "k", "key")
-  setorderv(sel, c("prio", "vaf", "key"), c(1L, -1L, 1L), na.last = TRUE)
+  setorderv(sel, c("prio", "row"))
+  sel[, `:=`(ord = .I, row = NULL)]
   sel[, want_blob := if (identical(mode, "key")) prio <= 3L else TRUE]
   sel[, n_selected := .N]
   head(sel, max_variants)
@@ -766,7 +761,7 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
   bams = c(list(tumour = loc$tumour), if (!is.null(loc$normal)) list(normal = loc$normal))
 
   slim = slim_variant_table(variant_table, all_panels, "slim")
-  sel  = pileup_select(slim, findings, all_panels, mode, max_variants)
+  sel  = pileup_select(slim, findings, mode, max_variants)
   if (is.null(sel) || nrow(sel) == 0) return(pileup_off("off", "no variants selected for read views"))
   n_selected = sel$n_selected[1]
   space = attr(variant_table, "coord_space")
@@ -781,7 +776,7 @@ build_pileups_ = function(variant_table, all_panels, findings, opts, ctx) {
   sites = sites[chrom %in% fai$chrom & grepl("^[A-Za-z0-9_.-]+$", chrom)]
   if (nrow(sites) == 0) return(pileup_off("no_inputs", "none of the variants' contigs are in the FASTA"))
   sites[fai, on = "chrom", win_end := pmin(win_end, as.integer(i.len))]
-  setorderv(sites, c("prio", "vaf", "key"), c(1L, -1L, 1L), na.last = TRUE)
+  setorderv(sites, "ord")
   sites[, sid := .I]
 
   t0 = Sys.time()
@@ -1083,14 +1078,14 @@ pileup_footnote = function(P) {
     summary = "Read views",
     tags$p(
       sprintf("Reads were extracted for %s of the %s variants of the default table", n(s$n_ok), n(s$n_slim)),
-      sprintf("(key findings first, at most --pileup-max-variants), from %s",
+      sprintf("(key findings first, then the table from the top, at most --pileup-max-variants), from %s",
               paste(vapply(names(P$bams), function(k) paste0(basename(P$bams[[k]]), " (", k, ")"), character(1)),
                     collapse = " and ")),
       "against ", tags$code(basename(P$fasta)), ".",
       sprintf("%s read views are embedded (%s kB)%s.", n(s$n_blobs), n(round(s$bytes / 1024)),
               if (s$n_over_budget > 0)
-                sprintf("; %s more are past the %s MB budget and keep their counts only",
-                        n(s$n_over_budget), format(m$max_mb)) else ""),
+                sprintf("; views were embedded in that order while they fit the %s MB budget, and %s more keep their counts only",
+                        format(m$max_mb), n(s$n_over_budget)) else ""),
       pileup_gene_note(P$genes),
       pileup_mods_note(P$mods),
       # e.g. a normal named for another sample, ignored: the views are then tumour-only, and the reader must know why

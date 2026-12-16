@@ -516,3 +516,22 @@ test_that("inline_js, js_global and raw_html write exactly what the templates wr
   expect_identical(bytes(js_global("A", "[1]")), "<script>window.A = [1];</script>\n")
   expect_identical(bytes(raw_html(htmltools::tags$b("x"))), "\n```{=html}\n<b>x</b>\n```\n\n")
 })
+
+test_that("dt_enable_filter re-enables one column's filter box and nothing else", {
+  skip_if_not_installed("DT")
+  df = data.frame(a = c("", ""), b = c("", ""), c = c("x", "y"))
+  h = DT::datatable(df, filter = "top", rownames = FALSE)$x$filterHTML
+  cells = function(x) regmatches(x, gregexpr("<td\\b[\\s\\S]*?</td>", x, perl = TRUE))[[1]]
+  dis = function(x) grepl("<input\\b[^>]*\\sdisabled", cells(x), perl = TRUE)
+  # DT disables a character column holding one value, which is why this exists
+  expect_equal(dis(h), c(TRUE, TRUE, FALSE))
+  expect_equal(dis(dt_enable_filter(h, 1L)), c(TRUE, FALSE, FALSE))
+  expect_equal(dis(dt_enable_filter(h, 0L)), c(FALSE, TRUE, FALSE))
+  # Only the attribute goes: the rest of the markup is byte-identical
+  expect_equal(nchar(h) - nchar(dt_enable_filter(h, 1L)), nchar(" disabled=\"\""))
+  # Already enabled, out of range or missing: unchanged
+  expect_identical(dt_enable_filter(h, 2L), h)
+  expect_identical(dt_enable_filter(h, 3L), h)
+  expect_identical(dt_enable_filter(h, integer(0)), h)
+  expect_null(dt_enable_filter(NULL, 0L))
+})

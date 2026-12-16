@@ -98,16 +98,15 @@ sv_view_supported = function(help = NULL) {
 
 # ---- which rows, in which order ------------------------------------------------
 
-# Key-finding SVs first, then by the caller's read support; at most max_svs rows
-sv_view_order = function(sv, findings = NULL, max_svs = SVV_MAX_SVS) {
-  if (is.null(sv) || nrow(sv) == 0) return(integer(0))
-  kf = character(0)
-  if (!is.null(findings) && nrow(findings) > 0 && "source_id" %in% names(findings))
-    kf = unique(trimws(unlist(strsplit(as.character(findings$source_id), ",", fixed = TRUE))))
-  sup = if ("support" %in% names(sv)) suppressWarnings(as.numeric(sv$support)) else rep(NA_real_, nrow(sv))
-  sup[is.na(sup)] = -1
+# Tier 1-2 SV key findings first (by tier), then the table's display order (`table_order`, a permutation of `sv`'s rows; NULL = as given); rows without a position dropped, at most max_svs
+sv_view_order = function(sv, findings = NULL, table_order = NULL, max_svs = SVV_MAX_SVS) {
+  n = if (is.null(sv)) 0L else nrow(sv)
+  if (n == 0) return(integer(0))
+  pos = if (length(table_order) == n) match(seq_len(n), table_order) else seq_len(n)
+  ft = sv_finding_tiers(findings)
+  kf = if (length(ft) > 0) unname(ft[as.character(sv$id)]) else rep(NA_integer_, n)
   ok = !is.na(sv$chrom_a) & !is.na(sv$pos_a)
-  o = order(!ok, !(sv$id %in% kf), -sup, seq_len(nrow(sv)))
+  o = order(kf, pos, na.last = TRUE)
   o = o[ok[o]]
   utils::head(o, max_svs)
 }
@@ -608,14 +607,14 @@ sv_view_gene_models = function(pan, tx, symbols = NULL) {
 
 # ---- driver ----------------------------------------------------------------------
 
-# sv_table: SECTION_DATA$sv$table. opts: list(mode, window, max_reads, max_mb, tumour, normal, fasta)
+# sv_table: SECTION_DATA$sv$table; table_order: its display order (SV_ORDER). opts: list(mode, window, max_reads, max_mb, tumour, normal, fasta)
 # from bin/render_report.R. Never stops the render
-build_sv_views = function(sv_table, findings, opts, ctx) {
-  tryCatch(build_sv_views_(sv_table, findings, opts, ctx),
+build_sv_views = function(sv_table, findings, opts, ctx, table_order = NULL) {
+  tryCatch(build_sv_views_(sv_table, findings, opts, ctx, table_order),
            error = function(e) sv_view_off("error", paste0("read extraction failed: ", conditionMessage(e))))
 }
 
-build_sv_views_ = function(sv_table, findings, opts, ctx) {
+build_sv_views_ = function(sv_table, findings, opts, ctx, table_order = NULL) {
   one = function(x, default) { x = unlist(x); if (is.null(x) || length(x) == 0 || is.na(x[1])) default else x[1] }
   mode = as.character(one(opts$mode, "auto"))
   if (identical(mode, "none")) return(sv_view_off("off", "--sv-views none"))
@@ -640,7 +639,8 @@ build_sv_views_ = function(sv_table, findings, opts, ctx) {
   sv = as.data.table(sv_table)
   for (cn in c("orient_a", "orient_b")) if (!cn %in% names(sv)) sv[, (cn) := NA_integer_]
   for (cn in c("sv_len", "support")) if (!cn %in% names(sv)) sv[, (cn) := NA_real_]
-  ord = sv_view_order(sv, findings)
+  ord = sv_view_order(sv, findings, table_order)
+  n_nopos = sum(is.na(sv$chrom_a) | is.na(sv$pos_a))
   if (length(ord) == 0) return(sv_view_off("off", "no SV with a position"))
   sv = sv[ord]
   sv[, `:=`(chrom_a = as.character(chrom_a), chrom_b = as.character(chrom_b),
@@ -713,7 +713,7 @@ build_sv_views_ = function(sv_table, findings, opts, ctx) {
   agree = both & abs(t_sup - cs) <= pmax(SVV_AGREE_ABS, SVV_AGREE_REL * cs)
   list(status = "ok", reason = NULL, index = index, blobs = blobs, genes = genes,
        meta = list(window = window, max_reads = max_reads, has_normal = !is.null(loc$normal) && is.null(normal_failed)),
-       stats = list(n_rows = nrow(sv_table), n_views = length(index), n_blobs = length(blobs), n_failed = n_failed,
+       stats = list(n_rows = nrow(sv_table), n_views = length(index), n_nopos = n_nopos, n_blobs = length(blobs), n_failed = n_failed,
                     n_budget = n_budget, bytes = bytes, n_compared = sum(both), n_agree = sum(agree),
                     normal_failed = normal_failed, problems = unique(problems),
                     tumour = basename(loc$tumour), normal = if (is.null(loc$normal)) NULL else basename(loc$normal)))
@@ -747,8 +747,8 @@ sv_view_scripts = function(S) {
 sv_view_hint = function(S) {
   if (identical(S$status, "ok"))
     return(tags$p(class = "svv-hint",
-                  "Click a row to see the reads behind that call; the ", tags$em("reads"),
-                  " column counts the reads supporting it over those reaching a breakpoint, in the tumour (T) and normal (N)."))
+                  "Click a row to see the reads behind that call; the ", tags$em("reads sup/inf"),
+                  " column counts the reads supporting it (sup) over the informative ones reaching a breakpoint (inf), in the tumour (T) and normal (N)."))
   if (is.null(S$status) || identical(S$status, "off")) return(NULL)
   section_notice(paste0("SV read views are not available: ", S$reason, "."), warn = TRUE)
 }
@@ -768,6 +768,10 @@ sv_view_footnote = function(S) {
             htmltools::htmlEscape(st$tumour),
             if (is.null(st$normal)) "" else paste0(" and ", htmltools::htmlEscape(st$normal)),
             n(st$n_views), n(st$n_rows), n(st$n_blobs), n(round(st$bytes / 1024))),
+    if (st$n_views < st$n_rows || st$n_budget > 0)
+      sprintf("Rows get a view in this order: tier 1&ndash;2 key findings, then the table from the top, at most %s rows%s.",
+              n(SVV_MAX_SVS), if (isTRUE(st$n_nopos > 0))
+                "; a row without a position has no view" else ""),
     sprintf("A row with both breakpoints on one contig and at most %s apart is one linear view over the whole event; any other is a breakpoint split view, one panel of &plusmn;%s per breakpoint.",
             fmt_bp(SVV_LINEAR_MAX), fmt_bp(S$meta$window)),
     sprintf("Each row of a view is one read: its alignments in read order, joined where the read jumps. A read <em>supports</em> the call when one of its junctions joins the two called breakpoints (within %d bp, in the called orientation), or when its insertions / deletions of at least %d bp add up to the called length (&plusmn;%d%%). A <em>reference</em> read is aligned straight across a breakpoint. Colours follow JBrowse: deletion-type red, insertion pink, duplication-type teal, the two inversion junctions green and navy, another chromosome rust.",
@@ -778,7 +782,7 @@ sv_view_footnote = function(S) {
       sprintf("The supporting-read count is within %d reads or %d%% of the caller's own support for %s of %s rows; in tandem repeats the two differ by design, since every read with an event of that length there is counted.",
               SVV_AGREE_ABS, as.integer(100 * SVV_AGREE_REL), n(st$n_agree), n(st$n_compared)),
     if (st$n_budget > 0)
-      sprintf("%s views were left out to keep the report under the embedding limit (--sv-view-max-mb); their counts are still shown.", n(st$n_budget)),
+      sprintf("Views were embedded in that order while they fit the embedding limit (--sv-view-max-mb); %s were left out and keep their counts.", n(st$n_budget)),
     if (st$n_failed > 0)
       sprintf("Extraction failed for %s rows, shown as n/a (not as zero reads): %s.", n(st$n_failed),
               htmltools::htmlEscape(paste(utils::head(st$problems, 2), collapse = "; "))),

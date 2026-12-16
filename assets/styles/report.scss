@@ -48,6 +48,8 @@ $link-color:           $report-primary;
 $font-family-sans-serif: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 $font-family-monospace:  "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 $headings-font-family:   "Spectral", Georgia, "Times New Roman", serif;
+// Skips flatly's Google Fonts @import (Lato, unused), which pandoc fetches and embeds at render time
+$web-font-path:          false;
 
 $font-size-base:       0.92rem;
 $headings-color:       $report-text;
@@ -71,6 +73,7 @@ $border-radius-lg:     8px;
 @import "hmf";
 @import "pileup";
 @import "sv_view";
+@import "row_details";
 @import "genome_zoom";
 
 // ============================================================
@@ -1257,12 +1260,20 @@ svg.circos-drivers {
   box-shadow: inset 3px 0 0 var(--circos-bnd-selected);
 }
 
-// c./p. notation cells of the small-variant table: a long delins would otherwise set the column's width; the full string is the cell's title (createdCell in _smallvariants.qmd)
-td.snv-hgvs {
+// A long cell must not set its column's width (Scroller forces nowrap, so a column is as wide as its longest cell). td only: DataTables copies a column's className onto its header too, and headers stay whole. The full value is the cell's title; width via the modifiers
+td.cell-clip {
   max-width: 15rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  &.cell-clip--xs { max-width: 8rem; }
+  &.cell-clip--s { max-width: 12rem; }
+  &.cell-clip--l { max-width: 18rem; }
+  &.cell-clip--xl { max-width: 24rem; }
+}
+
+// c./p. notation cells of the small-variant table (cell-clip plus a monospace face)
+td.snv-hgvs {
   font-family: var(--font-mono);
   font-size: 0.85em;
 }

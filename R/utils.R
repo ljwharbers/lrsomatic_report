@@ -542,6 +542,38 @@ js_object = function(keys, values) {
   paste0("{", paste0(js_string(keys), ":", js_string(values), collapse = ","), "}")
 }
 
+# Details-panel groups (snv_detail_groups() and its SV twin) as the JS literal
+# assets/js/row_details.js reads: [{"label":..,"columns":[{"name":..,"label":..},..]},..].
+# Through js_string(), since a label may be anything; "[]" when there is no group
+detail_groups_js = function(groups) {
+  if (is.null(groups) || length(groups) == 0) return("[]")
+  ents = vapply(groups, function(g) {
+    cols = g$columns
+    cs = if (is.null(cols) || nrow(cols) == 0) "" else
+      paste0("{\"name\":", js_string(cols$name), ",\"label\":", js_string(cols$label), "}", collapse = ",")
+    paste0("{\"label\":", js_string(g$label), ",\"columns\":[", cs, "]}")
+  }, character(1))
+  paste0("[", paste(ents, collapse = ","), "]")
+}
+
+# The host assets/js/row_details.js fills for the table whose widget id is `table_id`, placed
+# directly under that table. Found by its data-table attribute, so it needs no id of its own
+row_details_panel = function(table_id) {
+  htmltools::tags$section(class = "row-details", `data-table` = table_id, hidden = NA,
+                          `aria-live` = "polite", `aria-label` = "Row details")
+}
+
+# DT disables the filter box of a character column holding one distinct value, as a render column storing "" does
+dt_enable_filter = function(filter_html, col0) {
+  if (is.null(filter_html) || length(col0) != 1 || is.na(col0)) return(filter_html)
+  starts = gregexpr("<td\\b", filter_html, perl = TRUE)[[1]]
+  if (starts[1] < 0 || col0 < 0 || col0 >= length(starts)) return(filter_html)
+  from = starts[col0 + 1L]
+  to = if (col0 + 2L <= length(starts)) starts[col0 + 2L] - 1L else nchar(filter_html)
+  cell = sub("(<input\\b[^>]*?)\\s+disabled(=\"[^\"]*\")?", "\\1", substr(filter_html, from, to), perl = TRUE)
+  paste0(substr(filter_html, 1L, from - 1L), cell, substr(filter_html, to + 1L, nchar(filter_html)))
+}
+
 # VEP impact severity order, as used by the styleEqual() palettes
 IMPACT_LEVELS = c("HIGH", "MODERATE", "LOW", "MODIFIER")
 
@@ -623,10 +655,59 @@ fmt_bp = function(x) {
       paste0(x, " bp")))
 }
 
+# pngquant is lossy: its output is kept only at PNG_QUANT_FLOOR or better and smaller, else the original bytes
+PNG_QUANT_FLOOR   = 95
+PNG_QUANT_TIMEOUT = 120 # seconds per image; the widest CoRAL plot (27,000 px) took 3.3 s
+PNG_QUANT = new.env()
+png_quantise_reset = function(enabled = TRUE) {
+  PNG_QUANT$enabled = isTRUE(enabled)
+  PNG_QUANT$n = 0L
+  PNG_QUANT$n_quantised = 0L
+  PNG_QUANT$bytes_in = 0
+  PNG_QUANT$bytes_out = 0
+  invisible(NULL)
+}
+png_quantise_reset()
+
+# The bytes embed_png() embeds for `path`: pngquant's output, or the file's own bytes
+png_quantised_bytes = function(path) {
+  orig = readBin(path, "raw", n = file.size(path))
+  out  = orig
+  bin  = if (isTRUE(PNG_QUANT$enabled)) Sys.which("pngquant") else ""
+  if (nzchar(bin) && length(orig) > 0) {
+    tmp = tempfile(fileext = ".png")
+    on.exit(unlink(tmp), add = TRUE)
+    status = tryCatch(suppressWarnings(system2(bin,
+      c(sprintf("--quality=%d-100", as.integer(PNG_QUANT_FLOOR)), "--nofs", "--strip",
+        "--skip-if-larger", "--output", shQuote(tmp), "--", shQuote(path)),
+      stdout = FALSE, stderr = FALSE, timeout = PNG_QUANT_TIMEOUT)),
+      error = function(e) NA_integer_)
+    size = if (file.exists(tmp)) file.size(tmp) else NA
+    if (identical(as.integer(status), 0L) && !is.na(size) && size > 0 && size < length(orig)) {
+      out = readBin(tmp, "raw", n = size)
+      PNG_QUANT$n_quantised = PNG_QUANT$n_quantised + 1L
+    }
+  }
+  PNG_QUANT$n = PNG_QUANT$n + 1L
+  PNG_QUANT$bytes_in  = PNG_QUANT$bytes_in + length(orig)
+  PNG_QUANT$bytes_out = PNG_QUANT$bytes_out + length(out)
+  out
+}
+
+# cat() to stderr, not message(): knitr swallows message() in chunks run with message = FALSE
+png_quantise_log = function() {
+  if (!isTRUE(PNG_QUANT$enabled) || PNG_QUANT$n == 0L) return(invisible(NULL))
+  mb = function(b) sprintf("%.2f MB", b / 1e6)
+  cat(sprintf("PNG figures: %d of %d palette-quantised with pngquant (quality floor %d), %s -> %s (%s saved)\n",
+              PNG_QUANT$n_quantised, PNG_QUANT$n, as.integer(PNG_QUANT_FLOOR), mb(PNG_QUANT$bytes_in),
+              mb(PNG_QUANT$bytes_out), mb(PNG_QUANT$bytes_in - PNG_QUANT$bytes_out)), file = stderr())
+  invisible(NULL)
+}
+
 # Embed a PNG as a framed figure (.report-figure in report.scss) with an optional caption
 embed_png = function(path, max_width = "900px", caption = NULL) {
   if (is.null(path) || !file.exists(path)) return(NULL)
-  b64 = base64enc::base64encode(path)
+  b64 = base64enc::base64encode(png_quantised_bytes(path))
   htmltools::tags$figure(
     class = "report-figure",
     htmltools::tags$img(
@@ -637,9 +718,68 @@ embed_png = function(path, max_width = "900px", caption = NULL) {
   )
 }
 
-# ggplot (or a zero-argument function drawing base graphics) -> svglite SVG -> base64
-# <img src="data:image/svg+xml;base64,..."> tag; width/height in inches. Same route as the
-# genome circos (svglite to a temp file, base64enc) so the report stays self-contained.
+# Inline styles -> class rules `.svglite .sN.sN`: a bare class would lose to svglite's own stylesheet
+svg_slim = function(svg) {
+  if (!is.character(svg) || length(svg) != 1 || is.na(svg)) return(svg)
+  root = regexpr("<g class='svglite'>", svg, fixed = TRUE)
+  if (root < 0) return(svg)
+  cut  = root + attr(root, "match.length") - 1L
+  head = substr(svg, 1L, cut)
+  body = substr(svg, cut + 1L, nchar(svg))
+  m = gregexpr("<[A-Za-z][^<>]*\\sstyle='[^']*'[^<>]*>", body, perl = TRUE)
+  tags = regmatches(body, m)[[1]]
+  if (length(tags) == 0) return(svg)
+  style = regmatches(tags, regexpr("(?<=\\sstyle=')[^']*", tags, perl = TRUE))
+  u = unique(style)
+  u = u[order(-tabulate(match(style, u), nbins = length(u)), seq_along(u))]
+  taken = unlist(strsplit(gsub("^\\s*class='|'$", "",
+                               regmatches(svg, gregexpr("\\sclass='[^']*'", svg, perl = TRUE))[[1]],
+                               perl = TRUE), "\\s+", perl = TRUE))
+  # Most frequent style gets the shortest name
+  cls = setdiff(sprintf("s%x", seq_len(length(u) + length(taken)) - 1L), taken)[seq_along(u)]
+  k = cls[match(style, u)]
+  has_class = grepl("\\sclass='", tags, perl = TRUE)
+  out = tags
+  r = regexpr("\\sstyle='[^']*'", out, perl = TRUE)
+  regmatches(out, r) = ifelse(has_class, "", paste0(" class='", k, "'"))
+  if (any(has_class)) {
+    sub_out = out[has_class]
+    r = regexpr("\\sclass='[^']*", sub_out, perl = TRUE)
+    regmatches(sub_out, r) = paste0(regmatches(sub_out, r), " ", k[has_class])
+    out[has_class] = sub_out
+  }
+  regmatches(body, m) = list(out)
+  css = paste0("<style type='text/css'>",
+               paste0(".svglite .", cls, ".", cls, "{", u, "}", collapse = ""), "</style>")
+  end_style = regexpr("</style>", body, fixed = TRUE)
+  body = if (end_style > 0) {
+    at = end_style + attr(end_style, "match.length") - 1L
+    paste0(substr(body, 1L, at), "\n", css, substr(body, at + 1L, nchar(body)))
+  } else paste0("\n", css, body)
+  paste0(head, body)
+}
+
+# An SVG file as one UTF-8 string
+read_svg = function(path) {
+  paste(readLines(path, encoding = "UTF-8", warn = FALSE), collapse = "\n")
+}
+
+# Percent-encoded data URI; `'` and `?` are encoded because htmltools writes `&#39;` and `?` is a URL delimiter
+svg_data_uri = function(svg) {
+  s = enc2utf8(svg)
+  s = gsub(">\\s*[\r\n]\\s*<", "><", s, perl = TRUE)
+  s = gsub("\\s*[\r\n\t]\\s*", " ", s, perl = TRUE)
+  for (ch in c("%", "#", "<", ">", "\"", "'", "?", "&", "{", "}", "|", "^", "`", "\\"))
+    s = gsub(ch, sprintf("%%%02X", utf8ToInt(ch)), s, fixed = TRUE)
+  paste0("data:image/svg+xml,", s)
+}
+
+# The <img> src for an svglite SVG file: slimmed (svg_slim()), as a data URI (svg_data_uri())
+svg_img_src = function(path) {
+  svg_data_uri(svg_slim(read_svg(path)))
+}
+
+# ggplot (or a zero-argument function drawing base graphics) -> svglite <img> tag; width/height in inches
 embed_svg_plot = function(p, width, height, alt = "", class = "report-figure") {
   if (is.null(p)) return(NULL)
   tmp = tempfile(fileext = ".svg")
@@ -651,7 +791,7 @@ embed_svg_plot = function(p, width, height, alt = "", class = "report-figure") {
   }, finally = grDevices::dev.off(dev))
   htmltools::tags$img(
     class = class,
-    src   = paste0("data:image/svg+xml;base64,", base64enc::base64encode(tmp)),
+    src   = svg_img_src(tmp),
     alt   = alt,
     style = "max-width:100%; height:auto; display:block; margin:auto;"
   )

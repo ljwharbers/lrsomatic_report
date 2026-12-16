@@ -4,7 +4,7 @@
 #| echo: false
 if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
 
-  img_b64 = base64enc::base64encode(circos_tmp)
+  img_src = svg_img_src(circos_tmp)
 
   # The density track's y ceiling, recomputed the way draw_circos() sets it (same inputs,
   # same helpers in R/parse_smallvariants.R), so the caption can name it
@@ -62,7 +62,7 @@ if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
   # circos_drivers.js empties its overlay on every redraw
   has_zoom = !is.null(GENOME_ZOOM)
   plate = tags$div(class = "circos-plate",
-    tags$img(src = paste0("data:image/svg+xml;base64,", img_b64), alt = "Genome circos plot"),
+    tags$img(src = img_src, alt = "Genome circos plot"),
     if (has_zoom) tags$svg(class = "circos-zoom-hits", role = "group", `aria-label` = "Chromosomes of the circos"),
     if (has_labels) tags$svg(class = "circos-drivers", `aria-hidden` = "true")
   )

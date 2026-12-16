@@ -44,6 +44,9 @@
   }
   .overview-grid h3 { margin: 0.5rem 0 0.3rem; font-size: 0.95rem; }
 
+  // Clipped table cells print in full
+  td.cell-clip, td.cell-clip[class*="cell-clip--"] { max-width: none; overflow: visible; text-overflow: clip; white-space: normal; }
+
   .kf-table-wrap { overflow: visible; border-color: #bbb; }
   .kf-table {
     font-size: 0.7rem;
