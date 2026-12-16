@@ -482,7 +482,19 @@ parse_yes_no = function(x) {
 
 # ---- Small JS serialisation helpers: the R table and the JS indexing it are generated from the same object ----
 
-js_quote = function(x) paste0('"', gsub('"', '\\\\"', as.character(x)), '"')
+# JS string literal, safe in an inline <script> and as JSON (\, ", controls, U+2028/9 and "<" escaped); NA -> "NA", js_string() gives null
+js_quote = function(x) {
+  x = as.character(x)
+  x = gsub("\\", "\\\\", x, fixed = TRUE)
+  x = gsub('"', '\\"', x, fixed = TRUE)
+  x = gsub("<", "\\u003c", x, fixed = TRUE)
+  # Fixed-string passes, not a regex class: PCRE runs byte-wise on unmarked (ASCII) input and rejects \x{2028}
+  for (cp in c(1:31, 0x2028, 0x2029)) {
+    ch = intToUtf8(cp)
+    if (any(grepl(ch, x, fixed = TRUE))) x = gsub(ch, sprintf("\\u%04x", cp), x, fixed = TRUE)
+  }
+  paste0('"', x, '"')
+}
 
 # {"col":0,"other":1} — column name to zero-based index, for a rownames=FALSE DT.
 js_col_index_map = function(nms) {
@@ -513,24 +525,11 @@ js_rows = function(dt, cols) {
   paste0("[[", paste(rows, collapse = "],["), "]]")
 }
 
-# JS string literal for text that may come from a user's file (a gene list symbol), safe
-# inside an inline <script>: js_quote() escapes only '"'. Backslash first, so the escapes added
-# after it are not doubled; control characters and U+2028/9 (line breaks to JS) as \uXXXX;
-# "<" as <, so a "</script>" in the text cannot end the script element. NA -> null
+# js_quote() with NA as null, for text that may be missing
 js_string = function(x) {
   x = as.character(x)
-  na = is.na(x)
-  x[na] = ""
-  x = gsub("\\", "\\\\", x, fixed = TRUE)
-  x = gsub('"', '\\"', x, fixed = TRUE)
-  x = gsub("<", "\\u003c", x, fixed = TRUE)
-  # Fixed-string passes, not a regex class: PCRE runs byte-wise on unmarked (ASCII) input and rejects \x{2028}
-  for (cp in c(1:31, 0x2028, 0x2029)) {
-    ch = intToUtf8(cp)
-    if (any(grepl(ch, x, fixed = TRUE))) x = gsub(ch, sprintf("\\u%04x", cp), x, fixed = TRUE)
-  }
-  out = paste0('"', x, '"')
-  out[na] = "null"
+  out = js_quote(x)
+  out[is.na(x)] = "null"
   out
 }
 
