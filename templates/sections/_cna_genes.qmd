@@ -147,6 +147,9 @@ thr = if (is.na(pl)) "no ploidy is available, so no calls were made." else if (l
          " and deep deletion = total CN < ploidy − ", CNA_LOSS_OFFSET, " = ",
          cna_fmt(pl - CNA_LOSS_OFFSET), " (homozygous deletion when the total CN is 0).")
 male = is_male(params$sex)
+if (male && !is.na(pl) && !low) thr = paste0(thr, " On chrX/chrY outside the pseudoautosomal regions the deletion rule is applied to half the ploidy (",
+  cna_fmt(pl / 2), "): ", if (pl / 2 <= CNA_PLOIDY_SPLIT) "total CN 0" else paste0("total CN < ", cna_fmt(pl / 2 - CNA_LOSS_OFFSET)),
+  "; amplification is the same.")
 wk = if (identical(cna$source, "wakhan") && length(cna$profiles) > 0) cna$profiles[[1]] else NULL
 rank1_unused = !is.null(wk) && wk$rank != 1 && nrow(cna$solutions) > 0 && 1 %in% cna$solutions$solution_rank
 seg_txt = if (!is.null(wk))
@@ -164,12 +167,13 @@ table_details(
          cna_fmt(pl), " (", cna_label(cna$source), if (isTRUE(cna$ploidy_estimated)) ", estimated as the length-weighted mean CN — no solutions table" else "",
          "), ", thr, " Otherwise gain or heterozygous loss against the expected CN, round(ploidy) = ",
          if (is.na(pl)) "NA" else round(pl),
-         if (male) paste0(" (chrX/chrY: ", if (is.na(pl)) "NA" else max(1, round(pl / 2)), ")") else "", "."),
+         if (male) paste0(" (chrX/chrY outside the pseudoautosomal regions: ", if (is.na(pl)) "NA" else max(1, round(pl / 2)), ")") else "", "."),
   tags$p("Heterozygous loss = total CN below the expected copy number with at least one copy left ",
          "(above ploidy ", CNA_PLOIDY_SPLIT, " that can be more than one copy lost). ",
          "A gene spanning several segments is called amplified on its highest segment and deleted on its ",
          "lowest; “partial” marks a gene whose segments disagree, and Total CN then shows the range. ",
-         "LOH = no minor allele on a non-zero segment where two alleles are expected. ",
+         "LOH = no minor allele on a non-zero segment where two alleles are expected",
+         if (male) " (not called in the pseudoautosomal regions, where X and Y reads map to one copy)" else "", ". ",
          "Neutral genes are hidden unless “Show all panel genes” is ticked; the table follows the panel selection above."),
   if (!is.null(mask_txt)) tags$p(mask_txt),
   tags$p("Key findings: an amplification or homozygous / deep deletion whose supporting segments total less than ",

@@ -200,6 +200,66 @@ test_that("PARTIAL_AMP when only part of the gene exceeds the threshold; male ch
   expect_equal(g[gene == "MYC", call], "PARTIAL_AMP")
 })
 
+test_that("HMF CN calls carry the length and lowest confidence of the segments behind the call", {
+  # MYC's four exons sit on one segment: its length counts once, not once per exon
+  seg = cn_seg("chr8", 49000, 52000, 10); seg[, conf := 0.3]
+  g = hmf_cn_calls(seg, 2, "Wakhan", hmf_res())[gene == "MYC"]
+  expect_equal(g[, .(call, call_seg_bp, call_conf)], data.table(call = "AMP", call_seg_bp = 3001, call_conf = 0.3))
+  # PARTIAL_AMP: only the segment above the threshold carries the call
+  seg = rbind(cn_seg("chr8", 49000, 50450, 2), cn_seg("chr8", 50451, 52000, 7)); seg[, conf := c(0.2, 0.9)]
+  g = hmf_cn_calls(seg, 2, "Wakhan", hmf_res())[gene == "MYC"]
+  expect_equal(g[, .(call, call_seg_bp, call_conf)], data.table(call = "PARTIAL_AMP", call_seg_bp = 1550, call_conf = 0.9))
+  # ASCAT segments have no confidence; hmf_copy_number() keeps both columns, NA on SV-caller rows
+  as = cn_seg("chr9", 29000, 32000, 0)
+  cn = hmf_copy_number(list(source = "ascat", ploidy = 2, segments = as, ascat_segments = as, ascat_ploidy = 2),
+                       data.table(id = "d1", caller = "severus", svtype = "DEL", chrom_a = "chr9", pos_a = 30450L,
+                                  chrom_b = "chr9", pos_b = 30650L, vaf = 0.4, filter = "PASS"), hmf_res())
+  expect_equal(cn[source == "ASCAT", .(call, call_seg_bp, call_conf)],
+               data.table(call = "DEL", call_seg_bp = 3001, call_conf = NA_real_))
+  expect_true(is.na(cn[source == "Severus SV", call_seg_bp]))
+})
+
+# hmf$cn rows as hmf_copy_number() returns them
+hmf_cn_row = function(gene, chrom, start, end, call, source = "Wakhan", min_cn = 0, max_cn = min_cn,
+                      seg_bp = 1e6, conf = 0.9, sv_size = NA_real_, role = "tsg")
+  data.table(gene = gene, chrom = chrom, start = start, end = end, source = source, call = call,
+             min_cn = min_cn, max_cn = max_cn, threshold = 6, coverage = 1, note = "", role = role,
+             sv_size = sv_size, call_seg_bp = seg_bp, call_conf = conf)
+
+test_that("HMF copy-number key findings get the PAR, IG/TR and short / low-confidence demotions", {
+  kf = function(cn, ref = "hg38") kf_hmf_rows(list(cn = cn), "hmf_driver", ref)
+  # CRLF2 in PAR1 at CN 0 (hg38 chrX:1.19 Mb): tier 3, on both references' coordinates
+  par = kf(hmf_cn_row("CRLF2", "chrX", 1190449, 1212649, "DEL"))
+  expect_equal(par$tier, 3L); expect_match(par$evidence, "pseudoautosomal region")
+  expect_equal(kf(hmf_cn_row("CRLF2", "chrX", 1000000, 1020000, "DEL"), "t2t")$tier, 3L)
+  ig = kf(hmf_cn_row("IGH", "chr14", 105586437, 106879844, "DEL"))
+  expect_equal(ig$tier, 3L); expect_match(ig$evidence, "T-cell receptor locus")
+  # A 5.6 kb, confidence-0.43 amplification: tier 3 on length; confidence 0.2 alone too
+  amp = kf(hmf_cn_row("KMT2C", "chr7", 152134922, 152436005, "AMP", min_cn = 12, seg_bp = 5600, conf = 0.43, role = "oncogene"))
+  expect_equal(amp$tier, 3L); expect_match(amp$evidence, "segment 5.6 kb")
+  expect_equal(kf(hmf_cn_row("MYC", "chr8", 127735434, 127742951, "AMP", min_cn = 12, conf = 0.2))$tier, 3L)
+  # Ordinary calls keep their tiers: DEL / AMP 1, PARTIAL_AMP 2; ASCAT (no confidence) passes
+  ok = kf(rbind(hmf_cn_row("CDKN2A", "chr9", 21967752, 21995301, "DEL"),
+                hmf_cn_row("MYC", "chr8", 127735434, 127742951, "AMP", min_cn = 12),
+                hmf_cn_row("ERBB2", "chr17", 39688094, 39728658, "PARTIAL_AMP", min_cn = 2, max_cn = 12),
+                hmf_cn_row("PTEN", "chr10", 87863113, 87971930, "DEL", source = "ASCAT", conf = NA_real_)))
+  setkey(ok, gene)
+  expect_equal(ok[c("CDKN2A", "MYC", "ERBB2", "PTEN")]$tier, c(1L, 1L, 2L, 1L))
+  expect_false(any(grepl("pseudoautosomal|segment |confidence|heterozygous", ok$evidence)))
+  # One source weak, another not: the gene keeps the stronger call and none of the demotion text
+  two = kf(rbind(hmf_cn_row("MYC", "chr8", 127735434, 127742951, "AMP", min_cn = 12, seg_bp = 5600),
+                 hmf_cn_row("MYC", "chr8", 127735434, 127742951, "AMP", source = "ASCAT", min_cn = 12, conf = NA_real_)))
+  expect_equal(two$tier, 1L); expect_false(grepl("segment ", two$evidence))
+  # SV-caller deletions keep their own size rule: not judged on segments, nor as PAR copy number
+  sv = kf(rbind(hmf_cn_row("PTEN", "chr10", 87863113, 87971930, "DEL", source = "Severus SV", min_cn = NA_real_,
+                           seg_bp = NA_real_, conf = NA_real_, sv_size = 20000),
+                hmf_cn_row("RB1", "chr13", 48303747, 48481890, "DEL", source = "SAVANA SV", min_cn = NA_real_,
+                           seg_bp = NA_real_, conf = NA_real_, sv_size = 4e7)))
+  setkey(sv, gene)
+  expect_equal(sv[c("PTEN", "RB1")]$tier, c(2L, 3L))
+  expect_match(sv["RB1"]$evidence, "large SV deletion"); expect_false(grepl("large SV", sv["PTEN"]$evidence))
+})
+
 # ---- Fusions ---------------------------------------------------------------------------
 
 sv_row = function(id, a_chrom, a_pos, a_or, b_chrom, b_pos, b_or, svtype = "BND")
