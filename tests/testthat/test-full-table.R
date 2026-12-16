@@ -58,8 +58,14 @@ test_that("the sidecar and the committed fixture are a single gzip member", {
   expect_true(single_gzip_member(sidecar_of(big)))
   expect_true(single_gzip_member(file.path(repo_root, "tests", "fixtures", "full_table",
                                            "fixture_small_variants.tsv.gz")))
+  # Two members by hand: whether fwrite's own gzip is multi-member depends on the data.table version
+  member = function(txt) {
+    f = tempfile(fileext = ".gz")
+    con = gzfile(f, "wb"); writeLines(txt, con); close(con)
+    readBin(f, "raw", file.size(f))
+  }
   multi = tempfile(fileext = ".tsv.gz")
-  fwrite(full_fixture(), multi, sep = "\t", compress = "gzip")
+  writeBin(c(member("a\tb"), member("1\t2")), multi)
   expect_false(single_gzip_member(multi))
 })
 

@@ -428,13 +428,13 @@ and clicking, and any `console.warn` from `facet_filter.js` in the browser means
 silently fell back to a text box. The CSR token index has no offline test either: the check
 on it is that on load, unfiltered, every dropdown count equals the number R rendered.
 
-No CI runs either suite: `.github/workflows/container.yml` only checks the dependency lists
-(`container/check_deps.py`) and the recipe digest (`container/check_sha256.sh`), builds the
-image and runs `container/smoke_test.sh` — `--version`, `--help` flags, a render of
-`tests/fixtures/test_SOMATIC_VEP.vcf.gz` (report, `--title` as the HTML `<title>`, and the
-`*_small_variants.tsv.gz` sidecar), a `--gene-lists-dir` render and an `--hmf-*` render over
-`tests/fixtures/hmf/` — on pull requests touching the tool or those fixtures, and on `v*` tags. The two suites and a
-full render on real data are the checks that matter; run them by hand.
+`.github/workflows/tests.yml` runs both suites on every pull request and push to `main`, in a
+micromamba environment built from `container/environment.yml` plus `r-testthat` and `nodejs`
+(neither belongs in the image); it fails on any skipped test except `test-instability.R`, which
+needs a real sample directory. `container.yml` separately checks the dependency lists
+(`container/check_deps.py`) and the recipe digest (`container/check_sha256.sh`), builds the image
+and runs `container/smoke_test.sh` (path-filtered, plus `v*` tags). A full render on real data
+is still a by-hand check.
 
 ## Releasing
 
