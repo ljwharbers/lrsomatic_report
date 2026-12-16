@@ -121,7 +121,6 @@
 .svv-row:hover .svv-hit { fill: var(--svv-hover); }
 
 // ── panel chrome (HTML, nested SCSS is fine from here on) ──
-#sv-table.svv-enabled table.dataTable tbody tr { cursor: pointer; }
 #sv-table table.dataTable tbody tr.svv-selected td:first-child {
   box-shadow: inset 3px 0 0 var(--svv-call);
 }

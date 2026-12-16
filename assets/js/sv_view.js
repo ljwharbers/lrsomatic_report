@@ -614,18 +614,11 @@
     if (id === null) return;
     if (state.id === id) closeView(); else openView(id);
   }
-  // The view button (row buttons column, _sv.qmd) goes through here: the same toggle as a row click
+  // The view button (row buttons column, _sv.qmd) is the only way in: clicking it again closes the
+  // view. A click on the row itself belongs to the breakend circos' selection (_sv.qmd) alone
   window.svViewOpenRow = function (tr) {
     if (tr && tr.closest && tr.closest("#sv-table tbody")) activateRow(tr);
   };
-  // The row click is shared with the breakend circos' selection (_sv.qmd), which keeps its own state.
-  // Clicks on the row's controls (the row buttons, links) are theirs, not the row's
-  document.addEventListener("click", function (ev) {
-    var tr = ev.target && ev.target.closest ? ev.target.closest("#sv-table tbody tr") : null;
-    if (!tr || ev.target.closest("a, button, input, select, textarea, label")) return;
-    if (window.getSelection && String(window.getSelection()).length > 0) return;   // drag-selecting text
-    activateRow(tr);
-  });
   if (window.jQuery) {
     window.jQuery(document).on("draw.dt", function (e) { if (e.target === window.svTableElem) paintRows(); });
   }

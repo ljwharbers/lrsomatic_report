@@ -70,7 +70,11 @@ test_that("order_svs_by_pathogenicity is empty-safe and takes a data.frame", {
 
 test_that("the display column order is clinician first, and absent columns are skipped", {
   expect_equal(SV_DISPLAY_COLUMNS[1:7],
-               c("actions", "genes", "role", "svclass", "locus", "size", "panel_hit"))
+               c("actions", "genes", "role", "impact", "padfoot_impact", "consequence", "svtype"))
+  # Where the event is comes after what it does and how strongly it is seen
+  expect_lt(match("reads", SV_DISPLAY_COLUMNS), match("svclass", SV_DISPLAY_COLUMNS))
+  expect_equal(SV_DISPLAY_COLUMNS[match("svclass", SV_DISPLAY_COLUMNS) + 0:3],
+               c("svclass", "locus", "size", "panel_hit"))
   expect_equal(tail(SV_DISPLAY_COLUMNS, 1), "id")
   expect_false(anyDuplicated(SV_DISPLAY_COLUMNS) > 0)
   # As _sv.qmd applies it: unnamed (hidden raw) columns follow in their own order
