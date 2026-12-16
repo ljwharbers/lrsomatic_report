@@ -1,0 +1,68 @@
+name: Tests
+# The testthat and node suites. container.yml has a paths filter and its image ships neither
+# testthat nor node, so this runs on every PR with a separate test environment.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # The image's own environment plus the test-only packages, which stay out of container/environment.yml
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: container/environment.yml
+          # The file names its environment "base", which micromamba cannot create
+          environment-name: tests
+          create-args: >-
+            conda-forge::r-testthat
+            conda-forge::nodejs>=18
+          cache-environment: true
+
+      # Run from the repo root: tests/testthat/setup.R derives it from the working directory
+      - name: testthat
+        run: |
+          Rscript - <<'RSCRIPT'
+          res = as.data.frame(testthat::test_dir("tests/testthat", reporter = "summary",
+                                                 stop_on_failure = FALSE))
+          # Needs a mounted real sample directory, which CI does not have
+          allowed = "test-instability.R"
+          skipped = res[res$skipped, ]
+          if (nrow(skipped) > 0) {
+            cat("\nSkipped tests:\n")
+            cat(sprintf("  %s: %s\n", skipped$file, skipped$test), sep = "")
+          }
+          bad_skips = skipped[!skipped$file %in% allowed, ]
+          if (sum(res$failed) + sum(res$error) > 0) stop("testthat: failures or errors")
+          if (nrow(bad_skips) > 0) {
+            stop("testthat: unexpected skips (is a tool missing from the environment?): ",
+                 paste(unique(bad_skips$file), collapse = ", "))
+          }
+          RSCRIPT
+
+      - name: node
+        run: |
+          set -e
+          # A test that prints "skip:" (no DecompressionStream) exits 0, so skips are failed here
+          for f in tests/js/*.js; do
+            echo "== $f"
+            out=$(node "$f") || { echo "$out"; exit 1; }
+            echo "$out"
+            if grep -q '^skip:' <<<"$out"; then echo "unexpected skip in $f"; exit 1; fi
+          done
