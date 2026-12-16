@@ -71,6 +71,13 @@ test("ticked lists, custom genes and key-finding emphasis pick the genes", funct
   assert.ok(/class="gz-gene gz-gene--emph"><title>MYC/.test(emph));
   // the emphasis swatch only when something is emphasised
   assert.ok(/tier 1–2 key-finding gene/.test(emph) && !/tier 1–2 key-finding gene/.test(sarc));
+  // a typed gene on no embedded list cannot be drawn, and the notes name it
+  var lost = draw(chr1, z.wholeChrom("chr1", chr1.len), { filter: { lists: [], custom: ["nosuch"] } }).svg;
+  assert.ok(lost.indexOf(">NOSUCH<") < 0 && /No gene of the shown lists in view/.test(lost));
+  assert.deepStrictEqual(z.unplacedGenes(blob.chroms, ["genea", "nosuch", "NOSUCH", ""]), ["nosuch"]);
+  var un = z.viewNotes(chr1, z.wholeChrom("chr1", chr1.len), { tracks: blob.tracks, cn: blob.cn, unplaced: ["nosuch"] }).join(" ");
+  assert.ok(/Not drawn: nosuch \(typed under Custom…; no embedded gene list gives its position\)/.test(un));
+  assert.ok(!/Not drawn/.test(z.viewNotes(chr1, z.wholeChrom("chr1", chr1.len), { tracks: blob.tracks, cn: blob.cn }).join(" ")));
   var g = z.visibleGenes(chr1, { start: 0, end: 300000 }, { lists: null });
   assert.deepStrictEqual(g.map(function (x) { return x.gene; }), ["GENEA", "GENEB"]);
 });

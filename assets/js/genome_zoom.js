@@ -162,6 +162,17 @@
     return out;
   }
 
+  // Typed Custom… genes with no row on any chromosome (no embedded list places them), in typed order
+  function unplacedGenes(chroms, custom) {
+    var have = {}, seen = {}, out = [];
+    (chroms || []).forEach(function (c) { (c.g || []).forEach(function (g) { have[String(g[0]).toUpperCase()] = true; }); });
+    (custom || []).forEach(function (g) {
+      var k = String(g).toUpperCase();
+      if (k && !have[k] && !seen[k]) { seen[k] = true; out.push(String(g)); }
+    });
+    return out;
+  }
+
   // Greedy label lanes: emphasised genes first (best tier), then left to right. Each item needs `cx`
   // (its centre in px); gets `lane` (-1: no room, the gene keeps its box) and `lx` (label left edge)
   function placeGeneLabels(items, x0, x1, lanes, size) {
@@ -196,7 +207,11 @@
   function viewNotes(chr, view, opts) {
     opts = opts || {};
     var t = opts.tracks || {}, out = [], span = view.end - view.start, b = chr.b || 1e5;
-    if (t.genes !== false) out.push("Genes: those of the ticked gene lists (every embedded list when none is ticked), bold for a tier 1–2 key finding; a gene whose name does not fit keeps its box.");
+    if (t.genes !== false) {
+      out.push("Genes: those of the ticked gene lists (every embedded list when none is ticked) and typed Custom… genes that an embedded list places, bold for a tier 1–2 key finding; a gene whose name does not fit keeps its box.");
+      var un = opts.unplaced || [];
+      if (un.length) out.push("Not drawn: " + un.join(", ") + " (typed under Custom…; no embedded gene list gives " + (un.length === 1 ? "its" : "their") + " position).");
+    }
     if (t.snv !== false) {
       var s = "SNV density: somatic single-nucleotide variants per " + fmtBp(b) + " bin, shown per Mb; the axis is scaled to the densest bin in view.";
       if (span < COARSE_SPAN) s += " The bins are coarse at this zoom: the view spans about " + Math.max(1, Math.round(span / b)) + " of them.";
@@ -472,7 +487,7 @@
 
   var api = { renderSvg: renderSvg, sectorAt: sectorAt, ringPoint: ringPoint, thetaToPos: thetaToPos, posToTheta: posToTheta,
               annularPath: annularPath, brushToRange: brushToRange, zoomOut: zoomOut, zoomIn: zoomIn, fitRange: fitRange,
-              wholeChrom: wholeChrom, visibleGenes: visibleGenes, placeGeneLabels: placeGeneLabels,
+              wholeChrom: wholeChrom, visibleGenes: visibleGenes, unplacedGenes: unplacedGenes, placeGeneLabels: placeGeneLabels,
               viewNotes: viewNotes, viewTitle: viewTitle, cnTop: cnTop, tickStep: tickStep, tickLabel: tickLabel, fmtBp: fmtBp,
               blobSupported: blobSupported, MIN_SPAN: MIN_SPAN, DRAG_PX: DRAG_PX, CN_CEIL: CN_CEIL, SV_TYPES: SV_TYPES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -690,7 +705,8 @@
     ui.out.disabled = whole;
     ui.whole.disabled = whole;
     ui.notes.textContent = "";
-    viewNotes(c, v, { tracks: state.blob.tracks, cn: state.blob.cn }).forEach(function (n) { h("p", null, ui.notes, n); });
+    var un = unplacedGenes(state.blob.chroms, (state.panels || {}).customGenes);
+    viewNotes(c, v, { tracks: state.blob.tracks, cn: state.blob.cn, unplaced: un }).forEach(function (n) { h("p", null, ui.notes, n); });
     keepFocus(was);
   }
   // The panel sits under a tall figure: bring it into view when it opens, or when it is off screen
