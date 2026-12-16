@@ -139,6 +139,33 @@ test("sectorAt: the band, the sector, the position; gaps and the centre are noth
   assert.strictEqual(z.sectorAt(geom, sectors, at(430, 260)[0], at(430, 260)[1]), null);       // outside it
 });
 
+test("ringPoint, what the ring's pointer handlers call: band, gaps, edges, and a drag locked to its sector", function () {
+  var mid = at((422.8246 + 397.8466) / 2, 185), h = z.ringPoint(geom, sectors, mid[0], mid[1]);
+  assert.deepStrictEqual(Object.keys(h).sort(), ["chrom", "index", "pos"]);
+  assert.strictEqual(h.index, 1);
+  near(h.pos, 242193529 / 2, 1);
+  // the wide gap, an angle no sector holds, the gap between two sectors, inside and outside the band: nothing
+  [[96, 200], [300, 200], [423.5, 200], [430, 119.5], [430, 250.5]].forEach(function (a) {
+    var p = at(a[0], a[1]);
+    assert.strictEqual(z.ringPoint(geom, sectors, p[0], p[1]), null, a.join(","));
+  });
+  assert.strictEqual(z.ringPoint(geom, sectors, geom.cx, geom.cy), null);
+  // on the band's edges, and at a sector's own ends
+  assert.strictEqual(z.ringPoint(geom, sectors, at(430, 120)[0], at(430, 120)[1]).chrom, "chr1");
+  assert.strictEqual(z.ringPoint(geom, sectors, at(430, 250)[0], at(430, 250)[1]).chrom, "chr1");
+  var s0 = at(450, 200), e0 = at(424.3246, 200);
+  near(z.ringPoint(geom, sectors, s0[0], s0[1]).pos, 0, 1);
+  near(z.ringPoint(geom, sectors, e0[0], e0[1]).pos, 248956422, 1);
+  near(z.ringPoint(geom, sectors, at(97, 200)[0], at(97, 200)[1]).pos, 57227415, 1);   // chrY's end, at the gap
+  // locked to a sector: any radius, the centre included, and past its ends clamps to the nearer end
+  near(z.ringPoint(geom, sectors, at(437.16, 20)[0], at(437.16, 20)[1], 0).pos, 248956422 / 2, 2e5);
+  assert.strictEqual(z.ringPoint(geom, sectors, at(451, 400)[0], at(451, 400)[1], 0).pos, 0);
+  near(z.ringPoint(geom, sectors, at(423.5, 200)[0], at(423.5, 200)[1], 0).pos, 248956422, 1e-3);
+  near(z.ringPoint(geom, sectors, at(423.5, 200)[0], at(423.5, 200)[1], 1).pos, 0, 1e-3);
+  assert.strictEqual(z.ringPoint(geom, sectors, 0, 0, 9), null);
+  assert.strictEqual(z.ringPoint(geom, sectors, at(98, 200)[0], at(98, 200)[1], 3).chrom, "chrY");
+});
+
 test("thetaToPos and posToTheta are inverse and linear, in any wrap; outside clamps to the near end", function () {
   [0, 1, 1234567, 124478211, 248956422].forEach(function (pos) {
     var th = z.posToTheta(sectors[0], pos);
@@ -172,6 +199,23 @@ test("zoomOut doubles around the centre and stays on the chromosome", function (
   assert.deepStrictEqual(z.zoomOut({ chrom: "c", start: 0, end: 1e6 }, 1e6), { chrom: "c", start: 0, end: 1e6 });
   assert.deepStrictEqual(z.zoomOut({ chrom: "c", start: 200000, end: 900000 }, 1e6), { chrom: "c", start: 0, end: 1e6 });
   assert.deepStrictEqual(z.fitRange(1e6, 990000, 100000), { start: 900000, end: 1000000 });
+});
+
+test("zoomIn halves around the centre, never below the minimum span, clamped to the chromosome", function () {
+  assert.deepStrictEqual(z.zoomIn({ chrom: "c", start: 300000, end: 700000 }, 1e6), { chrom: "c", start: 400000, end: 600000 });
+  assert.deepStrictEqual(z.zoomIn({ chrom: "c", start: 0, end: 1e6 }, 1e6), { chrom: "c", start: 250000, end: 750000 });
+  // the centre is kept until the minimum span
+  assert.deepStrictEqual(z.zoomIn({ chrom: "c", start: 490000, end: 506000 }, 1e6), { chrom: "c", start: 493000, end: 503000 });
+  assert.deepStrictEqual(z.zoomIn({ chrom: "c", start: 495000, end: 505000 }, 1e6), { chrom: "c", start: 495000, end: 505000 });
+  // a view near an end stays on the chromosome
+  assert.deepStrictEqual(z.zoomIn({ chrom: "c", start: 994000, end: 1e6 }, 1e6), { chrom: "c", start: 990000, end: 1e6 });
+  assert.deepStrictEqual(z.zoomIn({ chrom: "c", start: 0, end: 12000 }, 1e6), { chrom: "c", start: 1000, end: 11000 });
+  // a chromosome shorter than the minimum is shown whole
+  assert.deepStrictEqual(z.zoomIn({ chrom: "c", start: 0, end: 5000 }, 5000), { chrom: "c", start: 0, end: 5000 });
+  // zoom in then out comes back
+  var v = { chrom: "c", start: 200000, end: 600000 };
+  assert.deepStrictEqual(z.zoomOut(z.zoomIn(v, 1e6), 1e6), v);
+  assert.strictEqual(z.DRAG_PX, 4);
 });
 
 test("gene labels: emphasised first, a lane each where they collide, none past the last lane", function () {

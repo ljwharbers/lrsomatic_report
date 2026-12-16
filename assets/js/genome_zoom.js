@@ -33,6 +33,7 @@
   var SV_LANE_H = 9, SV_TYPES = ["INS", "DEL", "INV", "DUP"], JUNC_H = 58, CN_H = 74;
   var CN_CEIL = 10;                       // copy-number axis ceiling; higher values are drawn at it, marked
   var MIN_SPAN = 10000;                   // narrowest view, bp
+  var DRAG_PX = 4;                        // a press that moves less than this (screen px) is a click
   var COARSE_SPAN = 2e6;                  // below this the 100 kb density bins are called coarse
   var STAINS = ["gneg", "gpos25", "gpos50", "gpos75", "gpos100", "acen", "gvar", "stalk"];
   var SV_NAMES = { INS: "insertion", DEL: "deletion", INV: "inversion", DUP: "duplication" };
@@ -91,6 +92,19 @@
     return null;
   }
 
+  // A point of the ring overlay, in SVG user units, as {index, chrom, pos}: the sector under it inside the band
+  // (null in a gap, the centre or outside), or, while a drag holds sector `lock`, the position in that sector
+  // at the point's angle, clamped to its ends wherever the pointer has wandered
+  function ringPoint(geom, sectors, x, y, lock) {
+    if (lock === undefined || lock === null) {
+      var hit = sectorAt(geom, sectors, x, y);
+      return hit ? { index: hit.index, chrom: hit.chrom, pos: hit.pos } : null;
+    }
+    var sec = sectors[lock];
+    if (!sec) return null;
+    return { index: lock, chrom: sec[0], pos: thetaToPos(sec, Math.atan2(geom.cy - y, x - geom.cx) * 180 / Math.PI, true) };
+  }
+
   function pt(geom, deg, r) {
     var t = deg * Math.PI / 180;
     return r1(geom.cx + r * Math.cos(t)) + " " + r1(geom.cy - r * Math.sin(t));
@@ -122,6 +136,11 @@
 
   function zoomOut(view, len) {
     var r = fitRange(len, (view.start + view.end) / 2, (view.end - view.start) * 2);
+    return { chrom: view.chrom, start: r.start, end: r.end };
+  }
+
+  function zoomIn(view, len) {
+    var r = fitRange(len, (view.start + view.end) / 2, (view.end - view.start) / 2);
     return { chrom: view.chrom, start: r.start, end: r.end };
   }
 
@@ -451,11 +470,11 @@
 
   function blobSupported(blob) { return !!blob && typeof blob === "object" && blob.v === 1 && Array.isArray(blob.chroms); }
 
-  var api = { renderSvg: renderSvg, sectorAt: sectorAt, thetaToPos: thetaToPos, posToTheta: posToTheta,
-              annularPath: annularPath, brushToRange: brushToRange, zoomOut: zoomOut, fitRange: fitRange,
+  var api = { renderSvg: renderSvg, sectorAt: sectorAt, ringPoint: ringPoint, thetaToPos: thetaToPos, posToTheta: posToTheta,
+              annularPath: annularPath, brushToRange: brushToRange, zoomOut: zoomOut, zoomIn: zoomIn, fitRange: fitRange,
               wholeChrom: wholeChrom, visibleGenes: visibleGenes, placeGeneLabels: placeGeneLabels,
               viewNotes: viewNotes, viewTitle: viewTitle, cnTop: cnTop, tickStep: tickStep, tickLabel: tickLabel, fmtBp: fmtBp,
-              blobSupported: blobSupported, MIN_SPAN: MIN_SPAN, CN_CEIL: CN_CEIL, SV_TYPES: SV_TYPES };
+              blobSupported: blobSupported, MIN_SPAN: MIN_SPAN, DRAG_PX: DRAG_PX, CN_CEIL: CN_CEIL, SV_TYPES: SV_TYPES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.genomeZoom = api;
   if (typeof document === "undefined") return;
@@ -519,42 +538,63 @@
   // --- ring overlay ----------------------------------------------------------------------------
   hits.setAttribute("viewBox", "0 0 " + G.width + " " + G.height);
   selLayer = el("g", { "class": "circos-zoom-sel" }, hits);
-  var drag = null;
-  Z.sectors.forEach(function (sec, i) {
+  var hitPaths = Z.sectors.map(function (sec, i) {
     var p = el("path", { "class": "circos-zoom-hit", d: annularPath(G, Number(sec[1]), Number(sec[2]), G.r_inner, G.r_outer),
-                         role: "button", tabindex: "0", "aria-label": "Show " + sec[0] + " in the zoom panel", "data-chrom": sec[0] }, hits);
+                         role: "button", tabindex: "0", "aria-label": "Show " + sec[0] + " in the zoom panel",
+                         "data-chrom": sec[0], "data-index": String(i) }, hits);
     el("title", {}, p).textContent = sec[0] + ": click to zoom in, or drag along the ring to choose a region";
     p.addEventListener("keydown", function (ev) {
       if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChrom(sec[0]); }
     });
-    p.addEventListener("pointerdown", function (ev) {
-      if (ev.button !== 0) return;
-      var q = svgPoint(hits, ev);
-      if (!q) return;
-      drag = { i: i, cx: ev.clientX, cy: ev.clientY, a: thetaToPos(sec, Math.atan2(G.cy - q.y, q.x - G.cx) * 180 / Math.PI, true), b: null, moved: false };
-      try { p.setPointerCapture(ev.pointerId); } catch (err) { /* capture is a nicety */ }
-      ev.preventDefault();
-    });
-    p.addEventListener("pointermove", function (ev) {
-      if (!drag || drag.i !== i) return;
-      if (!drag.moved && Math.abs(ev.clientX - drag.cx) + Math.abs(ev.clientY - drag.cy) < 4) return;
-      drag.moved = true;
-      var q = svgPoint(hits, ev);
-      if (!q) return;
-      drag.b = thetaToPos(sec, Math.atan2(G.cy - q.y, q.x - G.cx) * 180 / Math.PI, true);
-      paintRing({ chrom: sec[0], start: Math.min(drag.a, drag.b), end: Math.max(drag.a, drag.b) }, true);
-    });
-    var finish = function (ev, cancel) {
-      if (!drag || drag.i !== i) return;
-      var d = drag; drag = null;
-      try { p.releasePointerCapture(ev.pointerId); } catch (err) { /* already released */ }
-      if (cancel) { paintRing(state.view); return; }
-      if (!d.moved || d.b === null) { openChrom(sec[0]); return; }
-      var len = Number(sec[4]), r = brushToRange(len, d.a, d.b, MIN_SPAN);
-      open({ chrom: sec[0], start: r.start, end: r.end });
-    };
-    p.addEventListener("pointerup", function (ev) { finish(ev, false); });
-    p.addEventListener("pointercancel", function (ev) { finish(ev, true); });
+    return p;
+  });
+
+  function dragging(on) { document.documentElement.classList.toggle("gz-dragging", !!on); }
+
+  // One drag at a time, keyed on its pointer. A touch is always a tap on the whole chromosome (the page keeps
+  // its scrolling); a mouse or pen press opens the chromosome, a drag along the ring opens the dragged range
+  var drag = null;
+  hits.addEventListener("pointerdown", function (ev) {
+    var target = ev.target && ev.target.closest ? ev.target.closest(".circos-zoom-hit") : null;
+    if (drag || !target || (ev.pointerType !== "touch" && ev.button !== 0)) return;
+    var q = svgPoint(hits, ev);
+    if (!q) return;
+    var at = ringPoint(G, Z.sectors, q.x, q.y) || ringPoint(G, Z.sectors, q.x, q.y, Number(target.getAttribute("data-index")));
+    if (!at) return;
+    drag = { id: ev.pointerId, touch: ev.pointerType === "touch", i: at.index, a: at.pos, b: null,
+             cx: ev.clientX, cy: ev.clientY, moved: false, node: target };
+    if (drag.touch) return;
+    try { target.setPointerCapture(ev.pointerId); } catch (err) { /* capture is a nicety */ }
+    dragging(true);
+    ev.preventDefault();
+  });
+  function endDrag(ev, commit) {
+    var d = drag;
+    drag = null;
+    dragging(false);
+    try { d.node.releasePointerCapture(d.id); } catch (err) { /* already released */ }
+    if (!commit) { paintRing(state.view); return; }
+    var chrom = Z.sectors[d.i][0];
+    if (d.touch || !d.moved || d.b === null) { openChrom(chrom); return; }
+    var r = brushToRange(Number(Z.sectors[d.i][4]), d.a, d.b, MIN_SPAN);
+    open({ chrom: chrom, start: r.start, end: r.end });
+  }
+  hits.addEventListener("pointermove", function (ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    if (drag.touch) return;
+    // The button went up where no pointerup reached us
+    if (ev.buttons === 0) { endDrag(ev, true); return; }
+    if (!drag.moved && Math.abs(ev.clientX - drag.cx) + Math.abs(ev.clientY - drag.cy) < DRAG_PX) return;
+    drag.moved = true;
+    var q = svgPoint(hits, ev), at = q ? ringPoint(G, Z.sectors, q.x, q.y, drag.i) : null;
+    if (!at) return;
+    drag.b = at.pos;
+    paintRing({ chrom: at.chrom, start: Math.min(drag.a, drag.b), end: Math.max(drag.a, drag.b) }, true);
+  });
+  // A touch the browser took for a scroll ends in pointercancel; one that reaches pointerup is a tap
+  hits.addEventListener("pointerup", function (ev) { if (drag && ev.pointerId === drag.id) endDrag(ev, true); });
+  ["pointercancel", "lostpointercapture"].forEach(function (type) {
+    hits.addEventListener(type, function (ev) { if (drag && ev.pointerId === drag.id) endDrag(ev, false); });
   });
 
   function paintRing(view, brushing) {
@@ -583,9 +623,15 @@
     panel.textContent = "";
     var head = h("div", "gz-panel__head", panel);
     ui = { title: h("h4", "gz-panel__title", head) };
+    ui.title.setAttribute("tabindex", "-1");
+    ui.title.setAttribute("aria-live", "polite");
     var ctl = h("div", "gz-panel__controls", head);
     ui.prev = button(ctl, "◀ previous", "Previous chromosome", function () { step(-1); });
     ui.next = button(ctl, "next ▶", "Next chromosome", function () { step(1); });
+    ui.zin = button(ctl, "zoom in", "Zoom in ×2 around the centre", function () {
+      var c = current();
+      if (c) open(zoomIn(state.view, c.len));
+    });
     ui.out = button(ctl, "zoom out", "Zoom out ×2 around the centre", function () {
       var c = current();
       if (c) open(zoomOut(state.view, c.len));
@@ -593,6 +639,7 @@
     ui.whole = button(ctl, "whole chromosome", "Show the whole chromosome", function () { if (state.view) openChrom(state.view.chrom); });
     button(ctl, "close", "Close the zoom panel", close);
     ui.msg = h("p", "gz-panel__msg", panel);
+    ui.msg.setAttribute("aria-live", "polite");
     ui.fig = h("div", "gz-panel__figure", panel);
     ui.hint = h("p", "gz-panel__hint", panel, "Drag across the tracks to zoom into a region; hover for details.");
     ui.notes = h("div", "gz-panel__notes", panel);
@@ -619,47 +666,72 @@
     if (!st.all) lists = (st.panels || []).map(function (p) { return state.blob.lists.indexOf(p); }).filter(function (i) { return i >= 0; });
     return { lists: lists, custom: st.customGenes || [], emph: emphasis() };
   }
+  // Focus left in the panel on a node a redraw replaced or disabled goes to the title, not to the page
+  function keepFocus(was) {
+    var f = document.activeElement;
+    if (was && (!f || !panel.contains(f) || f.disabled)) ui.title.focus();
+  }
   function redraw() {
     var c = current();
     if (!ui || !c) return;
+    if (brush) endBrush(false);
+    var f = document.activeElement, was = !!f && f !== ui.title && panel.contains(f);
     var v = state.view, width = Math.max(640, Math.floor(ui.fig.clientWidth || 1000));
     var res = renderSvg(c, v, { width: width, tracks: state.blob.tracks, cn: state.blob.cn, filter: geneFilter(),
                                 chroms: Object.keys(state.byChrom) });
     ui.fig.innerHTML = res.svg;
     ui.plot = res.plot;
     var whole = v.start <= 0 && v.end >= c.len;
-    ui.title.textContent = viewTitle(c.c, v.start, v.end, c.len);
+    var title = viewTitle(c.c, v.start, v.end, c.len);
+    if (ui.title.textContent !== title) ui.title.textContent = title;
     var i = sectorIndex(v.chrom);
     ui.prev.disabled = i <= 0;
     ui.next.disabled = i < 0 || i >= Z.sectors.length - 1;
+    ui.zin.disabled = v.end - v.start <= Math.min(MIN_SPAN, c.len);
     ui.out.disabled = whole;
     ui.whole.disabled = whole;
     ui.notes.textContent = "";
     viewNotes(c, v, { tracks: state.blob.tracks, cn: state.blob.cn }).forEach(function (n) { h("p", null, ui.notes, n); });
+    keepFocus(was);
+  }
+  // The panel sits under a tall figure: bring it into view when it opens, or when it is off screen
+  function reveal() {
+    if (!state.reveal) return;
+    state.reveal = false;
+    if (typeof panel.scrollIntoView === "function") panel.scrollIntoView({ block: "nearest" });
+  }
+  function offScreen() {
+    if (typeof panel.getBoundingClientRect !== "function") return false;
+    var r = panel.getBoundingClientRect(), vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    return r.bottom <= 0 || r.top >= vh;
+  }
+  function message(text) {
+    ui.msg.textContent = text;
+    ui.fig.textContent = "";
+    ui.plot = null;
+    reveal();
   }
   function open(view) {
     if (!ui) skeleton();
     var token = ++state.token;
+    if (panel.hidden || offScreen()) state.reveal = true;
     panel.hidden = false;
     state.view = view;
     paintRing(view);
-    if (!canDecompress()) {
-      ui.msg.textContent = "The zoom needs a newer browser (one with DecompressionStream).";
-      ui.fig.textContent = "";
-      return;
-    }
+    if (!canDecompress()) { message("The zoom needs a newer browser (one with DecompressionStream)."); return; }
     if (!state.blob) ui.msg.textContent = "Loading…";
     loadBlob().then(function () {
       if (token !== state.token) return;
       var c = state.byChrom[view.chrom];
-      if (!c) { ui.msg.textContent = "There is no data for " + view.chrom + "."; ui.fig.textContent = ""; return; }
+      if (!c) { message("There is no data for " + view.chrom + "."); return; }
       // Opened before the blob was read: the sector's x-range stood in for the length
       if (view.whole) { view.start = 0; view.end = c.len; }
       ui.msg.textContent = "";
       redraw();
+      reveal();
     }).catch(function (err) {
       if (token !== state.token) return;
-      ui.msg.textContent = err && err.message === "unsupported" ? "This zoom cannot be drawn by this version of the report." : "The zoom data could not be read.";
+      message(err && err.message === "unsupported" ? "This zoom cannot be drawn by this version of the report." : "The zoom data could not be read.");
     });
   }
   function openChrom(chrom) {
@@ -683,50 +755,62 @@
     open({ chrom: m[1], start: r.start, end: r.end, mark: pos });
   }
   function close() {
-    state.view = null; state.token++;
+    var i = state.view ? sectorIndex(state.view.chrom) : -1;
+    if (brush) endBrush(false);
+    state.view = null; state.token++; state.reveal = false;
     panel.hidden = true;
     paintRing(null);
+    if (i >= 0 && typeof hitPaths[i].focus === "function") hitPaths[i].focus();
   }
 
-  // Drag across the linear panel to zoom into the dragged range
+  // Drag across the linear panel to zoom into the dragged range: mouse and pen (a touch scrolls; the zoom
+  // buttons cover it), one pointer at a time
+  var brush = null;
+  function endBrush(commit) {
+    var b = brush;
+    brush = null;
+    dragging(false);
+    document.removeEventListener("pointermove", brushMove);
+    document.removeEventListener("pointerup", brushUp);
+    document.removeEventListener("pointercancel", brushCancel);
+    if (b.rect && b.rect.parentNode) b.rect.parentNode.removeChild(b.rect);
+    if (!state.view || state.view.chrom !== b.chrom) return;
+    if (!commit || !b.moved || b.last === undefined) { paintRing(state.view); return; }
+    var r = brushToRange(b.len, b.toPos(b.x), b.toPos(b.last), MIN_SPAN);
+    open({ chrom: b.chrom, start: r.start, end: r.end });
+  }
+  function brushMove(ev) {
+    if (!brush || ev.pointerId !== brush.id) return;
+    if (!state.view || !brush.svg.isConnected) { endBrush(false); return; }
+    if (ev.buttons === 0) { endBrush(true); return; }
+    if (!brush.moved && Math.abs(ev.clientX - brush.cx) < DRAG_PX) return;
+    brush.moved = true;
+    var q = svgPoint(brush.svg, ev), P = brush.plot;
+    if (!q) return;
+    if (!brush.rect) brush.rect = el("rect", { "class": "gz-brush", y: P.top, height: P.bottom - P.top }, brush.svg);
+    var a = clamp(Math.min(brush.x, q.x), P.x0, P.x1), z = clamp(Math.max(brush.x, q.x), P.x0, P.x1);
+    brush.rect.setAttribute("x", a); brush.rect.setAttribute("width", Math.max(0, z - a));
+    brush.last = q.x;
+    paintRing({ chrom: brush.chrom, start: brush.toPos(a), end: brush.toPos(z) }, true);
+  }
+  function brushUp(ev) { if (brush && ev.pointerId === brush.id) endBrush(!!state.view && brush.svg.isConnected); }
+  function brushCancel(ev) { if (brush && ev.pointerId === brush.id) endBrush(false); }
   function startBrush(ev) {
-    if (ev.button !== 0 || !ui.plot || (ev.target.closest && ev.target.closest("[data-jump]"))) return;
+    if (brush || ev.pointerType === "touch" || ev.button !== 0 || !ui.plot || !state.view) return;
+    if (ev.target.closest && ev.target.closest("[data-jump]")) return;
     var svg = ui.fig.querySelector("svg.gz"), c = current();
     if (!svg || !c) return;
     var p0 = svgPoint(svg, ev);
     if (!p0 || p0.y < ui.plot.top - 30 || p0.y > ui.plot.bottom) return;
-    var P = ui.plot, toPos = function (xx) { return P.start + (clamp(xx, P.x0, P.x1) - P.x0) / (P.x1 - P.x0) * (P.end - P.start); };
-    var b = { x: p0.x, cx: ev.clientX, moved: false, rect: null };
+    var P = ui.plot;
+    brush = { id: ev.pointerId, svg: svg, plot: P, chrom: state.view.chrom, len: c.len, x: p0.x, cx: ev.clientX,
+              moved: false, rect: null,
+              toPos: function (xx) { return P.start + (clamp(xx, P.x0, P.x1) - P.x0) / (P.x1 - P.x0) * (P.end - P.start); } };
     ev.preventDefault();
-    var move = function (e2) {
-      if (!b.moved && Math.abs(e2.clientX - b.cx) < 4) return;
-      b.moved = true;
-      var q = svgPoint(svg, e2);
-      if (!q) return;
-      if (!b.rect) b.rect = el("rect", { "class": "gz-brush", y: P.top, height: P.bottom - P.top }, svg);
-      var a = clamp(Math.min(b.x, q.x), P.x0, P.x1), z = clamp(Math.max(b.x, q.x), P.x0, P.x1);
-      b.rect.setAttribute("x", a); b.rect.setAttribute("width", Math.max(0, z - a));
-      b.last = q.x;
-      paintRing({ chrom: state.view.chrom, start: toPos(a), end: toPos(z) }, true);
-    };
-    var up = function () {
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", up);
-      document.removeEventListener("pointercancel", cancel);
-      if (!b.moved || b.last === undefined) return;
-      var r = brushToRange(c.len, toPos(b.x), toPos(b.last), MIN_SPAN);
-      open({ chrom: state.view.chrom, start: r.start, end: r.end });
-    };
-    var cancel = function () {
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", up);
-      document.removeEventListener("pointercancel", cancel);
-      if (b.rect && b.rect.parentNode) b.rect.parentNode.removeChild(b.rect);
-      paintRing(state.view);
-    };
-    document.addEventListener("pointermove", move);
-    document.addEventListener("pointerup", up);
-    document.addEventListener("pointercancel", cancel);
+    dragging(true);
+    document.addEventListener("pointermove", brushMove);
+    document.addEventListener("pointerup", brushUp);
+    document.addEventListener("pointercancel", brushCancel);
   }
 
   window.genomeZoom.open = open;

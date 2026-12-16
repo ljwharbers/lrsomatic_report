@@ -115,13 +115,18 @@ svg.circos-zoom-hits {
   width: 100%;
   height: 100%;
   overflow: visible;
+  // The overlay covers the plate; only the sector paths take the pointer, so the image keeps its own menu
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .circos-zoom-hit {
   fill: transparent;
   stroke: none;
   pointer-events: all;
   cursor: pointer;
-  touch-action: none;
+  // A touch pans and pinches the page as usual; a tap still opens the chromosome
+  touch-action: manipulation;
   outline: none;
   &:hover { fill: rgba(13, 92, 117, 0.07); stroke: #0d5c75; stroke-width: 0.8; }
   &:focus-visible { fill: rgba(13, 92, 117, 0.1); stroke: #0d5c75; stroke-width: 1.6; }
@@ -135,6 +140,8 @@ svg.circos-zoom-hits {
   &.is-brushing { stroke-dasharray: 3 2; }
 }
 .circos-zoom-hint { text-align: center; margin: 0.3rem 0 0; font-style: italic; }
+// While a ring drag or a panel brush runs, nothing on the page is selected
+html.gz-dragging { user-select: none; -webkit-user-select: none; }
 
 .gz-panel {
   margin: 0 0 1.4rem;
@@ -160,7 +167,7 @@ svg.circos-zoom-hits {
   }
   &__msg, &__hint, &__notes p { margin: 0.3rem 0; font-size: 0.82rem; color: var(--color-text-muted, #6b7280); }
   &__msg:empty { display: none; }
-  &__figure { overflow-x: auto; margin-top: 0.4rem; cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+  &__figure { overflow-x: auto; margin-top: 0.4rem; cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
   &__figure svg { display: block; max-width: 100%; height: auto; }
 }
 

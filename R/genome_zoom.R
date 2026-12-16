@@ -206,5 +206,5 @@ genome_zoom_scripts = function(Z) {
 # The host genome_zoom.js draws into, under the circos figure
 genome_zoom_panel = function(Z) {
   if (is.null(Z)) return(NULL)
-  htmltools::tags$section(id = "genome-zoom-panel", class = "gz-panel", hidden = NA, `aria-live` = "polite")
+  htmltools::tags$section(id = "genome-zoom-panel", class = "gz-panel", hidden = NA)
 }
