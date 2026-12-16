@@ -477,6 +477,22 @@ test_that("plural and fmt_int", {
   expect_equal(fmt_int(c(1234567, NA, 12, 1234.6)), c("1,234,567", "NA", "12", "1,234"))   # truncates, as kf_int did
 })
 
+test_that("fmt_int prints values past the 32-bit integer range", {
+  expect_equal(fmt_int(3e10), "30,000,000,000")
+  expect_equal(fmt_int(c(2^31, NA, 0)), c("2,147,483,648", "NA", "0"))
+  expect_equal(fmt_int(c(-0.4, -1234.6, 5L)), c("0", "-1,234", "5"))
+  expect_equal(fmt_int(bit64::as.integer64("3000000000")), "3,000,000,000")
+})
+
+test_that("js_num keeps 15 significant digits, never scientific or padded", {
+  expect_equal(js_num(c(1, 2.5, 1e6, 248956422, 0.1 + 0.2, 1e-7, NA)),
+               c("1", "2.5", "1000000", "248956422", "0.3", "0.0000001", "null"))
+  expect_equal(js_num(c(1234567.89, 123456789.5, 3e10, -2.25)),
+               c("1234567.89", "123456789.5", "30000000000", "-2.25"))
+  expect_equal(js_num(c(5L, NA_integer_)), c("5", "null"))
+  expect_equal(js_vec(c(1, 2.5)), "[1,2.5]")
+})
+
 # ---- JS string literals: hostile text must survive an inline <script> ---------------------------
 
 HOSTILE = c("BCL2\\", 'a"b', "a\nb", "a\rb", "a\tb", "x</script><b>y", "x</SCRIPT >", "<!-- c",

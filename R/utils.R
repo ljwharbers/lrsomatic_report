@@ -502,10 +502,10 @@ js_col_index_map = function(nms) {
   paste0("{", paste0(js_quote(nms), ":", seq_along(nms) - 1L, collapse = ","), "}")
 }
 
-# One JS number literal per element; element-wise so format() cannot pad or switch to scientific notation
+# One JS number literal per element, 15 significant digits; element-wise so format() cannot pad or switch to scientific notation
 js_num = function(x) {
   vapply(x, function(v) {
-    if (is.na(v)) "null" else format(v, scientific = FALSE, trim = TRUE)
+    if (is.na(v)) "null" else format(v, digits = 15, scientific = FALSE, trim = TRUE)
   }, character(1), USE.NAMES = FALSE)
 }
 
@@ -913,8 +913,12 @@ compute_tmb = function(variant_table, denominator_mb = 30) {
 # "1 call" / "3 calls"; `n` is printed as given (format it first for a thousands separator)
 plural = function(n, one, many = paste0(one, "s")) paste(n, if (n == 1) one else many)
 
-# Thousands-separated integer, "NA" for NA; vectorised
-fmt_int = function(x) ifelse(is.na(x), "NA", formatC(as.numeric(x), format = "d", big.mark = ","))
+# Thousands-separated integer (truncated), "NA" for NA; vectorised
+fmt_int = function(x) {
+  # format = "d" coerces to a 32-bit integer (NA from 2^31); "+ 0" turns trunc()'s -0 into 0
+  x = trunc(as.numeric(x)) + 0
+  ifelse(is.na(x), "NA", formatC(x, format = "f", digits = 0, big.mark = ","))
+}
 
 # One INFO sub-field per record, NA where absent; length-preserving (bare regmatches() drops
 # non-matches). The value is everything after the key's first "=", so a value may itself hold "="
