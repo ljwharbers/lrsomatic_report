@@ -4,6 +4,27 @@ suppressPackageStartupMessages({
 
 # INFO/CALLER values that denote a somatic caller (the merged VEP VCF is mostly germline records); ClairS is "clairs" or "clairs-to"
 SOMATIC_CALLERS = c("clairs", "clairs-to", "clairsto", "deepsomatic")
+# FILTER values of a record a caller did not reject
+PASS_FILTERS = c("PASS", ".")
+
+# Whether a VCF header declares INFO/CALLER, i.e. the file is a merged multi-caller VCF
+has_caller_header = function(hdr) any(startsWith(hdr, "##INFO=<ID=CALLER,"))
+
+# INFO/CALLER of each record as written, NA where absent; matched as a whole key, so SOMATIC_CALLER= does not count
+# Copies only the match: a CSQ INFO is kilobytes, and splitting 5.4M of them set the render's memory peak (21.6 GB on COLO829-ONT, 12.0 GB now)
+vcf_info_caller = function(info) {
+  m = regexpr("(?<![^;])CALLER=[^;]*", info, perl = TRUE)
+  out = rep(NA_character_, length(info))
+  hit = !is.na(m) & m > 0L
+  out[hit] = substring(regmatches(info, m), 8L)
+  out[!is.na(out) & !nzchar(out)] = NA_character_
+  out
+}
+
+is_somatic_caller = function(caller) tolower(caller) %in% SOMATIC_CALLERS
+
+# Records of a merged VCF that parse_vep_vcf() and parse_caller_vcf() both keep: not rejected, and written by a somatic caller
+is_somatic_record = function(filter, caller) filter %in% PASS_FILTERS & is_somatic_caller(caller)
 
 # Derive dbsnp/cosmic columns from VEP's Existing_variation list
 derive_dbsnp_cosmic = function(dt) {
@@ -285,7 +306,7 @@ parse_vep_vcf = function(vep_file, sv = FALSE) {
     m = regmatches(line, regexpr("Format: [^\"]+", line))
     if (length(m) > 0) csq_format = strsplit(sub("^Format: ", "", m), "|", fixed = TRUE)[[1]]
   }
-  has_caller_info = any(startsWith(hdr, "##INFO=<ID=CALLER"))
+  has_caller_info = has_caller_header(hdr)
 
   if (is.null(csq_format)) {
     message("Failed to parse VEP VCF: no CSQ Format found in header")
@@ -316,9 +337,8 @@ parse_vep_vcf = function(vep_file, sv = FALSE) {
 
   # Keep somatic-caller records only; skipped for older VCFs with no CALLER tag at all
   if (has_caller_info) {
-    dt[, caller := tstrsplit(INFO, "CALLER=", fixed = TRUE, keep = 2L)[[1]]]
-    dt[, caller := tstrsplit(caller, ";", fixed = TRUE, keep = 1L)[[1]]]
-    dt = dt[tolower(caller) %in% SOMATIC_CALLERS]
+    dt[, caller := vcf_info_caller(INFO)]
+    dt = dt[is_somatic_caller(caller)]
     if (nrow(dt) == 0) return(NULL)
   } else {
     dt[, caller := NA_character_]
@@ -391,7 +411,15 @@ parse_vep_vcf = function(vep_file, sv = FALSE) {
   out
 }
 
-# Pick the sample column: one is unambiguous; else the report's sample, then the first non-normal; the first column is a flagged guess
+# Sample names that read as the normal: a name starting with normal/blood/germline/ref, or a whole `_`/`-`/`.`-delimited token normal/germline/ref/reference (P1_normal); `blood` stays prefix-only, as in a blood cancer the blood sample is the tumour
+looks_like_normal = function(samples) {
+  prefix = grepl("^(normal|blood|germline|ref)", samples, ignore.case = TRUE)
+  token = vapply(strsplit(tolower(samples), "[_.-]+"), function(t)
+    any(grepl("^(normal|germline|ref|reference)[0-9]*$", t)), logical(1))
+  prefix | token
+}
+
+# Pick the sample column: one is unambiguous; else the report's sample; else the first non-normal, then the first column, each a guess that always warns
 pick_sample_column = function(samples, sample_id = NULL, vcf_file = "") {
   if (length(samples) == 1L) return(1L)
 
@@ -399,16 +427,13 @@ pick_sample_column = function(samples, sample_id = NULL, vcf_file = "") {
     i = match(sample_id, samples)
     if (!is.na(i)) return(i)
   }
-  not_normal = which(!grepl("^(normal|blood|germline|ref)", samples, ignore.case = TRUE))
-  if (length(not_normal) > 0) {
-    if (length(not_normal) > 1L || is.null(sample_id))
-      warning("VCF '", vcf_file, "' has samples [", paste(samples, collapse = ", "),
-              "]; reading '", samples[not_normal[1]], "'.")
-    return(not_normal[1])
-  }
-  warning("VCF '", vcf_file, "' has samples [", paste(samples, collapse = ", "),
-          "] and none looks like a tumour; reading '", samples[1], "'.")
-  1L
+  not_normal = which(!looks_like_normal(samples))
+  pick = if (length(not_normal) > 0) not_normal[1] else 1L
+  why = if (length(not_normal) > 0) "by name" else "although none looks like a tumour"
+  warning("VCF '", vcf_file, "' has samples [", paste(samples, collapse = ", "), "] and none is named '",
+          if (is.null(sample_id)) "" else sample_id, "'; reading '", samples[pick], "' ", why,
+          ", not ", paste0("'", samples[-pick], "'", collapse = ", "), ".")
+  pick
 }
 
 # Allele fraction from whichever FORMAT tag is present: LRSomatic renames AF/VAF per caller (STANDARDIZE_AF); AD is the last resort
@@ -422,10 +447,11 @@ allele_fraction = function(field, fields) {
   }
   if ("AD" %in% fields) {
     ad = strsplit(field("AD"), ",", fixed = TRUE)
+    # The first ALT over every allele's depth: on a multi-allelic record ref + first ALT is not the depth
     return(vapply(ad, function(x) {
       n = suppressWarnings(as.numeric(x))
-      if (length(n) < 2L || anyNA(n[1:2]) || sum(n[1:2]) == 0) return(NA_real_)
-      n[2] / sum(n[1:2])
+      if (length(n) < 2L || anyNA(n) || sum(n) == 0) return(NA_real_)
+      n[2] / sum(n)
     }, numeric(1)))
   }
   rep(NA_real_, length(field("GT")))
@@ -447,7 +473,7 @@ parse_caller_vcf = function(vcf_file, caller_name = "unknown", sample_id = NULL)
   if (length(hdr) == 0 || !startsWith(hdr[length(hdr)], "#CHROM")) return(NULL)
   chrom_line = hdr[length(hdr)]
   skip_n = length(hdr) - 1L
-  has_caller_tag = any(startsWith(hdr, "##INFO=<ID=CALLER,"))
+  has_caller_tag = has_caller_header(hdr)
   has_dv  = any(startsWith(hdr, "##DeepVariant_version"))
   sources = hdr[startsWith(hdr, "##source=")]
 
@@ -469,6 +495,13 @@ parse_caller_vcf = function(vcf_file, caller_name = "unknown", sample_id = NULL)
       NULL
     })
   if (is.null(dt) || nrow(dt) == 0) return(NULL)
+
+  # A merged VCF is ~99% germline records: keep what parse_vep_vcf() keeps of it, before the FORMAT parse. Only there, as the VEP text path filters nothing
+  if (has_caller_tag) {
+    dt[, vcf_caller := vcf_info_caller(INFO)]
+    dt = dt[is_somatic_record(FILTER, vcf_caller)]
+    if (nrow(dt) == 0) return(NULL)
+  }
 
   dt[, CHROM := ensure_chr_prefix(CHROM)]
 
@@ -505,8 +538,7 @@ parse_caller_vcf = function(vcf_file, caller_name = "unknown", sample_id = NULL)
   # Which caller wrote each record: INFO/CALLER when the header declares it, else a
   # DeepSomatic-only VCF (DeepVariant header, no other caller's ##source)
   vcf_caller = if (has_caller_tag) {
-    m = regmatches(dt$INFO, regexec("(^|;)CALLER=([^;]+)", dt$INFO))
-    tolower(vapply(m, function(x) if (length(x) == 3) x[3] else NA_character_, character(1)))
+    tolower(dt$vcf_caller)
   } else if (has_dv && !any(grepl("clair", sources, ignore.case = TRUE))) {
     rep("deepsomatic", nrow(dt))
   } else rep(NA_character_, nrow(dt))
@@ -731,6 +763,8 @@ build_variant_table = function(vep_data, vaf_data, roles = NULL) {
     if (!"vcf_caller" %in% names(vaf_data)) vaf_data = copy(vaf_data)[, vcf_caller := NA_character_]
     vdt = vaf_data[, .(join_key = variant_key(chrom, pos, ref, alt, space = "vcf"),
                        vaf, dp, gt, ps, vcf_caller)]
+    # Two somatic callers at one key: SOMATIC_CALLERS order (ClairS before DeepSomatic, the pipeline's default priority), then file order
+    vdt = vdt[order(match(vcf_caller, SOMATIC_CALLERS, nomatch = length(SOMATIC_CALLERS) + 1L))]
     vdt = unique(vdt, by = "join_key")
     vep_data = merge(vep_data, vdt, by = "join_key", all.x = TRUE)
   } else {
