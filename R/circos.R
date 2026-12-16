@@ -36,11 +36,17 @@ CIRCOS_LABEL_CANVAS = 1.34
 #             anchor in SVG user units, read off the open device with grconvertX/Y (svglite's
 #             device units are its viewBox units, y already pointing down).
 # Returns list(path, anchors = data.table(gene, chrom, pos, theta, x, y) | NULL,
-#              geometry = list(width, height, cx, cy, r_anchor, r_label, r_max) | NULL)
+#              geometry = list(width, height, cx, cy, r_anchor, r_label, r_max, r_outer,
+#                              r_inner) | NULL,
+#              sectors = data.table(chrom, start_deg, end_deg, x0, x1) | NULL)
+#   geometry and sectors are returned for every SVG render, anchors only with label loci
 #   theta  degrees, counter-clockwise from 3 o'clock (circlize's convention; in SVG space a
 #          point at radius r is (cx + r cos theta, cy - r sin theta))
 #   r_anchor  just outside the chromosome-name track; r_label where labels start; r_max the
-#             canvas edge
+#             canvas edge; r_outer / r_inner the band from the top of the chromosome-name
+#             track to the bottom of the copy-number track (the genome zoom's hit targets)
+#   sectors  per chromosome the degrees at x0 and x1 (its xlim, from the cytobands); position
+#            maps to angle linearly between them, unwrapped the same way as theta
 draw_circos = function(snv_data = NULL,
                        sv_nontrans = NULL,
                        sv_trans = NULL,
@@ -311,35 +317,47 @@ draw_circos = function(snv_data = NULL,
     }
   }
 
-  # Driver-label anchors, in device units = SVG user units (svglite). Track 1 is the
-  # chromosome-name track circos.initializeWithIdeogram() made, the outermost one
-  anchors = NULL; geometry = NULL
-  if (!is.null(lab) && ext == "svg") {
-    s1 = get.all.sector.index()[1]
+  # Geometry in device units = SVG user units (svglite). Track 1 is the chromosome-name track
+  # circos.initializeWithIdeogram() made, the outermost one
+  anchors = NULL; geometry = NULL; sectors = NULL
+  if (ext == "svg") {
+    secs = get.all.sector.index()
+    s1 = secs[1]
     r_names = get.cell.meta.data("cell.top.radius", sector.index = s1, track.index = 1)
-    # circlize() takes one sector per call
-    pol = do.call(rbind, lapply(seq_len(nrow(lab)), function(i)
-      circlize(lab$pos[i], 0, sector.index = lab$chrom[i], track.index = 1)))
-    theta = pol[, "theta"]
+    r_cn = get.cell.meta.data("cell.bottom.radius", sector.index = s1, track.index = cnv_track_index)
     dev_x = function(v) grconvertX(v, "user", "device")
     dev_y = function(v) grconvertY(v, "user", "device")
     cx = dev_x(0); cy = dev_y(0)
     unit = dev_x(1) - cx
     r_anchor = (r_names + 0.015) * unit
-    th = theta * pi / 180
-    anchors = data.table(gene = lab$gene, chrom = lab$chrom, pos = lab$pos,
-                         theta = round(theta, 3),
-                         x = round(dev_x(r_anchor / unit * cos(th)), 2),
-                         y = round(dev_y(r_anchor / unit * sin(th)), 2))
     sz = dev.size("in") * 72
     geometry = list(width = round(sz[1], 2), height = round(sz[2], 2),
                     cx = round(cx, 2), cy = round(cy, 2),
                     r_anchor = round(r_anchor, 2),
                     r_label  = round((r_names + 0.07) * unit, 2),
-                    r_max    = round(canvas * unit, 2))
+                    r_max    = round(canvas * unit, 2),
+                    r_outer  = round(r_names * unit, 2),
+                    r_inner  = round(r_cn * unit, 2))
+    meta = function(k, s) get.cell.meta.data(k, sector.index = s, track.index = 1)
+    sectors = data.table(chrom = secs,
+                         start_deg = vapply(secs, function(s) meta("cell.start.degree", s), numeric(1)),
+                         end_deg = vapply(secs, function(s) meta("cell.end.degree", s), numeric(1)),
+                         x0 = vapply(secs, function(s) meta("xlim", s)[1], numeric(1)),
+                         x1 = vapply(secs, function(s) meta("xlim", s)[2], numeric(1)))
+    if (!is.null(lab)) {
+      # circlize() takes one sector per call
+      pol = do.call(rbind, lapply(seq_len(nrow(lab)), function(i)
+        circlize(lab$pos[i], 0, sector.index = lab$chrom[i], track.index = 1)))
+      theta = pol[, "theta"]
+      th = theta * pi / 180
+      anchors = data.table(gene = lab$gene, chrom = lab$chrom, pos = lab$pos,
+                           theta = round(theta, 3),
+                           x = round(dev_x(r_anchor / unit * cos(th)), 2),
+                           y = round(dev_y(r_anchor / unit * sin(th)), 2))
+    }
   }
 
   circos.clear()
   dev.off()
-  invisible(list(path = output_path, anchors = anchors, geometry = geometry))
+  invisible(list(path = output_path, anchors = anchors, geometry = geometry, sectors = sectors))
 }

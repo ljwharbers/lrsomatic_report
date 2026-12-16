@@ -74,3 +74,43 @@ test_that("draw_circos anchors sit on their chromosome, outside the names, in SV
                      output_path = tempfile(fileext = ".svg"))
   expect_null(res0$anchors)
 })
+
+test_that("draw_circos sectors map position to angle linearly, with or without labels", {
+  skip_if_not_installed("circlize")
+  skip_if_not_installed("svglite")
+  suppressPackageStartupMessages(library(circlize))
+  source(file.path(repo_root, "R/circos.R"))
+  cyto = load_cytobands("hg38", file.path(repo_root, "assets"))
+  lens = load_chrom_lengths("hg38", file.path(repo_root, "assets"))
+  chroms = c("chr1", "chr2", "chr3")
+  loci = data.table(gene = c("START1", "Q2", "MID2", "END3"), chrom = c("chr1", "chr2", "chr2", "chr3"),
+                    pos = c(1, lens[["chr2"]] / 4, lens[["chr2"]] / 2, lens[["chr3"]] - 10))
+  res = draw_circos(cytobands = cyto, chrom_lengths = lens, chromosomes = chroms,
+                    output_path = tempfile(fileext = ".svg"), label_loci = loci)
+  s = res$sectors
+  expect_equal(s$chrom, chroms)
+  # Interpolating each anchor's locus between its sector's degrees gives circlize()'s theta
+  a = merge(res$anchors, s, by = "chrom")
+  lin = a$start_deg - (a$pos - a$x0) / (a$x1 - a$x0) * (a$start_deg - a$end_deg)
+  expect_equal(lin, a$theta, tolerance = 1e-3)
+  # Clockwise, chromosomes in order, chr1 starting at 12 o'clock
+  expect_true(all(s$start_deg > s$end_deg))
+  expect_true(all(s$end_deg[-nrow(s)] > s$start_deg[-1]))
+  expect_equal(s$start_deg[1] %% 360, 90)
+  g = res$geometry
+  expect_gt(g$r_outer, g$r_inner)
+  expect_lt(g$r_outer, g$r_anchor)
+
+  # Without label candidates: same sectors, same band, default canvas (so a larger circle)
+  res0 = draw_circos(cytobands = cyto, chrom_lengths = lens, chromosomes = chroms,
+                     output_path = tempfile(fileext = ".svg"))
+  expect_null(res0$anchors)
+  expect_equal(res0$sectors[, .(chrom, start_deg, end_deg, x0, x1)],
+               s[, .(chrom, start_deg, end_deg, x0, x1)])
+  expect_gt(res0$geometry$r_outer, g$r_outer)
+  # A PNG render has no SVG units to report
+  png_res = draw_circos(cytobands = cyto, chrom_lengths = lens, chromosomes = chroms,
+                        output_path = tempfile(fileext = ".png"))
+  expect_null(png_res$sectors)
+  expect_null(png_res$geometry)
+})
