@@ -93,12 +93,58 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   }
   # Padfoot columns exist only when a Padfoot file was found (R/sections/sv.R)
   sv_padfoot_cols = intersect(PADFOOT_COLS, names(sv_display))
-  setcolorder(sv_display, intersect(c("id", "panel_hit", "svclass", "svtype",
-                                      "locus", "size", "genes", "role",
-                                      "vaf", "support", "reads", "filter", "wl_rescue",
-                                      "consequence", "impact",
-                                      sv_padfoot_cols, "caller"), names(sv_display)))
+  # Predicted-pathogenicity row order (SV_ORDER, setup chunk), applied here rather than by a DT `order`.
+  # Display frame only: sv_table (SECTION_DATA$sv$table) keeps its order, so nothing below may
+  # index sv_table and sv_display in parallel by row (sv_rescued is sv_table's; see rescue_vals)
+  stopifnot(length(SV_ORDER) == nrow(sv_display))
+  sv_display = sv_display[SV_ORDER]
+  # Row buttons (details; the SV read view when sv_view.js defines window.svViewOpenRow): an
+  # empty first column whose render draws them (sv-table chunk)
+  sv_display[, actions := NA_character_]
+  # Clinician-first column order (SV_DISPLAY_COLUMNS); unnamed columns (the hidden raw ones) follow
+  setcolorder(sv_display, intersect(SV_DISPLAY_COLUMNS, names(sv_display)))
   js_global("SV_COLS", js_col_index_map(names(sv_display)))
+  # Details panel (assets/js/row_details.js): the columns grouped and labelled; a column named in
+  # no group is listed under "Other"
+  js_global("SV_DETAIL_GROUPS", detail_groups_js(sv_detail_groups(names(sv_display))))
+  cat(r"--(<script>
+(window.rowDetailsQueue = window.rowDetailsQueue || []).push({
+  tableId: "sv-table",
+  cols: function () { return window.SV_COLS; },
+  groups: function () { return window.SV_DETAIL_GROUPS; },
+  // Unique across callers (R/sections/sv.R), and what the breakend circos keys its selection on
+  keyColumns: ["id"],
+  // Cell values arrive HTML-escaped (DT), so they are inserted as they are
+  title: function (row, cols) {
+    var v = function (n) {
+      var x = cols[n] === undefined ? null : row[cols[n]];
+      return x === null || x === undefined || x === "" ? "" : String(x);
+    };
+    var head = v("svclass") || v("svtype") || "SV";
+    // A large span lists hundreds of genes: cut like the cell (gene_render); the body has them all
+    var genes = v("genes"), g = genes.split(",");
+    if (g.length > 6) genes = g.slice(0, 6).join(",") + " +" + (g.length - 6) + " more";
+    return "<strong>" + head + "</strong>" +
+           (genes ? ' <span class="row-details__sub">' + genes + "</span>" : "") +
+           (v("locus") ? " <code>" + v("locus") + "</code>" : "");
+  },
+  // panel_hit stores nothing: it is a render over the ticked panels, so the panel shows the cell's
+  // own display (escaped labels + role pills, per_sample.qmd). refresh re-renders the open panel
+  // after a draw when that changed (a panel ticked while it is open)
+  // reads likewise stores nothing: svViewCell() (assets/js/sv_view.js) renders it from SV_VIEW_INDEX
+  render: {
+    panel_hit: function (row, cols) { return window.svPanelHitHtml ? window.svPanelHitHtml(row, cols) : null; },
+    reads: function (row) { return window.svViewCell ? window.svViewCell(row, "display") : null; }
+  },
+  refresh: true,
+  // The row buttons and pure sort keys; size already states sv_len
+  exclude: ["actions", "locus_sort", "size_bp", "sv_len"],
+  // window.svViewOpenRow comes from assets/js/sv_view.js, defined only when the report embeds SV
+  // read views; without it the view button is never drawn
+  actions: { "row-btn--view": function (tr) { if (typeof window.svViewOpenRow === "function") window.svViewOpenRow(tr); } }
+});
+</script>
+)--")
 
   # Tickbox facet values (facet_filter.js), emitted after setcolorder; a column with one value
   # (`caller` for a single-caller run) keeps its plain text box — js_facet_defs() skips it
@@ -156,14 +202,14 @@ if (n_sv_rescued > 0) {
 if (!is.null(sv_table) && nrow(sv_table) > 0) {
   idx0 = function(nm) which(names(sv_display) == nm) - 1L
 
-  # Truncate the display only; sort/search/export renderings return the full list
+  # Truncate the display only; sort/search/export renderings return the full list. The span's title carries the whole list for a cell that CSS clips without the cut
   gene_render = JS(
     "function(data, type) {",
     "  if (type !== 'display' || !data) return data;",
     "  const g = String(data).split(',');",
-    "  if (g.length <= 6) return data;",
-    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' +",
-    "         g.slice(0, 6).join(',') + ' +' + (g.length - 6) + ' more</span>';",
+    "  const t = String(data).replace(/\"/g, '');",
+    "  if (g.length <= 6) return '<span title=\"' + t + '\">' + data + '</span>';",
+    "  return '<span title=\"' + t + '\">' + g.slice(0, 6).join(',') + ' +' + (g.length - 6) + ' more</span>';",
     "}")
 
   # Same predicate as the row filter. Agreement is not free, though: this runs once per row
@@ -173,7 +219,11 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   # label, so the search box, sorting and the CSV never see the role or the markup
   panel_hit_render = JS(
     "function(data, type, row) {",
-    "  if (type === 'display' && window.svPanelHitHtml) return window.svPanelHitHtml(row, window.SV_COLS);",
+    "  if (type === 'display' && window.svPanelHitHtml) {",
+    "    const t = String(window.svPanelHitLabel ? window.svPanelHitLabel(row, window.SV_COLS) : '')",
+    "      .replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;');",
+    "    return '<span title=\"' + t + '\">' + window.svPanelHitHtml(row, window.SV_COLS) + '</span>';",
+    "  }",
     "  return window.svPanelHitLabel ? window.svPanelHitLabel(row, window.SV_COLS) : '';",
     "}")
 
@@ -183,9 +233,16 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     "function(data, type) {",
     "  if (type !== 'display' || !data) return data;",
     "  const r = String(data).split(' · ');",
-    "  if (r.length <= 4) return data;",
-    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' +",
-    "         r.slice(0, 4).join(' · ') + ' +' + (r.length - 4) + ' more</span>';",
+    "  const t = String(data).replace(/\"/g, '');",
+    "  if (r.length <= 4) return '<span title=\"' + t + '\">' + data + '</span>';",
+    "  return '<span title=\"' + t + '\">' + r.slice(0, 4).join(' · ') + ' +' + (r.length - 4) + ' more</span>';",
+    "}")
+
+  # Consequence terms are comma-joined VEP terms, up to ~100 characters
+  consequence_render = JS(
+    "function(data, type) {",
+    "  if (type !== 'display' || !data) return data;",
+    "  return '<span title=\"' + String(data).replace(/\"/g, '') + '\">' + data + '</span>';",
     "}")
 
   # Sort `locus`/`size` on their hidden numeric keys; display/filter/export keep the readable string
@@ -204,12 +261,43 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
                        # FILTER / WL_RESCUE say something only when a row was rescued
                        if (n_sv_rescued == 0) c("filter", "wl_rescue")), names(sv_display))
 
+  # Every column but the row buttons, hidden ones included
+  actions_idx = idx0("actions")
   exp_opts = list(orthogonal = "export",
-                  columns    = seq_len(ncol(sv_display)) - 1L)
+                  columns    = as.list(setdiff(seq_len(ncol(sv_display)) - 1L, actions_idx)))
+
+  # Row buttons: constant markup apart from the view button, which is drawn only when
+  # window.svViewOpenRow exists at render time, and enabled only when window.svViewState(row) says
+  # this row has a view. Both come from assets/js/sv_view.js, which invalidates the rows after
+  # defining them (DT renders a cell once per <tr>), as pileup.js does. Pure in the row, since
+  # redraw() (per_sample.qmd) invalidates this table on every panel change. Every other type is
+  # "", so the column sorts, filters and exports as nothing
+  actions_render = JS(r"--(function (d, type, row) {
+  if (type !== "display") return "";
+  var html = '<button type="button" class="row-btn row-btn--details" title="All details for this variant"' +
+    ' aria-label="Show all details for this variant" aria-expanded="false">' +
+    '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">' +
+    '<path fill="currentColor" d="M1 2.5h3v3H1zM6 3h9v2H6zM1 6.5h3v3H1zM6 7h9v2H6zM1 10.5h3v3H1zM6 11h9v2H6z"/></svg></button>';
+  if (typeof window.svViewOpenRow === "function") {
+    var st = window.svViewState ? window.svViewState(row) : null;
+    var ok = !!(st && st.ok), why = st ? st.why : "SV read views are still loading";
+    why = String(why).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    html += '<button type="button" class="row-btn row-btn--view" title="' + why + '"' +
+      ' aria-label="' + (ok ? "Open the read view of this structural variant" : why) + '"' + (ok ? "" : " disabled") + '>' +
+      '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">' +
+      '<path fill="currentColor" d="M1 2h10v2.5H1zM4 6.75h11v2.5H4zM2 11.5h9V14H2z"/></svg></button>';
+  }
+  return '<span class="row-btns">' + html + '</span>';
+})--")
 
   col_defs = list(
-    list(targets = idx0("panel_hit"), render = panel_hit_render),
-    list(targets = c(idx0("genes"), idx0("padfoot_genes")), render = gene_render),
+    # First, so its className beats any later "_all" entry
+    list(targets = actions_idx, title = "", orderable = FALSE, searchable = FALSE,
+         className = "row-actions", render = actions_render),
+    # className sits on the <td>, which rows().invalidate() keeps; createdCell would not rerun
+    list(targets = idx0("panel_hit"), render = panel_hit_render, className = "cell-clip cell-clip--xl"),
+    list(targets = idx0("genes"), render = gene_render, className = "cell-clip cell-clip--l"),
+    list(targets = idx0("padfoot_genes"), render = gene_render, className = "cell-clip cell-clip--s"),
     list(targets = idx0("locus"),     render = orthogonal_render("locus_sort")),
     list(targets = idx0("size"),      render = orthogonal_render("size_bp")),
     list(targets = vapply(hidden, idx0, integer(1), USE.NAMES = FALSE),
@@ -218,21 +306,27 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   # Read support per row, e.g. "T 62/90 · N 0/52" (svViewCell() in assets/js/sv_view.js); sorts on the tumour's supporting reads
   if ("reads" %in% names(sv_display))
     col_defs = c(col_defs, list(list(
-      targets = idx0("reads"), title = "reads (support/informative)", searchable = FALSE,
+      targets = idx0("reads"), title = "reads sup/inf", searchable = FALSE,
       render  = JS("function(d, type, row) {",
                    "  return window.svViewCell ? window.svViewCell(row, type) : (type === 'display' ? '' : d);",
                    "}"))))
   # `role` exists only when some embedded list carries roles
   if ("role" %in% names(sv_display))
-    col_defs = c(col_defs, list(list(targets = idx0("role"), render = role_render)))
+    col_defs = c(col_defs, list(list(targets = idx0("role"), render = role_render,
+                                     className = "cell-clip")))
+  if ("consequence" %in% names(sv_display))
+    col_defs = c(col_defs, list(list(targets = idx0("consequence"), render = consequence_render,
+                                     className = "cell-clip")))
 
   dtbl = DT::datatable(
     sv_display,
     rownames   = FALSE,
     filter     = "top",
     elementId  = "sv-table",
-    # Explicit selection: none. The breakend circos owns row selection below
+    # Explicit selection: none. The breakend circos owns row selection below; the details panel keeps its own (assets/js/row_details.js)
     selection  = "none",
+    # has-row-actions: the stylesheet hides the first column's (disabled) filter box and, in print, the buttons column
+    class      = "display has-row-actions",
     extensions = c("Buttons", "Scroller"),
     options    = list(
       dom       = "Bfrtip",
@@ -256,7 +350,8 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
         c("#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#f3e8ff", "#f3e8ff")
       )
     )
-  rescue_vals = sort(unique(sv_display$wl_rescue[sv_rescued]))
+  # From sv_display itself: it is sorted, and sv_rescued follows sv_table's row order
+  rescue_vals = sort(unique(sv_display$wl_rescue[sv_is_rescued(sv_display)]))
   if (length(rescue_vals) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "wl_rescue", target = "row",
                            fontStyle = DT::styleEqual(rescue_vals, rep("italic", length(rescue_vals))))
@@ -269,7 +364,8 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "padfoot_impact", target = "cell",
                            backgroundColor = DT::styleEqual(pf_high, rep("#fee2e2", length(pf_high))))
   }
-  tagList(sv_view_hint(SVVIEW), dtbl, sv_view_panel(SVVIEW), sv_view_footnote(SVVIEW))
+  # The details panel sits directly under the table, the SV view under that
+  tagList(sv_view_hint(SVVIEW), dtbl, row_details_panel("sv-table"), sv_view_panel(SVVIEW), sv_view_footnote(SVVIEW))
 }
 ```
 
@@ -326,7 +422,16 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
     const el = document.getElementById("bnd-shown-count");
     if (!el) return;
     const parts = [stats.arcs + " of " + total + " arc" + (total === 1 ? "" : "s") + " shown"];
-    if (stats.genes > 0) parts.push(stats.genes + " panel gene" + (stats.genes === 1 ? "" : "s"));
+    if (stats.genes > 0) {
+      let g = stats.genes + " panel gene" + (stats.genes === 1 ? "" : "s");
+      // Labels that would land too far from their gene are left out; the marker stays, named on hover
+      if (typeof stats.labelled === "number" && stats.labelled < stats.genes) {
+        g += ", " + stats.labelled + " labelled (" +
+             (SELECTED.size > 0 ? "selected rows' genes, then nearest to a breakend" : "nearest to a breakend first") +
+             "; hover a marker for its name)";
+      }
+      parts.push(g);
+    }
     if (SELECTED.size > 0) parts.push(SELECTED.size + " selected");
     el.textContent = parts.join(" · ");
   }
@@ -359,7 +464,9 @@ if (!is.null(bnd_res) && !is.null(bnd_res$data)) {
     paintRows();
   };
 
-  $(document).on("click", "#sv-table tbody tr", function () {
+  $(document).on("click", "#sv-table tbody tr", function (e) {
+    // The row buttons (details, view) and any link or control in a cell are not a row selection
+    if (e.target && e.target.closest && e.target.closest("a, button, input, select, textarea, label")) return;
     const t = table();
     if (!t) return;
     const d = t.row(this).data();
@@ -588,7 +695,9 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
                   "Gene bodies are the panel genes within %s of a breakend — the same test",
                   "that fills the %s column, so a gene is drawn exactly when a visible row",
                   "names it, and a panel carrying no coordinates draws none. Bodies are",
-                  "markers at a minimum visible width, not spans to scale."),
+                  "markers at a minimum visible width, not spans to scale. A gene is named",
+                  "only where its label fits near its marker (genes of a selected row first,",
+                  "then those nearest a breakend); hover an unnamed marker for its gene."),
             length(bnd_res$chroms), bnd_res$n_links,
             if (bnd_res$n_links == 1) "" else "s",
             fmt_bp(SV_PANEL_WINDOW_BND), code("panel_hit"))

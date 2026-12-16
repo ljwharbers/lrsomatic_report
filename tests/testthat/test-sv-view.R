@@ -55,12 +55,22 @@ test_that("frames: a short span is one linear panel, a far or interchromosomal p
   expect_equal(capped[id != "del", end], fr[id != "del", end])
 })
 
-test_that("order: key-finding rows first, then by support; rows without a position are left out", {
-  sv = data.table(id = c("a", "b", "c", "d"), chrom_a = c("chr1", "chr1", NA, "chr1"), pos_a = c(1L, 2L, 3L, 4L),
-                  support = c(5L, 50L, 99L, NA))
-  expect_equal(sv$id[sv_view_order(sv)], c("b", "a", "d"))
-  expect_equal(sv$id[sv_view_order(sv, data.table(source_id = "x,d"))], c("d", "b", "a"))
-  expect_equal(length(sv_view_order(sv, NULL, max_svs = 2)), 2L)
+test_that("order: tier 1-2 SV key findings first, then table order; rows without a position are left out", {
+  sv = data.table(id = c("a", "b", "c", "d", "e", "f"), chrom_a = c("chr1", "chr1", NA, "chr1", "chr1", "chr1"),
+                  pos_a = 1:6, support = c(5L, 50L, 99L, NA, 1L, 2L))
+  # Without a table order, the rows as given (support no longer decides)
+  expect_equal(sv$id[sv_view_order(sv)], c("a", "b", "d", "e", "f"))
+  tab = c(6L, 4L, 2L, 1L, 3L, 5L)                     # f d b a c e, as the table shows them
+  expect_equal(sv$id[sv_view_order(sv, NULL, tab)], c("f", "d", "b", "a", "e"))
+  f = data.table(type = c("SV", "SV", "SV", "CNA"), tier = c(2L, 1L, 3L, 1L),
+                 source_id = c("x,e", "a", "b", "f"))
+  expect_equal(sv$id[sv_view_order(sv, f, tab)], c("a", "e", "f", "d", "b"))
+  # A small cap keeps the findings plus a prefix of the table order
+  expect_equal(sv$id[sv_view_order(sv, f, tab, max_svs = 3)], c("a", "e", "f"))
+  expect_equal(sv$id[sv_view_order(sv, NULL, tab, max_svs = 2)], c("f", "d"))
+  # A finding without a position still has no view
+  expect_equal(sv$id[sv_view_order(sv, data.table(type = "SV", tier = 1L, source_id = "c"), tab)],
+               c("f", "d", "b", "a", "e"))
 })
 
 test_that("the awk reduction keeps extent, clips and large indels of the alignment and of each SA entry", {
@@ -266,6 +276,13 @@ test_that("end to end on a BAM: counts, blobs, an n/a for a failed extraction", 
   S2 = build_sv_views(sv, NULL, list(mode = "all", window = 500L, max_mb = 1e-6), ctx)
   expect_equal(length(S2$blobs), 0L)
   expect_equal(unname(S2$index$sv1), c(1, 4, 2, 0, 2, 0))
+  expect_match(as.character(sv_view_footnote(S2)), "tier 1&ndash;2 key findings, then the table from the top", fixed = TRUE)
+  expect_match(as.character(sv_view_footnote(S2)), "embedded in that order while they fit", fixed = TRUE)
+  expect_false(grepl("key findings, then the table", as.character(sv_view_footnote(S)), fixed = TRUE))
+  # views are built in table order (SV_ORDER), after the tier 1-2 SV findings
+  expect_equal(names(build_sv_views(sv, NULL, list(mode = "all", window = 500L), ctx, c(2L, 1L))$index), c("sv2", "sv1"))
+  f = data.table(type = "SV", tier = 1L, source_id = "sv1")
+  expect_equal(names(build_sv_views(sv, f, list(mode = "all", window = 500L), ctx, c(2L, 1L))$index), c("sv1", "sv2"))
   # an unreadable tumour alignment: a reason, never an empty table
   bad = file.path(d, "bad.bam"); writeLines("not a bam", bad); file.copy(file.path(d, "S_tumor.bam.bai"), paste0(bad, ".bai"))
   pan = sv_view_frames(sv[1], 500L)

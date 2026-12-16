@@ -137,6 +137,8 @@ vaf_prov = vaf_provenance(outputs$somatic_vaf_vcf, sample_dir, sample_id = param
 
 # variant_table is the FULL table: TMB, n_vaf, n_multi, header counts and the overview read it
 variant_table = build_variant_table(vep_data, vaf_data, roles = GENE_ROLES)
+# Predicted-pathogenicity order (R/parse_smallvariants.R), before slimming and the sidecar, so the embedded rows, the sidecar and "Show all" share it; the DT is given no `order` of its own
+variant_table = order_variants_by_pathogenicity(variant_table, chromosomes)
 tmb_info = compute_tmb(variant_table)
 
 # Small-variant counts (SNV vs indel) for the header card. NB: "sv" = small variants here,
@@ -206,9 +208,12 @@ PILEUP = if (!is.null(params$pileup))
            build_pileups(variant_table, all_panels, OVERVIEW$findings, params$pileup, ctx) else
            pileup_off("off", "not requested")
 
-# Read views of the SVs (R/sv_view.R), ordered by the same key findings. Never stops the render either
+# SV table display order (R/parse_severus.R), after the overview: its tier 1-2 SV findings break ties. Read by _sv.qmd and the SV read views
+SV_ORDER = sv_display_order(SECTION_DATA$sv$table, chromosomes, OVERVIEW$findings)
+
+# Read views of the SVs (R/sv_view.R): key findings first, then SV_ORDER. Never stops the render either
 SVVIEW = if (!is.null(params$sv_views))
-           build_sv_views(SECTION_DATA$sv$table, OVERVIEW$findings, params$sv_views, ctx) else
+           build_sv_views(SECTION_DATA$sv$table, OVERVIEW$findings, params$sv_views, ctx, SV_ORDER) else
            sv_view_off("off", "not requested")
 
 # Genome circos, after the overview: its driver labels are the overview's tier 1-2 findings
@@ -641,6 +646,11 @@ inline_js(file.path(params$repo_dir, "assets/js/key_findings.js"))
 ```{r full-table-js, results='asis'}
 # Download / show-all for the embedded full small-variant table; after facet_filter.js, whose reload hook it calls
 inline_js(file.path(params$repo_dir, "assets/js/full_table.js"))
+```
+
+```{r row-details-js, results='asis'}
+# Row details panels (the details button in a table's first column); tables register through window.rowDetailsQueue from their own section, before or after this runs
+inline_js(file.path(params$repo_dir, "assets/js/row_details.js"))
 ```
 
 ```{r pileup-js, results='asis', eval=identical(PILEUP$status, "ok")}

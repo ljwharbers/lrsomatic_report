@@ -171,17 +171,25 @@ test_that("an indel anchors at the same base from VCF space and from either VEP 
   expect_equal(snv$type, 1L)
 })
 
-test_that("key findings are extracted first, then by impact, and key mode embeds only them", {
-  vt = data.table(symbol = c("A", "B", "C", "D"), chrom = "chr1", pos = 1:4, ref = "A", alt = "T",
-                  impact = c("MODERATE", "HIGH", "MODERATE", "LOW"), vaf = c(0.5, 0.1, 0.9, 0.2))
-  findings = data.table(type = c("small variant", "CNA"), tier = c(2L, 1L),
-                        source_id = c("chr1:4:A>T", "chr1:1-100"))
-  sel = pileup_select(vt, findings, list(), "slim")
-  expect_equal(sel$key, c("chr1:4:A>T", "chr1:2:A>T", "chr1:3:A>T", "chr1:1:A>T"))
+test_that("key findings are extracted first, then in table order, and key mode embeds only them", {
+  # Table order (as order_variants_by_pathogenicity() left it), not impact or VAF, decides after the findings
+  vt = data.table(symbol = c("A", "B", "C", "D", "E", "A"), chrom = "chr1", pos = c(1:5, 1L), ref = "A", alt = "T",
+                  impact = c("MODERATE", "HIGH", "MODERATE", "LOW", "LOW", "LOW"), vaf = c(0.5, 0.1, 0.9, 0.2, 0.3, 0.5))
+  findings = data.table(type = c("small variant", "CNA", "small variant", "small variant"), tier = c(2L, 1L, 1L, 4L),
+                        source_id = c("chr1:4:A>T", "chr1:1-100", "chr1:5:A>T", "chr1:3:A>T"))
+  sel = pileup_select(vt, findings, "slim")
+  # tier 1, tier 2, tier 4 capped at 3, then the rest by first row (a variant listed twice counts once)
+  expect_equal(sel$key, c("chr1:5:A>T", "chr1:4:A>T", "chr1:3:A>T", "chr1:1:A>T", "chr1:2:A>T"))
+  expect_equal(sel$prio, c(1L, 2L, 3L, 4L, 4L))
+  expect_equal(sel$ord, 1:5)
   expect_true(all(sel$want_blob))
-  key = pileup_select(vt, findings, list(), "key")
-  expect_equal(key$want_blob, c(TRUE, FALSE, FALSE, FALSE))
-  expect_equal(nrow(pileup_select(vt, findings, list(), "slim", max_variants = 2)), 2L)
+  key = pileup_select(vt, findings, "key")
+  expect_equal(key$want_blob, c(TRUE, TRUE, TRUE, FALSE, FALSE))
+  # A small cap keeps the findings plus a prefix of table order
+  expect_equal(pileup_select(vt, findings, "slim", max_variants = 4)$key,
+               c("chr1:5:A>T", "chr1:4:A>T", "chr1:3:A>T", "chr1:1:A>T"))
+  expect_equal(pileup_select(vt, NULL, "slim", max_variants = 2)$key, c("chr1:1:A>T", "chr1:2:A>T"))
+  expect_equal(pileup_select(vt, NULL, "slim")$n_selected[1], 5L)
 })
 
 test_that("the homopolymer run at an offset is measured in both directions", {
@@ -364,6 +372,12 @@ test_that("tumour-only runs carry no normal, and caps bound what is drawn and em
   expect_equal(length(tiny$blobs), 0L)
   expect_equal(tiny$stats$n_over_budget, 3L)
   expect_true(all(index_table(tiny)$blob == 0))
+  expect_match(as.character(pileup_footnote(tiny)), "key findings first, then the table from the top", fixed = TRUE)
+  expect_match(as.character(pileup_footnote(tiny)), "embedded in that order while they fit", fixed = TRUE)
+  # Extraction follows the table's row order, not VAF
+  rv = fx$vt[3:1]; setattr(rv, "coord_space", "vcf")
+  expect_equal(names(build_pileups(rv, list(), NULL, list(fasta = fx$fa), ctx)$index),
+               c("chrT:450:C>CGG", "chrT:300:CAG>C", "chrT:150:A>T"))
   # key mode with no key findings: counts only
   key = build_pileups(fx$vt, list(), NULL, list(fasta = fx$fa, mode = "key"), ctx)
   expect_equal(length(key$blobs), 0L)

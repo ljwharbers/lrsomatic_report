@@ -665,13 +665,13 @@ mane_label = function(type, select, plus) {
   out
 }
 
-# Small-variant columns in reading order: what changed, its effect on the transcript, the read evidence, what is known about the variant, what predictors say. Columns absent from a run are skipped; the sidecar, SNV_COL_SPEC and the facets all follow this one vector
+# Small-variant columns in reading order, clinician first: the gene and what the change does to the protein and transcript, how strongly it is seen (VAF, depth), what ClinVar / AlphaMissense / COSMIC say, then the locus and transcript detail, the phasing and callers, the database ids and the remaining predictors. Columns absent from a run are skipped; the sidecar, SNV_COL_SPEC and the facets all follow this one vector, and every JS consumer resolves columns by name, so reordering is free and renaming is the hazard. The read evidence (`reads`) and the row buttons (`actions`) are added by _smallvariants.qmd, not here
 SNV_DISPLAY_COLUMNS = c(
-  "symbol", "role", "chrom", "pos", "ref", "alt",
-  "consequence", "impact", "hgvsc", "hgvsp", "transcript", "mane", "exon",
-  "vaf", "dp", "gt", "ps", "callers",
-  "clinvar", "clinvar_id", "cosmic", "dbsnp",
-  "am_class", "am_score", "sift", "sift_score", "polyphen", "polyphen_score",
+  "symbol", "role", "hgvsp", "hgvsc", "consequence", "impact",
+  "vaf", "dp", "clinvar", "am_class", "cosmic",
+  "chrom", "pos", "ref", "alt", "exon", "transcript", "mane",
+  "gt", "ps", "callers", "clinvar_id", "dbsnp",
+  "am_score", "sift", "sift_score", "polyphen", "polyphen_score",
   "cadd", "revel", "eve_class", "eve_score"
 )
 
@@ -776,6 +776,126 @@ clinvar_is_pathogenic = function(x) {
     tok = sub("^[_[:space:]]+", "", trimws(tok))
     any(tok %in% CLINVAR_PATHOGENIC_TOKENS)
   }, logical(1))
+}
+
+# "MODERATE with a damaging predictor": the predictor half, per row, shared by the key findings
+# (kf_small_variant_flags()) and the table order (order_variants_by_pathogenicity()). AlphaMissense
+# likely_pathogenic first; a row it does not cover (column absent, or no call for this row) falls
+# back to EVE pathogenic / likely_pathogenic, then to SIFT deleterious and PolyPhen
+# probably_damaging agreeing. Impact is not tested here. Every column is optional: an absent one
+# cannot fire. Returns list(am_lp, eve, sp, any), logical vectors of nrow(vt)
+missense_predictor_flags = function(vt) {
+  n = nrow(vt)
+  lc = function(nm) if (nm %in% names(vt)) tolower(trimws(as.character(vt[[nm]]))) else rep(NA_character_, n)
+  am    = lc("am_class")
+  am_lp = !is.na(am) & am == "likely_pathogenic"
+  eve_c = lc("eve_class")
+  eve   = is.na(am) & !is.na(eve_c) & eve_c %in% c("pathogenic", "likely_pathogenic")
+  sift  = lc("sift"); pp = lc("polyphen")
+  sp    = is.na(am) & !eve & !is.na(sift) & sift == "deleterious" &
+          !is.na(pp) & pp == "probably_damaging"
+  list(am_lp = am_lp, eve = eve, sp = sp, any = am_lp | eve | sp)
+}
+
+# Rank of each chromosome name: its position in `chromosomes` when given (chromosomes_for_sex()),
+# else the natural order chr1..chr22, X, Y, M; anything else after those (ties among the unknown
+# are broken by name by the caller). "chr" prefix optional
+chrom_order_rank = function(chrom, chromosomes = NULL) {
+  ch = as.character(chrom)
+  if (!is.null(chromosomes) && length(chromosomes) > 0) {
+    r = match(ch, as.character(chromosomes))
+    r2 = match(ensure_chr_prefix(ch), ensure_chr_prefix(as.character(chromosomes)))
+    r[is.na(r)] = r2[is.na(r)]
+    r[is.na(r)] = length(chromosomes) + 1L
+    return(as.integer(r))
+  }
+  b = toupper(sub("^chr", "", ch, ignore.case = TRUE))
+  r = suppressWarnings(as.integer(ifelse(grepl("^[0-9]+$", b), b, NA)))
+  r[b %in% "X"] = 23L
+  r[b %in% "Y"] = 24L
+  r[b %in% c("M", "MT")] = 25L
+  r[is.na(r)] = 26L
+  r
+}
+
+# Small-variant rows in predicted-pathogenicity order, so the embedded table, the sidecar and
+# "Show all" all open on the variants a reader should see first (the DT itself is given no
+# `order`): 1 ClinVar (likely) pathogenic (clinvar_is_pathogenic()), 2 HIGH impact, 3 MODERATE
+# with a damaging predictor (missense_predictor_flags()), 4 MODERATE, 5 LOW, 6 MODIFIER / no
+# impact. Within a rank: genes with a role first (`role` set), then VAF descending (NA last), then
+# chromosome (chrom_order_rank() on `chromosomes`) and position. Panel-independent. Every rule
+# cannot fire when its column is absent. Reorders `vt` in place with setorderv() on temporary
+# columns, which are removed again, so the custom attributes (vep_fields, coord_space, ...) stay;
+# returns it. NULL or 0-row input is returned as is
+order_variants_by_pathogenicity = function(vt, chromosomes = NULL) {
+  if (is.null(vt) || nrow(vt) == 0) return(vt)
+  if (!is.data.table(vt)) {
+    src = vt
+    vt = as.data.table(vt)
+    skip = c("names", "row.names", "class", ".internal.selfref")
+    for (a in setdiff(names(attributes(src)), skip)) setattr(vt, a, attr(src, a))
+  }
+  n = nrow(vt)
+  has = function(nm) nm %in% names(vt)
+  impact = if (has("impact")) toupper(trimws(as.character(vt$impact))) else rep(NA_character_, n)
+  rank = rep(6L, n)
+  rank[impact %in% "LOW"] = 5L
+  rank[impact %in% "MODERATE"] = 4L
+  rank[impact %in% "MODERATE" & missense_predictor_flags(vt)$any] = 3L
+  rank[impact %in% "HIGH"] = 2L
+  # The key findings' ClinVar rule (kf_small_variant_flags(), R/key_findings.R): when some of a
+  # variant's rows are coding/splice only those carry the classification, so a pathogenic
+  # variant's downstream-gene row does not open the table
+  if (has("clinvar")) rank[kf_small_variant_flags(vt)$clin] = 1L
+  role = if (has("role")) as.character(vt$role) else rep(NA_character_, n)
+  no_role = as.integer(is.na(role) | !nzchar(trimws(role)))
+  vaf = if (has("vaf")) suppressWarnings(as.numeric(vt$vaf)) else rep(NA_real_, n)
+  chrom = if (has("chrom")) as.character(vt$chrom) else rep(NA_character_, n)
+  pos = if (has("pos")) suppressWarnings(as.numeric(vt$pos)) else rep(NA_real_, n)
+
+  tmp = c(".ord_rank", ".ord_role", ".ord_vaf", ".ord_chr", ".ord_chrnm", ".ord_pos")
+  set(vt, j = tmp, value = list(rank, no_role, vaf, chrom_order_rank(chrom, chromosomes), chrom, pos))
+  # na.last applies whatever the direction, so a row without a VAF sorts after every VAF
+  setorderv(vt, tmp, order = c(1L, 1L, -1L, 1L, 1L, 1L), na.last = TRUE)
+  set(vt, j = tmp, value = NULL)
+  vt[]
+}
+
+# Groups of the small-variant details panel (assets/js/row_details.js): each group's columns
+# by display name (snv_display_table() renames vaf to "VAF%") with a reader's label. A column of
+# the table named in no group lands in the panel's trailing "Other" group, so none is missed
+SNV_DETAIL_GROUPS = list(
+  list(label = "Variant", columns = c(
+    symbol = "Gene", role = "Gene role", chrom = "Chromosome", pos = "Position",
+    ref = "Reference allele", alt = "Alternate allele")),
+  list(label = "Effect", columns = c(
+    consequence = "Consequence", impact = "Impact", hgvsp = "Protein change (p.)",
+    hgvsc = "Coding change (c.)", exon = "Exon / intron", transcript = "Transcript",
+    mane = "MANE transcript")),
+  list(label = "Evidence", columns = c(
+    "VAF%" = "VAF (%)", dp = "Depth", reads = "Reads (alt / depth)", gt = "Genotype",
+    ps = "Phase set", callers = "Callers")),
+  list(label = "Known variant", columns = c(
+    clinvar = "ClinVar significance", clinvar_id = "ClinVar variation ID", cosmic = "COSMIC",
+    dbsnp = "dbSNP")),
+  list(label = "Predictors", columns = c(
+    am_class = "AlphaMissense class", am_score = "AlphaMissense score", sift = "SIFT",
+    sift_score = "SIFT score", polyphen = "PolyPhen", polyphen_score = "PolyPhen score",
+    cadd = "CADD (phred)", revel = "REVEL", eve_class = "EVE class", eve_score = "EVE score"))
+)
+
+# SNV_DETAIL_GROUPS restricted to the columns present in `cols` (the display table's names), in
+# group order; a group left empty is dropped. Returns a list of list(label, columns =
+# data.table(name, label)), serialised by detail_groups_js() (R/utils.R)
+snv_detail_groups = function(cols, groups = SNV_DETAIL_GROUPS) {
+  cols = as.character(cols)
+  out = lapply(groups, function(g) {
+    keep = names(g$columns) %in% cols
+    if (!any(keep)) return(NULL)
+    list(label = g$label,
+         columns = data.table(name = names(g$columns)[keep], label = unname(g$columns[keep])))
+  })
+  Filter(Negate(is.null), out)
 }
 
 # Upper-cased SNV-scope symbols of every panel in `all_panels` (a named list of panel lists

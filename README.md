@@ -268,11 +268,19 @@ Above ploidy 2.7 the deletion threshold can be met with copies left (CN 1 at plo
 such a call reads **deep deletion**, and only a total CN of 0 reads homozygous deletion. Both
 are tier 1 key findings.
 
-Otherwise a gene is a **gain** or **loss** against the expected copy number, round(ploidy) —
-and on chrX/chrY in a male, max(1, round(ploidy / 2)). A gene spanning several segments is
-called amplified on its highest segment and homozygously deleted on its lowest, and marked
-*partial* when its segments disagree. **LOH** means no minor allele on a non-zero segment
-where two alleles are expected. A gene that no segment overlaps has no call. If ASCAT
+Otherwise a gene is a **gain** or a **heterozygous loss** against the expected copy number,
+round(ploidy) — and on chrX/chrY in a male, max(1, round(ploidy / 2)). Heterozygous loss means a
+total CN below the expected one with at least one copy left; above ploidy 2.7 that can be more
+than one copy lost. (Internally the call is still `loss`; only the label changed.)
+
+A gene is listed when it is on an embedded gene list and has coordinates: its own, borrowed
+from another list, or the segment Wakhan's per-gene file places it in. It takes its call from
+every segment overlapping its span by at least 1 bp — no minimum fraction of the gene is
+required, and a part of the gene that no segment covers is ignored. With several segments the
+most severe call wins (amplified on its highest segment, deleted on its lowest), and the gene
+is marked *partial* when its segments disagree. A gene that no segment overlaps has no call and
+reads **no segment**. The same explanation is printed under the table. **LOH** means no minor
+allele on a non-zero segment where two alleles are expected. If ASCAT
 inferred a different sex from the one passed with `--sex`, the section warns that the chrX/chrY
 calls may be wrong.
 
@@ -443,6 +451,31 @@ The sidecar is always written either way.
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
+> **Unreleased:**
+> - The small-variant and SV tables open **sorted by predicted pathogenicity** (see
+>   [Small-variant table](#small-variant-table) and [SV table](#sv-table)); they used to open in
+>   file order. The sidecar `*_small_variants.tsv.gz` has the same row order.
+> - **Read views follow the table order.** Both kinds are extracted for the key findings first
+>   and then from the top of the sorted table; before, SV views went to the calls with the most
+>   supporting reads, and a top-ranked row could be without one while a bottom-ranked row had
+>   one.
+> - **Long cells no longer set a column's width** in either table (`consequence`, `clinvar`,
+>   `ref`/`alt`; SV `genes`, `role`, `panel_hit`, `consequence`, `padfoot_genes`): the cell is
+>   cut with an ellipsis and its full value is the hover text, the details panel and the export.
+>   The SV `reads` column is headed `reads sup/inf`.
+> - **Breakend circos gene labels** are placed next to their genes or not at all: a gene whose
+>   label does not fit keeps its marker (hover it for the name). Before, a crowded plot pushed
+>   labels round the circle and drew their connector lines through the arcs.
+> - **Column order** of both tables puts the gene, the change, its effect and the evidence
+>   first. The sidecar's columns moved with it; their names did not.
+> - Each row of both tables starts with a **details** button that lists every field of the row
+>   in a panel under the table; rows with a read view (small variants
+>   and SVs) also get a read-view button.
+>   CSV/copy export of the small-variant table now writes unrounded scores and leaves the
+>   button column out.
+> - Gene-level copy number: the call `loss` is labelled **heterozygous loss**, and a note under
+>   the table says how a gene gets its call (any segment overlapping its span by at least 1 bp).
+>
 > **Changed in 2.3.0:**
 > - Optional **HMF driver annotation** section (`--hmf-driver-panel`, `--hmf-ensembl-data-dir`,
 >   `--hmf-known-fusions`, `--hmf-hotspots`, `--hmf-actionable-bed`): Hartwig's driver panel,
@@ -624,17 +657,40 @@ Each row is one variant in one gene, annotated on **one transcript**: the annota
 highest VEP impact and, among equals, the MANE Select transcript, then a MANE Plus Clinical
 one, then the Ensembl canonical one, then VEP's own order. The pipeline runs VEP with
 `--per_gene`, which normally leaves one candidate per gene, so the row is usually VEP's own
-pick; the tie-break decides for a VEP file written without it. The columns read left to right in five
-groups; a column appears only when the VEP run carried its source, and the *Annotation
-sources* footnote under the table names what was absent.
+pick; the tie-break decides for a VEP file written without it. The columns put what a
+clinician reads first on the left; a column appears only when the VEP run carried its source,
+and the *Annotation sources* footnote under the table names what was absent.
 
 | Group | Columns |
 |---|---|
-| What changed | `symbol`, `role`, `chrom`, `pos`, `ref`, `alt` |
-| Effect on the transcript | `consequence`, `impact`, `hgvsc` (c. notation), `hgvsp` (p. notation), `transcript`, `mane`, `exon` (`exon 5/11` or `intron 9/62`) |
-| Evidence | `VAF%`, `dp`, `reads` (with read views), `gt`, `ps`, `callers` |
-| Known variant | `clinvar`, `clinvar_id`, `cosmic`, `dbsnp` |
-| Predictors | `am_class`, `am_score`, `sift`, `sift_score`, `polyphen`, `polyphen_score`, `cadd`, `revel`, `eve_class`, `eve_score` |
+| The call at a glance | `symbol`, `role`, `hgvsp` (p. notation), `hgvsc` (c. notation), `consequence`, `impact`, `VAF%`, `dp`, `reads` (with read views), `clinvar`, `am_class`, `cosmic` |
+| Locus | `chrom`, `pos`, `ref`, `alt` |
+| Transcript | `exon` (`exon 5/11` or `intron 9/62`), `transcript`, `mane` |
+| Call details | `gt`, `ps`, `callers` |
+| Identifiers | `clinvar_id`, `dbsnp` |
+| Predictors | `am_score`, `sift`, `sift_score`, `polyphen`, `polyphen_score`, `cadd`, `revel`, `eve_class`, `eve_score` |
+
+**Row order.** The table opens sorted by predicted pathogenicity, strongest first; clicking a
+column header re-sorts as usual. The sidecar and "Show all" use the same order.
+
+| Rank | Rows |
+|---|---|
+| 1 | ClinVar pathogenic or likely pathogenic (on the variant's coding/splice row, as in the key findings) |
+| 2 | VEP impact HIGH |
+| 3 | MODERATE with a damaging predictor: AlphaMissense likely pathogenic, else EVE pathogenic, else SIFT and PolyPhen both damaging |
+| 4 | other MODERATE |
+| 5 | LOW |
+| 6 | MODIFIER or no impact |
+
+Within a rank, genes with a role (oncogene / TSG) come first, then higher VAF, then genomic
+position. The order does not depend on which gene lists are ticked, and a rule whose column is
+absent from the run (no ClinVar, no AlphaMissense) simply does not apply.
+
+**Row buttons.** Each row starts with a *details* button, which opens a panel under the table
+listing every field of that variant in groups — the way to read one variant without scrolling
+the table sideways. With read views a second button opens the read view (as clicking the row
+does); it is greyed out for a variant without an embedded view. The buttons are not exported
+to CSV and not printed; an open details panel is.
 
 `hgvsc` and `hgvsp` are shown without their `ENST…:` / `ENSP…:` prefix, because the
 transcript has a column of its own, and with VEP's `%3D` written as `=`. `hgvsc` needs VEP's
@@ -670,6 +726,52 @@ the bare value.
 > - The gene-level copy-number and HMF tables show **Role** directly after **Gene**, printed
 >   as `TSG` / `oncogene/TSG` rather than the raw `tsg` / `both`.
 
+## SV table
+
+One row per rearrangement and caller. Columns, left to right: `genes`, `role`, `svclass`,
+`locus`, `size`, `panel_hit`, `vaf`, `support`, `reads` (with SV read views), then the annotation (`padfoot_impact`, VEP
+`impact` and `consequence`, the other Padfoot columns), `svtype`, `filter` / `wl_rescue` (when
+a call was whitelist-rescued), `caller` and `id`. The raw breakend columns (`chrom_a`,
+`pos_a`, `gene_a`, …, orientations) are hidden in the table and present in the CSV export and
+the details panel.
+
+**Row order.** The table opens sorted by predicted pathogenicity, strongest first:
+
+| Rank | Rows |
+|---|---|
+| 1 | Padfoot cancer-gene rating (`HIGH_ONCO`, `HIGH_TSG`, any `HIGH_…`) |
+| 2 | Padfoot `HIGH`, or VEP impact HIGH |
+| 3 | MODERATE (Padfoot or VEP) |
+| 4 | LOW |
+| 5 | everything else |
+
+Within a rank: rows that are a tier 1, then tier 2, SV key finding (see
+[Key findings](#key-findings); only with a gene list embedded), then higher Padfoot score, then
+more supporting reads, then genomic position. A
+Padfoot score of 0 means Padfoot saw the call and did not rate it, and counts as no score.
+Without Padfoot output the order rests on VEP's impact alone, and VEP leaves many breakends
+unannotated — the gene-list filter and the key findings, which match by position, remain the
+way to find rearrangements of listed genes. The order is of the table only: the key findings
+and the circos are unaffected.
+
+**Long cells.** `genes`, `role`, `panel_hit`, `consequence` and `padfoot_genes` are cut to the
+column's width with an ellipsis; hover a cell for its full value, or open the row's details.
+Sorting, filtering and export use the full value.
+
+**Breakend circos.** Above the table, one arc per breakend pair, over only the chromosomes the
+visible rows touch; clicking a row selects its arc. The markers on the ring are the gene-list
+genes the visible rows name in `panel_hit`. A marker is labelled only when its label fits
+within 15° of the gene: genes of a selected row first, then those nearest a breakend. The
+caption says how many of the genes are labelled; hover an unlabelled marker for its name.
+
+**Row buttons.** Each row starts with a *details* button listing every field of the
+rearrangement — both breakends, genes, evidence, VEP and Padfoot annotation — in a panel under
+the table. With SV read views (see [SV read views](#sv-read-views)), a second button opens the
+reads behind the row under the table, and clicking it again closes them. It is disabled, with the
+reason as its tooltip, when the row has no embedded view (not extracted, extraction failed, or
+left out to keep the report small). Clicking the row itself does the same and also selects its
+arc in the breakend circos.
+
 ## Read views
 
 With `--fasta`, the report can show the reads behind a small variant, the way a genome
@@ -695,8 +797,9 @@ render) when one is missing or wrong:
   a BAM without error and draw false mismatches.
 
 **What is extracted.** Reads are extracted for the variants of the default (`--embed slim`)
-table — key findings first, then ClinVar pathogenic, HIGH impact, MODERATE impact in a
-gene-list gene, other MODERATE, the rest — up to `--pileup-max-variants`. Each gets a
+table — key findings first (by tier), then the table from its first row down (see
+[Small-variant table](#small-variant-table) for that order) — up to `--pileup-max-variants`.
+Views are embedded in the same order while they fit `--pileup-max-mb`. Each gets a
 `reads` cell in the table, e.g. `T 64/88 · HP2 · N 0/68`: alt-like reads over depth in the
 tumour, the haplotype the alt reads sit on, and the same count in the normal. The rules
 behind the cell, all on the tumour's alt-like reads unless stated:
@@ -871,16 +974,17 @@ a jump back duplication-type, a strand flip an inversion junction, another conti
 A read **supports the call** when one of its junctions joins the two called breakpoints within
 100 bp in the called orientation, or when its insertions / deletions of ≥ 30 bp inside the call add
 up to the called length (± 30 %; summed because an aligner writes one event in a repeat as several).
-A **reference** read is aligned straight across a breakpoint, with no deletion of its own (≥ 30 bp) over it. The table's *reads* column shows
-supporting / (supporting + reference) reads for the tumour and the normal, e.g. `T 62/90 · N 0/52`;
+A **reference** read is aligned straight across a breakpoint, with no deletion of its own (≥ 30 bp) over it. The table's *reads sup/inf* column shows
+supporting / informative (supporting + reference) reads for the tumour and the normal, e.g. `T 62/90 · N 0/52`;
 a failed extraction shows `n/a`, never zero. In tandem repeats the count can exceed the caller's
 own support, since every read with an event of that length there is counted; the footnote under the
 table reports how many rows agree with the caller.
 
 At most `--sv-view-max-reads` reads per sample are listed (supporting reads first, the normal half
-as many); coverage, arcs and counts use every read. Views are embedded in priority order (key
-findings first, then by the caller's support) until `--sv-view-max-mb` is used up; rows past it keep
-their counts. Embedded per read: alignment extents, strand, clipped ends, haplotype tag and larger
+as many); coverage, arcs and counts use every read. Rows get a view in this order: tier 1–2 key
+findings, then the [SV table](#sv-table) from its first row down, at most 500 rows; a row without a
+position has none. Views are embedded in that order while they fit `--sv-view-max-mb`; rows left out
+keep their counts. Embedded per read: alignment extents, strand, clipped ends, haplotype tag and larger
 insertions / deletions — no read names, bases or qualities. `--sv-views none` leaves it all out.
 
 Breakend orientation for Severus pairs is taken from `INFO/STRANDS` (first character the `_1`
@@ -894,6 +998,14 @@ which partner is 5′ in the HMF fusion calls.
 ```bash
 node bin/sv_view_png.js report.html --list
 node bin/sv_view_png.js report.html --out png/ --ids severus_DEL2691,severus_BND5073_1
+```
+
+`bin/bnd_circos_png.js` does the same for the breakend circos: every arc, with every gene the
+report carries as a label candidate (`--genes none` for the arcs alone). It prints how far each
+label was moved from its gene:
+
+```bash
+node bin/bnd_circos_png.js report.html --out png/
 ```
 
 ## Gene panels
@@ -1126,6 +1238,7 @@ Tested with R 4.4.1 and Quarto 1.5.57.
 lrsomatic_report/
 ├── bin/render_report.R          CLI entrypoint
 ├── bin/sv_view_png.js           A rendered report's SV read views as PNG files (node + rsvg-convert)
+├── bin/bnd_circos_png.js        A rendered report's breakend circos as a PNG file (same needs)
 ├── R/
 │   ├── utils.R                  Shared helpers (gene panels, JS serialisation, plot embedding)
 │   ├── references.R             Cytoband + chrom-length loading, reference auto-detection
@@ -1153,7 +1266,8 @@ lrsomatic_report/
 │   ├── signatures/             COSMIC aetiology lookup
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
-│                               full_table.js, key_findings.js, pileup.js, sv_view.js — inlined at
+│                               full_table.js, key_findings.js, pileup.js, row_details.js,
+│                               sv_view.js — inlined at
 │                               render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout
