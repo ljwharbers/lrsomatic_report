@@ -307,8 +307,9 @@ column is applied to **half the ploidy**: at ploidy 4 a male's X is expected at 
 it is deleted only at CN 0 (half the ploidy, 2, is ≤ 2.7), and CN 1 there is a heterozygous
 loss rather than a deep deletion. The amplification cut-offs (5 and 9) are absolute and the same
 on every chromosome. The pseudoautosomal regions (PAR1 and PAR2, per reference) carry two copies
-in a male and are called like an autosome; a gene counts as pseudoautosomal when at least half
-of its span lies in one.
+in a male and are called like an autosome, except that LOH is not called there in a male (reads
+from the X and Y copies map to one of them, so the allele ratio is as unreliable as the copy
+number); a gene counts as pseudoautosomal when at least half of its span lies in one.
 
 Otherwise a gene is a **gain** or a **heterozygous loss** against the expected copy number,
 round(ploidy) — and on chrX/chrY in a male, outside the pseudoautosomal regions,
@@ -323,7 +324,8 @@ required, and a part of the gene that no segment covers is ignored. With several
 most severe call wins (amplified on its highest segment, deleted on its lowest), and the gene
 is marked *partial* when its segments disagree. A gene that no segment overlaps has no call and
 reads **no segment**. The same explanation is printed under the table. **LOH** means no minor
-allele on a non-zero segment where two alleles are expected. If ASCAT
+allele on a non-zero segment where two alleles are expected, and is not called in a male's
+pseudoautosomal regions. If ASCAT
 inferred a different sex from the one passed with `--sex`, the section warns that the chrX/chrY
 calls may be wrong.
 

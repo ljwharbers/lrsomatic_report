@@ -165,6 +165,30 @@ test_that("LOH + a listed small variant reads possible biallelic, and lifts a TS
   expect_true(f$loh)
 })
 
+test_that("a male's PAR LOH does not lift a small variant; outside a PAR it still does", {
+  tsv = tempfile(fileext = ".tsv"); on.exit(unlink(tsv))
+  writeLines(c("# reference: hg38", "gene\tchrom\tstart\tend\trole",
+               "P2RY8\tchrX\t1462572\t1537107\ttsg", "TP53\tchr17\t7661779\t7687538\ttsg"), tsv)
+  panels = yaml::yaml.load(yaml::as.yaml(list(a = load_gene_panel(tsv, "hg38"))))
+  # Wakhan segments with no minor allele over P2RY8 (PAR1) and TP53
+  segs = data.table(chrom = c("chrX", "chr17"), start = c(1e6, 7e6), end = c(2e6, 8e6),
+                    cn_a = 1, cn_b = 0, total = 1, minor = 0, conf = 0.9)
+  vt = rbind(kf_vt(symbol = "P2RY8", chrom = "chrX", pos = 1500000L, am_class = "likely_pathogenic"),
+             kf_vt(symbol = "TP53", am_class = "likely_pathogenic"))
+  run = function(sex) {
+    genes = cna_gene_calls(segs, panels, 2, sex, "wakhan", reference = "hg38")$genes
+    kf_run(vt, sd = list(cna = list(genes = genes)), panels = panels)[type == "small variant"]
+  }
+  m = run("male"); setkey(m, gene)
+  expect_equal(m["P2RY8"]$tier, 2L)
+  expect_false(grepl("biallelic|LOH", m["P2RY8"]$evidence))
+  expect_false(m["P2RY8"]$loh)
+  expect_equal(m["TP53"]$tier, 1L); expect_match(m["TP53"]$evidence, "possible biallelic (LOH)", fixed = TRUE)
+  # A female's PAR carries two X copies and no Y: LOH there still counts, as before
+  f = run("female"); setkey(f, gene)
+  expect_equal(f["P2RY8"]$tier, 1L); expect_true(f["P2RY8"]$loh)
+})
+
 # ---- copy number ----------------------------------------------------------------------------
 
 kf_cna = function(gene, chrom, start, end, call, panel = "a", role = NA_character_) {

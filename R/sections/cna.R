@@ -64,7 +64,8 @@
 # CNA_LOSS_OFFSET, named "deep deletion" unless the total CN is 0. Otherwise gain/loss against the expected CN: round(ploidy), and for chrX/chrY
 # in a male max(1, round(ploidy / 2)) — 1 at any diploid-ish ploidy, 2 after a WGD. On a male's
 # chrX/chrY the deletion side (split and offset alike) is judged on ploidy / 2; the amplification
-# cut-offs stay absolute. Pseudoautosomal regions count as autosomal throughout (cna_copy_scale()).
+# cut-offs stay absolute. Pseudoautosomal regions count as autosomal throughout (cna_copy_scale()),
+# except that a male's PAR is never called LOH (cna_male_par()).
 # A gene spanning several segments: amplification on max_cn, homozygous deletion on min_cn,
 # then loss, then gain; partial = TRUE when the per-segment calls disagree.
 
@@ -113,6 +114,12 @@ cna_copy_scale = function(chrom, sex = "female", start = NA, end = NA, reference
   }
   ifelse(hemi, 0.5, 1)
 }
+
+# A male's chrX/chrY interval cna_copy_scale() counts as PAR: two copies, but X and Y reads map to
+# one of them, so its allele ratio (LOH) is as unreliable as its copy number
+cna_male_par = function(chrom, sex = "female", start = NA, end = NA, reference = NULL)
+  is_male(sex) & as.character(chrom) %in% c("chrX", "chrY") &
+    cna_copy_scale(chrom, sex, start, end, reference) == 1
 
 # Expected total CN per interval: round(ploidy); halved (min 1) where cna_copy_scale() is 0.5
 cna_expected_cn = function(chrom, ploidy, sex = "female", start = NA, end = NA, reference = NULL) {
@@ -284,7 +291,7 @@ cna_gene_calls = function(segments, panels, ploidy, sex, source,
       ov[, scale := cna_copy_scale(chrom, sex, gstart, gend, reference)]
       ov[, expected := cna_expected_cn(chrom, ploidy, sex, gstart, gend, reference)]
       cc = cna_call(ov$total, ov$minor, ploidy, ov$expected, ov$scale)
-      ov[, `:=`(seg_call = cc$call, seg_loh = cc$loh)]
+      ov[, `:=`(seg_call = cc$call, seg_loh = cc$loh & !cna_male_par(chrom, sex, gstart, gend, reference))]
       agg = ov[, {
         ok = !is.na(total)
         calls = unique(seg_call[ok])
@@ -318,7 +325,8 @@ cna_gene_calls = function(segments, panels, ploidy, sex, source,
           gene = w$gene, chrom = w$chrom, start = w$start, end = w$end,
           min_cn = w$total, max_cn = w$total, min_minor = w$minor,
           n_segments = as.integer(!is.na(w$total)),
-          call = cc$call, partial = FALSE, loh = cc$loh, expected = w$expected,
+          call = cc$call, partial = FALSE, expected = w$expected,
+          loh = cc$loh & !cna_male_par(w$chrom, sex, w$start, w$end, reference),
           panel = nm, source = "wakhan-genes", span_from = "Wakhan segment",
           call_seg_bp = if ("seg_bp" %in% names(w)) w$seg_bp else NA_real_,
           call_conf = if ("seg_conf" %in% names(w)) w$seg_conf else NA_real_)

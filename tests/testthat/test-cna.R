@@ -608,12 +608,13 @@ test_that("pseudoautosomal segments and genes count as two copies in a male, on 
   expect_equal(cna_expected_cn("chrX", 2, "male", 154000000, 154000100, "t2t"), 2)
   # A segment counts as PAR when at least half of it is: one clipping PAR1 stays hemizygous
   expect_equal(cna_hd_expected_fraction("chrX", 0.5, 2, "male", 2e6, 2e7, "hg38"), 0.25)
-  # Gene calls: a PAR gene on one copy in a male is a loss with LOH, not neutral; two copies are neutral
+  # Gene calls: a PAR gene on one copy in a male is a loss, not neutral, but not LOH (PAR allele
+  # ratios are as unreliable as its copy number); two copies are neutral
   for (ref in c("hg38", "t2t")) {
     segs = seg_dt(c("chrX", "chrX"), c(1, 2e7), c(1.5e6, 2.1e7), c(1, 1), c(0, 0))
     p = list(p = fake_panel(c("PARG", "XG1"), c("chrX", "chrX"), c(1e6, 2.05e7), c(1.01e6, 2.06e7), c("PARG", "XG1")))
     g = cna_gene_calls(segs, p, 2, "male", "wakhan", reference = ref)$genes; setkey(g, gene)
-    expect_equal(g["PARG"]$call, "loss"); expect_true(g["PARG"]$loh); expect_equal(g["PARG"]$expected, 2)
+    expect_equal(g["PARG"]$call, "loss"); expect_false(g["PARG"]$loh); expect_equal(g["PARG"]$expected, 2)
     expect_equal(g["XG1"]$call, "neutral"); expect_false(g["XG1"]$loh)
   }
 })
