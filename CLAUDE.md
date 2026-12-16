@@ -315,11 +315,12 @@ Tested with R 4.4.1 and Quarto 1.5.57.
 `test-reconplot.R`,
 `test-cna.R`, `test-instability.R`, `test-signatures.R`, `test-key-findings.R`, `test-qc.R`,
 `test-whatshap.R`, `test-panel-roles.R` (also `gene_roles()` / `table_gene_roles()` gap-fill, `role_label()`, `js_string()` / `js_object()`), `test-panel-assets.R`, `test-foundation.R`, `test-cli.R`,
-`test-full-table.R` (embedded payload round trip, size cap, controls), `test-png.R` (PNG quantisation: the fallback rule against a stand-in `pngquant`, and the real binary on `tests/fixtures/png/plot.png`, skipped without it), `test-hmf.R` (HMF
+`test-full-table.R` (embedded payload round trip, size cap, controls), `test-hmf.R` (HMF
 loaders and matchers over the synthetic `tests/fixtures/hmf/` bundle), `test-pileup.R` (mpileup parsing incl. `--output-mods` groups, site placement, the MM-tag probe and mode parsing, and the extraction end to end on a BAM and an `embed_ref` CRAM built from text at test time — with MM/ML tags on a forward and a reverse read, the fallback rerun when samtools refuses an ML, the budget order, and `PILEUP_V1_MD5` for tagless / `--pileup-mods none` / unsupported runs; those parts skip without `samtools`). `test-cli.R` also covers `--pileup-mods` validation and `pileup_mods_parse()`.
+`test-png.R` covers PNG quantisation: the fallback rule against a stand-in `pngquant` on the PATH, and the real binary on `tests/fixtures/png/plot.png` (a small truecolour plot it shrinks at the floor), skipped without it.
 `test-sv-view.R` covers the SV read views (frames, the awk reduction, chains and junction classes, both support rules, one sample's counts and coverage, and the extraction end to end on BAMs built from SAM text, incl. the byte budget and an unreadable alignment; those parts skip without `samtools`/`awk`); `tests/js/test-sv-view.js` the drawing (`blob_del.json` linear, `blob_tra.json` split, both hand-written) and the PNG tool's CSS resolver.
 Fixtures live in `tests/fixtures/<area>/` (`cna`, `full_table`, `hmf`, `instability`,
-`overview`, `pileup`, `png`, `qc`, `signatures`, `sv`), a few kB each, plus the top-level
+`overview`, `pileup`, `qc`, `signatures`, `sv`), a few kB each, plus the top-level
 `tests/fixtures/test_SOMATIC_VEP.vcf.gz` the container smoke test renders; the signature fixture is P15's real MatrixGenerator / SigProfilerAssignment output. `setup.R` sources the `R/`
 files under test — including every `R/sections/*.R` (via `section_files()`, in parse order),
 which must come after `R/sections.R` because `register_section()` runs at source time, and

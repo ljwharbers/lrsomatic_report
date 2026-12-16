@@ -502,6 +502,11 @@ cat("</script>\n")
 
 {{< include sections/_qc.qmd >}}
 
+```{r png-quantise-log, include=FALSE}
+# After the last section, so after every embed_png(): one render-log line on the quantised PNGs
+png_quantise_log()
+```
+
 *Report generated `r format(Sys.time(), "%Y-%m-%d %H:%M")` · LRSomatic report v`r readLines(file.path(repo_dir, "VERSION"), warn = FALSE)[1]`*
 
 ```{=html}
@@ -659,9 +664,4 @@ inline_js(file.path(params$repo_dir, "assets/js/sv_view.js"))
 ```{r circos-drivers-js, results='asis'}
 # Circos driver labels, inlined after key_findings.js: it reuses window.keyFindings.kfRowMatches
 inline_js(file.path(params$repo_dir, "assets/js/circos_drivers.js"))
-```
-
-```{r png-quantise-log, include=FALSE}
-# After every embed_png(): one render-log line on the quantised PNGs
-png_quantise_log()
 ```
