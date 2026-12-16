@@ -455,6 +455,17 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 > - The small-variant and SV tables open **sorted by predicted pathogenicity** (see
 >   [Small-variant table](#small-variant-table) and [SV table](#sv-table)); they used to open in
 >   file order. The sidecar `*_small_variants.tsv.gz` has the same row order.
+> - **Read views follow the table order.** Both kinds are extracted for the key findings first
+>   and then from the top of the sorted table; before, SV views went to the calls with the most
+>   supporting reads, and a top-ranked row could be without one while a bottom-ranked row had
+>   one.
+> - **Long cells no longer set a column's width** in either table (`consequence`, `clinvar`,
+>   `ref`/`alt`; SV `genes`, `role`, `panel_hit`, `consequence`, `padfoot_genes`): the cell is
+>   cut with an ellipsis and its full value is the hover text, the details panel and the export.
+>   The SV `reads` column is headed `reads sup/inf`.
+> - **Breakend circos gene labels** are placed next to their genes or not at all: a gene whose
+>   label does not fit keeps its marker (hover it for the name). Before, a crowded plot pushed
+>   labels round the circle and drew their connector lines through the arcs.
 > - **Column order** of both tables puts the gene, the change, its effect and the evidence
 >   first. The sidecar's columns moved with it; their names did not.
 > - Each row of both tables starts with a **details** button that lists every field of the row
@@ -734,12 +745,24 @@ the details panel.
 | 4 | LOW |
 | 5 | everything else |
 
-Within a rank: higher Padfoot score, then more supporting reads, then genomic position. A
+Within a rank: rows that are a tier 1, then tier 2, SV key finding (see
+[Key findings](#key-findings); only with a gene list embedded), then higher Padfoot score, then
+more supporting reads, then genomic position. A
 Padfoot score of 0 means Padfoot saw the call and did not rate it, and counts as no score.
 Without Padfoot output the order rests on VEP's impact alone, and VEP leaves many breakends
 unannotated — the gene-list filter and the key findings, which match by position, remain the
 way to find rearrangements of listed genes. The order is of the table only: the key findings
 and the circos are unaffected.
+
+**Long cells.** `genes`, `role`, `panel_hit`, `consequence` and `padfoot_genes` are cut to the
+column's width with an ellipsis; hover a cell for its full value, or open the row's details.
+Sorting, filtering and export use the full value.
+
+**Breakend circos.** Above the table, one arc per breakend pair, over only the chromosomes the
+visible rows touch; clicking a row selects its arc. The markers on the ring are the gene-list
+genes the visible rows name in `panel_hit`. A marker is labelled only when its label fits
+within 15° of the gene: genes of a selected row first, then those nearest a breakend. The
+caption says how many of the genes are labelled; hover an unlabelled marker for its name.
 
 **Row buttons.** Each row starts with a *details* button listing every field of the
 rearrangement — both breakends, genes, evidence, VEP and Padfoot annotation — in a panel under
@@ -774,8 +797,9 @@ render) when one is missing or wrong:
   a BAM without error and draw false mismatches.
 
 **What is extracted.** Reads are extracted for the variants of the default (`--embed slim`)
-table — key findings first, then ClinVar pathogenic, HIGH impact, MODERATE impact in a
-gene-list gene, other MODERATE, the rest — up to `--pileup-max-variants`. Each gets a
+table — key findings first (by tier), then the table from its first row down (see
+[Small-variant table](#small-variant-table) for that order) — up to `--pileup-max-variants`.
+Views are embedded in the same order while they fit `--pileup-max-mb`. Each gets a
 `reads` cell in the table, e.g. `T 64/88 · HP2 · N 0/68`: alt-like reads over depth in the
 tumour, the haplotype the alt reads sit on, and the same count in the normal. The rules
 behind the cell, all on the tumour's alt-like reads unless stated:
@@ -950,16 +974,17 @@ a jump back duplication-type, a strand flip an inversion junction, another conti
 A read **supports the call** when one of its junctions joins the two called breakpoints within
 100 bp in the called orientation, or when its insertions / deletions of ≥ 30 bp inside the call add
 up to the called length (± 30 %; summed because an aligner writes one event in a repeat as several).
-A **reference** read is aligned straight across a breakpoint, with no deletion of its own (≥ 30 bp) over it. The table's *reads* column shows
-supporting / (supporting + reference) reads for the tumour and the normal, e.g. `T 62/90 · N 0/52`;
+A **reference** read is aligned straight across a breakpoint, with no deletion of its own (≥ 30 bp) over it. The table's *reads sup/inf* column shows
+supporting / informative (supporting + reference) reads for the tumour and the normal, e.g. `T 62/90 · N 0/52`;
 a failed extraction shows `n/a`, never zero. In tandem repeats the count can exceed the caller's
 own support, since every read with an event of that length there is counted; the footnote under the
 table reports how many rows agree with the caller.
 
 At most `--sv-view-max-reads` reads per sample are listed (supporting reads first, the normal half
-as many); coverage, arcs and counts use every read. Views are embedded in priority order (key
-findings first, then by the caller's support) until `--sv-view-max-mb` is used up; rows past it keep
-their counts. Embedded per read: alignment extents, strand, clipped ends, haplotype tag and larger
+as many); coverage, arcs and counts use every read. Rows get a view in this order: tier 1–2 key
+findings, then the [SV table](#sv-table) from its first row down, at most 500 rows; a row without a
+position has none. Views are embedded in that order while they fit `--sv-view-max-mb`; rows left out
+keep their counts. Embedded per read: alignment extents, strand, clipped ends, haplotype tag and larger
 insertions / deletions — no read names, bases or qualities. `--sv-views none` leaves it all out.
 
 Breakend orientation for Severus pairs is taken from `INFO/STRANDS` (first character the `_1`
@@ -973,6 +998,14 @@ which partner is 5′ in the HMF fusion calls.
 ```bash
 node bin/sv_view_png.js report.html --list
 node bin/sv_view_png.js report.html --out png/ --ids severus_DEL2691,severus_BND5073_1
+```
+
+`bin/bnd_circos_png.js` does the same for the breakend circos: every arc, with every gene the
+report carries as a label candidate (`--genes none` for the arcs alone). It prints how far each
+label was moved from its gene:
+
+```bash
+node bin/bnd_circos_png.js report.html --out png/
 ```
 
 ## Gene panels
@@ -1205,6 +1238,7 @@ Tested with R 4.4.1 and Quarto 1.5.57.
 lrsomatic_report/
 ├── bin/render_report.R          CLI entrypoint
 ├── bin/sv_view_png.js           A rendered report's SV read views as PNG files (node + rsvg-convert)
+├── bin/bnd_circos_png.js        A rendered report's breakend circos as a PNG file (same needs)
 ├── R/
 │   ├── utils.R                  Shared helpers (gene panels, JS serialisation, plot embedding)
 │   ├── references.R             Cytoband + chrom-length loading, reference auto-detection
