@@ -34,7 +34,7 @@ genome_zoom_fixture = function() {
     sarcoma = list(all_chrom = rep("chr1", 2), all_start = c(210000L, 1000000L),
                    all_end = c(240000L, 1020000L), all_gene = c("GENEB", "MYC")))
   loci = data.table(gene = "DRV", chrom = "chr1", pos = 1700000)
-  genome_zoom_data(sectors, lens, cyto, snv, sv, genome_zoom_cn(cna, circos_cn_segments(cna, NULL)),
+  genome_zoom_data(sectors, lens, cyto, snv, sv, genome_zoom_cn(circos_cn_segments(cna, NULL)),
                    genome_zoom_genes(panels, loci))
 }
 

@@ -26,7 +26,7 @@ gz_loci = data.table(gene = c("MYC", "TP53", "FAR"), chrom = c("chr1", "chr3", "
 
 gz_build = function(...) {
   args = list(sectors = gz_sectors, chrom_lens = gz_lens, cytobands = gz_cyto, snv = gz_snv,
-              sv_circos = gz_sv, cn = genome_zoom_cn(gz_cna, gz_circos_cn),
+              sv_circos = gz_sv, cn = genome_zoom_cn(gz_circos_cn),
               genes = genome_zoom_genes(gz_panels, gz_loci))
   over = list(...)
   args[names(over)] = over
@@ -68,7 +68,7 @@ test_that("junctions are listed under both chromosomes, a same-chromosome pair o
 })
 
 test_that("copy number is uncapped from the CN section, capped and flagged from the ASCAT fallback", {
-  u = genome_zoom_cn(gz_cna, gz_circos_cn)
+  u = genome_zoom_cn(gz_circos_cn)
   expect_false(u$capped)
   expect_equal(u$source, "wakhan")
   expect_equal(u$segments$major, c(9, NA))
@@ -79,11 +79,11 @@ test_that("copy number is uncapped from the CN section, capped and flagged from 
 
   ascat = data.table(chr = "chr1", startpos = 1, endpos = 100, major_cn = 4, minor_cn = 1, total_cn = 4)
   cc = circos_cn_segments(NULL, ascat)
-  k = genome_zoom_cn(NULL, cc)
+  k = genome_zoom_cn(cc)
   expect_true(k$capped)
   expect_equal(k$source, "ascat")
   expect_equal(k$segments$total, 4)
-  expect_null(genome_zoom_cn(gz_cna, NULL))
+  expect_null(genome_zoom_cn(NULL))
 
   d = gz_build(cn = k)
   expect_true(d$cn$capped)
@@ -137,7 +137,7 @@ test_that("the index and the blob: strict JSON, zlib, and a round trip", {
   geom = list(width = 576, height = 576, cx = 288, cy = 288, r_anchor = 1, r_label = 2, r_max = 3,
               r_outer = 250.5, r_inner = 115.25)
   Z = build_genome_zoom(list(geometry = geom, sectors = gz_sectors), gz_lens, gz_cyto, gz_snv, gz_sv,
-                        gz_cna, gz_circos_cn, gz_panels, gz_loci)
+                        gz_circos_cn, gz_panels, gz_loci)
   expect_match(Z$index, "^\\{v:1,geom:\\{width:576,height:576,cx:288,cy:288,r_outer:250.5,r_inner:115.25\\}")
   expect_match(Z$index, 'sectors:[["chr1",450,310,0,2000000],', fixed = TRUE)
   expect_true(endsWith(Z$index, 'bin:100000,cn:{source:"wakhan",capped:false}}'))

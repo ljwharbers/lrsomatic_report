@@ -20,22 +20,13 @@ GENOME_ZOOM_DATA_ID = "genome-zoom-data"
 
 .gz_has = function(dt, cols) is.data.frame(dt) && nrow(dt) > 0 && all(cols %in% names(dt))
 
-# The copy-number segments the ring drew, uncapped where they can be: the CN section's own segments
-# when circos_cn_segments() took them (its test, repeated), else its capped ASCAT fallback.
+# The copy-number segments the ring drew, uncapped where they can be: circos_cn_segments()' own
+# `uncapped` copy when it took the CN section, else its capped ASCAT fallback.
 # list(source, capped, segments = data.table(chrom, start, end, major, minor, total)) or NULL
-genome_zoom_cn = function(cna, circos_cn) {
+genome_zoom_cn = function(circos_cn) {
   if (is.null(circos_cn) || !.gz_has(circos_cn$segments, "chr")) return(NULL)
-  s = if (!is.null(cna)) cna$segments else NULL
-  if (.gz_has(s, c("chrom", "start", "end", "total")) && !is.null(cna$source) && !is.na(cna$source)) {
-    s = as.data.table(s)[!is.na(total)]
-    if (nrow(s) > 0) {
-      a = if ("cn_a" %in% names(s)) suppressWarnings(as.numeric(s$cn_a)) else rep(NA_real_, nrow(s))
-      b = if ("cn_b" %in% names(s)) suppressWarnings(as.numeric(s$cn_b)) else rep(NA_real_, nrow(s))
-      return(list(source = cna$source, capped = FALSE, segments = data.table(
-        chrom = ensure_chr_prefix(as.character(s$chrom)), start = as.numeric(s$start), end = as.numeric(s$end),
-        major = pmax(a, b), minor = pmin(a, b), total = as.numeric(s$total))))
-    }
-  }
+  if (.gz_has(circos_cn$uncapped, c("chrom", "start", "end", "major", "minor", "total")))
+    return(list(source = circos_cn$source, capped = FALSE, segments = as.data.table(circos_cn$uncapped)))
   g = as.data.table(circos_cn$segments)
   list(source = circos_cn$source, capped = TRUE, segments = data.table(
     chrom = as.character(g$chr), start = as.numeric(g$startpos), end = as.numeric(g$endpos),
@@ -188,10 +179,10 @@ genome_zoom_index = function(geometry, sectors, bin = GENOME_ZOOM_BIN, cn = NULL
 # Everything the zoom needs, from draw_circos()'s result and the inputs it drew; NULL when there is no
 # geometry (no circos, or a PNG render). list(index, blob, data)
 build_genome_zoom = function(circos_res, chrom_lens, cytobands = NULL, snv = NULL, sv_circos = NULL,
-                             cna = NULL, circos_cn = NULL, all_panels = NULL, loci = NULL) {
+                             circos_cn = NULL, all_panels = NULL, loci = NULL) {
   if (is.null(circos_res) || is.null(circos_res$geometry) || !.gz_has(circos_res$sectors, "chrom")) return(NULL)
   d = genome_zoom_data(circos_res$sectors, chrom_lens, cytobands, snv, sv_circos,
-                       genome_zoom_cn(cna, circos_cn), genome_zoom_genes(all_panels, loci))
+                       genome_zoom_cn(circos_cn), genome_zoom_genes(all_panels, loci))
   list(index = genome_zoom_index(circos_res$geometry, circos_res$sectors, d$bin, d$cn),
        blob = pileup_blob(genome_zoom_json(d)), data = d)
 }

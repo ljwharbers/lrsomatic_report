@@ -240,7 +240,7 @@ tryCatch({
 # The circos zoom (R/genome_zoom.R), from the objects the ring was just drawn from; NULL without a circos
 GENOME_ZOOM = tryCatch(
   build_genome_zoom(circos_res, chrom_lens, cytobands, snv_circos, SECTION_DATA$sv$circos,
-                    SECTION_DATA$cna, circos_cn, all_panels, circos_loci),
+                    circos_cn, all_panels, circos_loci),
   error = function(e) { message("Circos zoom left out: ", conditionMessage(e)); NULL })
 ```
 

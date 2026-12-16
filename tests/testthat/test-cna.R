@@ -318,6 +318,12 @@ test_that("the circos copy-number ring follows the CN section's source (REP-8)",
   expect_equal(r$segments$major_cn, c(3, 4))                 # higher haplotype, capped at 4
   expect_equal(r$segments$minor_cn, c(1, 2))
   expect_equal(r$segments$total_cn, c(4, 4))
+  # The same rows uncapped, for the zoom
+  expect_equal(r$uncapped$chrom, c("chr1", "chr2"))
+  expect_equal(r$uncapped$major, c(3, 5))
+  expect_equal(r$uncapped$minor, c(1, 2))
+  expect_equal(r$uncapped$total, c(4, 7))
+  expect_null(circos_cn_segments(NULL, data.table(chr = "chr9"))$uncapped)
   # skip_ascat: Wakhan still draws a ring; no CN section at all: ASCAT's own segments, else nothing
   expect_equal(circos_cn_segments(NULL, data.table(chr = "chr9"))$source, "ascat")
   expect_null(circos_cn_segments(NULL, NULL))
