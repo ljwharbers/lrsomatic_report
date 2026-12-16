@@ -280,6 +280,7 @@ cat("const DEFAULT_PANELS = ", js_vec(default_panels), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_BND = ",   format(SV_PANEL_WINDOW_BND,   scientific = FALSE), ";\n", sep = "")
 cat("const SV_PANEL_WINDOW_OTHER = ", format(SV_PANEL_WINDOW_OTHER, scientific = FALSE), ";\n", sep = "")
 cat("const BND_SVTYPES = [", paste(js_quote(BND_SVTYPES), collapse = ","), "];\n", sep = "")
+cat("const SV_JUNCTION_CLASSES = ", js_vec(SV_JUNCTION_CLASSES), ";\n", sep = "")
 # Upper-case symbol -> role label ("oncogene" | "TSG" | "oncogene/TSG"), from GENE_ROLES (the
 # R table keeps the codes); {} when no list carries roles. Read with hasOwnProperty: it is a
 # plain object. js_object(): symbols come from users' TSVs, so they are escaped properly
@@ -427,7 +428,38 @@ function svPanelHitHtml(row, cols) {
   }).join(", ");
 }
 
+// One side's breakend genes: split on "," only (not splitGenes(): cells arrive HTML-escaped, and
+// "&amp;" carries a ";"), trimmed as R's trimws() trims, empties dropped, first occurrence kept
+function svGenesSide(cell) {
+  if (cell === null || cell === undefined) return [];
+  const seen = new Set(), out = [];
+  String(cell).split(",").forEach(function (g) {
+    g = g.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+    if (g.length > 0 && !seen.has(g)) { seen.add(g); out.push(g); }
+  });
+  return out;
+}
+
+// The SV table's `genes` cell, which stores nothing: a span merges both sides (A then B, once
+// each); a junction (SV_JUNCTION_CLASSES) labels them "A: … · B: …", an empty side left out.
+// Built here rather than in R because the three copies of every gene list (genes, gene_a,
+// gene_b) were most of the SV table's payload. Joining escaped cells keeps them escaped
+function svGenesLabel(row, cols) {
+  cols = cols || {};
+  const at = function (n) { return cols[n] === undefined ? null : row[cols[n]]; };
+  const a = svGenesSide(at("gene_a")), b = svGenesSide(at("gene_b"));
+  if (SV_JUNCTION_CLASSES.indexOf(String(at("svclass"))) < 0) {
+    const inA = new Set(a);
+    return a.concat(b.filter(function (g) { return !inA.has(g); })).join(", ");
+  }
+  const sides = [];
+  if (a.length) sides.push("A: " + a.join(","));
+  if (b.length) sides.push("B: " + b.join(","));
+  return sides.join(" · ");
+}
+
 window.activePanelDefs = activePanelDefs;
+window.svGenesLabel    = svGenesLabel;
 window.svPanelHits     = svPanelHits;
 window.svPanelHitLabel = function (row, cols) { return svPanelHits(row, cols).join(", "); };
 window.svPanelHitRole  = svPanelHitRole;

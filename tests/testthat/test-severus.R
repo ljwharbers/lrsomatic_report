@@ -421,8 +421,8 @@ test_that("both SV table builders return exactly the shared column contract", {
   )
   expect_equal(names(build_sv_table(tsv)), SV_OUT_COLS)
 
-  # And everything sv_display_columns() reads is in that contract, so the display frame
-  # cannot be built from columns the builders don't promise.
+  # And everything sv_display_columns() and svGenesLabel() (the browser's `genes` cell) read is
+  # in that contract, so the display frame cannot be built from columns the builders don't promise.
   expect_true(all(c("svclass", "chrom_a", "pos_a", "chrom_b", "pos_b", "sv_len",
                     "gene_a", "gene_b") %in% SV_OUT_COLS))
 })
@@ -470,16 +470,6 @@ test_that("size_bp falls back to the span when SVLEN is absent", {
   rows = display_rows()[1]
   rows[, sv_len := NA_integer_]
   expect_equal(sv_display_columns(rows)$size_bp, 48915700 - 48303151)
-})
-
-test_that("genes merge for a span and are side-labelled for a junction", {
-  d = sv_display_columns(display_rows())
-  expect_equal(d$genes[1], "RB1, GPC5, PTEN")   # both edges of one span, deduplicated
-  expect_equal(d$genes[2], "CDKN2A")
-  # Which partner carries which gene is the point of a translocation.
-  expect_equal(d$genes[4], "A: BCL2 · B: MYC")
-  expect_equal(d$genes[5], "A: TP53")           # the empty side is omitted, not blank
-  expect_equal(d$genes[6], "")
 })
 
 # --- sv_gene_roles: the SV table's `role` column -------------------------------------------------
