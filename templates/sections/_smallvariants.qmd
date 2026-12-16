@@ -150,8 +150,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
     list(list(targets = actions_idx, title = "", orderable = FALSE, searchable = FALSE,
               className = "row-actions", render = actions_render)),
     if (length(hgvs_idx) > 0) list(list(
-      targets = as.list(hgvs_idx), className = "dt-left snv-hgvs",
-      createdCell = JS("function(td) { if (td.textContent) td.title = td.textContent; }"))),
+      targets = as.list(hgvs_idx), className = "dt-left cell-clip snv-hgvs", createdCell = clip_title)),
     clip_defs,
     list(list(className = "dt-left", targets = "_all")))
 

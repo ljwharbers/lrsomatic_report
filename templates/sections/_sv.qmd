@@ -695,7 +695,9 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
                   "Gene bodies are the panel genes within %s of a breakend — the same test",
                   "that fills the %s column, so a gene is drawn exactly when a visible row",
                   "names it, and a panel carrying no coordinates draws none. Bodies are",
-                  "markers at a minimum visible width, not spans to scale."),
+                  "markers at a minimum visible width, not spans to scale. A gene is named",
+                  "only where its label fits near its marker (genes of a selected row first,",
+                  "then those nearest a breakend); hover an unnamed marker for its gene."),
             length(bnd_res$chroms), bnd_res$n_links,
             if (bnd_res$n_links == 1) "" else "s",
             fmt_bp(SV_PANEL_WINDOW_BND), code("panel_hit"))
