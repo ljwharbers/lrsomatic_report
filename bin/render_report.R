@@ -120,7 +120,7 @@ option_list = list(
   make_option("--pileup-max-reads", type = "character", default = as.character(PILEUP_MAX_READS),
               help = "Reads drawn per sample in a read view; counts always use all reads (default: %default)."),
   make_option("--pileup-max-variants", type = "character", default = as.character(PILEUP_MAX_VARIANTS),
-              help = "Most variants reads are extracted for, most relevant first (default: %default)."),
+              help = "Most variants reads are extracted for: key findings first, then the table from the top (default: %default)."),
   make_option("--pileup-max-mb", type = "character", default = as.character(PILEUP_MAX_MB),
               help = paste("Size budget (MB) of the embedded read views; variants past it keep their",
                            "read counts but no drawing (default: %default).")),
