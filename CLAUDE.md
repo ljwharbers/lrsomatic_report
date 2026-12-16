@@ -356,6 +356,7 @@ node tests/js/test-pileup.js
 node tests/js/test-sv-view.js
 node tests/js/test-full-table.js
 node tests/js/test-sv-panel-hits.js
+node tests/js/test-sv-genes.js
 node tests/js/test-row-details.js
 node tests/js/test-bnd-circos.js
 ```
