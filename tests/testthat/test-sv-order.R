@@ -110,3 +110,58 @@ test_that("a Padfoot score of 0 (not rated) is no score: support decides against
   expect_equal(order_svs_by_pathogenicity(sv)$id,
                c("rated", "unjoined_high_support", "zero_low_support"))
 })
+
+test_that("within a rank, tier 1 then tier 2 SV key findings come first, before the score", {
+  sv = data.table(id = c("plain", "t2", "t1", "joined_b", "t3", "low_t1"),
+                  padfoot_impact = c("HIGH_ONCO", "HIGH_ONCO", "HIGH_ONCO", "HIGH_ONCO", "HIGH_ONCO", NA),
+                  impact = c(NA, NA, NA, NA, NA, "LOW"),
+                  padfoot_score = c(6, 4, 4, 4, 6, NA), support = 5L)
+  findings = data.table(type = c("SV", "SV", "SV", "small variant", "SV"),
+                        tier = c(2L, 1L, 3L, 1L, 1L),
+                        source_id = c("t2, joined_b", "t1", "t3", "plain", "low_t1"))
+  # The finding tier only breaks ties within a rank: low_t1 stays in the LOW rank; tier 3 and
+  # findings of another type do not count
+  expect_equal(order_svs_by_pathogenicity(sv, findings)$id,
+               c("t1", "t2", "joined_b", "plain", "t3", "low_t1"))
+  # The best tier wins when several findings name one id
+  f2 = rbind(findings, data.table(type = "SV", tier = 1L, source_id = "joined_b"))
+  expect_equal(order_svs_by_pathogenicity(sv, f2)$id[1:2], c("t1", "joined_b"))
+})
+
+test_that("no findings (NULL, empty, or without their columns) leave the ladder as it was", {
+  sv = sv_ladder_fixture()
+  ref = c("onco", "pfhigh", "vephigh", "pfmod", "mod", "pflow", "lowv", "none")
+  expect_equal(order_svs_by_pathogenicity(sv, NULL)$id, ref)
+  expect_equal(order_svs_by_pathogenicity(sv, data.table())$id, ref)
+  expect_equal(order_svs_by_pathogenicity(sv, data.table(source_id = "none"))$id, ref)
+  expect_equal(order_svs_by_pathogenicity(sv, data.table(type = "SV", tier = 2L, source_id = NA_character_))$id, ref)
+  expect_length(sv_finding_tiers(NULL), 0L)
+})
+
+test_that("the ladder never reorders or alters its input", {
+  sv = sv_ladder_fixture()
+  before = copy(sv)
+  p = sv_pathogenicity_order(sv)
+  expect_equal(sv$id[p], c("onco", "pfhigh", "vephigh", "pfmod", "mod", "pflow", "lowv", "none"))
+  out = order_svs_by_pathogenicity(sv)
+  expect_identical(sv, before)
+  expect_false(identical(out$id, sv$id))
+})
+
+test_that("sv_display_order() is a permutation of the section table, which keeps its order", {
+  sv = data.table(id = c("d1", "t1", "x1"), svclass = c("DEL", "translocation", "DEL"),
+                  chrom_a = c("chr2", "chr1", "chr1"), pos_a = c(100L, 500L, 50L),
+                  chrom_b = c("chr2", "chr5", "chr1"), pos_b = c(900L, 70L, 800L),
+                  sv_len = NA_real_, gene_a = c("A", "B", NA), gene_b = NA_character_,
+                  impact = c("HIGH", "HIGH", "HIGH"), support = c(3L, 3L, 3L))
+  before = copy(sv)
+  chroms = paste0("chr", c(1:22, "X", "Y"))
+  # Equal rank, score and support: the locus decides (chr1:50, chr1:500, chr2:100)
+  expect_equal(sv$id[sv_display_order(sv, chroms)], c("x1", "t1", "d1"))
+  # ... unless a finding breaks the tie first
+  f = data.table(type = "SV", tier = 2L, source_id = "d1")
+  expect_equal(sv$id[sv_display_order(sv, chroms, f)], c("d1", "x1", "t1"))
+  expect_identical(sv, before)
+  expect_equal(sv_display_order(NULL), integer(0))
+  expect_equal(sv_display_order(sv[0]), integer(0))
+})

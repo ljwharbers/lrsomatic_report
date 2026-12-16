@@ -208,9 +208,12 @@ PILEUP = if (!is.null(params$pileup))
            build_pileups(variant_table, all_panels, OVERVIEW$findings, params$pileup, ctx) else
            pileup_off("off", "not requested")
 
-# Read views of the SVs (R/sv_view.R), ordered by the same key findings. Never stops the render either
+# SV table display order (R/parse_severus.R), after the overview: its tier 1-2 SV findings break ties. Read by _sv.qmd and the SV read views
+SV_ORDER = sv_display_order(SECTION_DATA$sv$table, chromosomes, OVERVIEW$findings)
+
+# Read views of the SVs (R/sv_view.R): key findings first, then SV_ORDER. Never stops the render either
 SVVIEW = if (!is.null(params$sv_views))
-           build_sv_views(SECTION_DATA$sv$table, OVERVIEW$findings, params$sv_views, ctx) else
+           build_sv_views(SECTION_DATA$sv$table, OVERVIEW$findings, params$sv_views, ctx, SV_ORDER) else
            sv_view_off("off", "not requested")
 
 # Genome circos, after the overview: its driver labels are the overview's tier 1-2 findings

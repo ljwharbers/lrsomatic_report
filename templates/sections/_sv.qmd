@@ -93,10 +93,11 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   }
   # Padfoot columns exist only when a Padfoot file was found (R/sections/sv.R)
   sv_padfoot_cols = intersect(PADFOOT_COLS, names(sv_display))
-  # Predicted-pathogenicity row order (R/parse_severus.R), sorted here rather than by a DT `order`.
+  # Predicted-pathogenicity row order (SV_ORDER, setup chunk), applied here rather than by a DT `order`.
   # Display frame only: sv_table (SECTION_DATA$sv$table) keeps its order, so nothing below may
   # index sv_table and sv_display in parallel by row (sv_rescued is sv_table's; see rescue_vals)
-  sv_display = order_svs_by_pathogenicity(sv_display)
+  stopifnot(length(SV_ORDER) == nrow(sv_display))
+  sv_display = sv_display[SV_ORDER]
   # Row buttons (details; the SV read view when sv_view.js defines window.svViewOpenRow): an
   # empty first column whose render draws them (sv-table chunk)
   sv_display[, actions := NA_character_]
