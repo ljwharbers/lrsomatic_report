@@ -316,7 +316,7 @@
              (isNone ? ' data-none="1"' : ' data-tok="' + esc(tok) + '"') +
              (sel && sel.has(tok) ? ' checked' : '') + '>' +
              '<span class="facet__v">' + esc(label) + '</span>' +
-             '<span class="facet__n">' + Number(n).toLocaleString() + '</span>' +
+             '<span class="facet__n">' + Number(n).toLocaleString("en-US") + '</span>' +
              '</label>';
     }).join("");
 
@@ -393,10 +393,10 @@
         var n = arr[w.optIds[j]] || 0;
         if (w.optLast[j] === n) continue;
         w.optLast[j] = n;
-        w.numNodes[j].textContent = n.toLocaleString();
+        w.numNodes[j].textContent = n.toLocaleString("en-US");
         // The baseline count moves into the tooltip
-        w.optNodes[j].title = w.optLabel[j] + " — " + n.toLocaleString() + " of " +
-                              w.optBase[j].toLocaleString() + " rows";
+        w.optNodes[j].title = w.optLabel[j] + " — " + n.toLocaleString("en-US") + " of " +
+                              w.optBase[j].toLocaleString("en-US") + " rows";
         w.optNodes[j].classList.toggle("facet__opt--empty", n === 0);
       }
     }
