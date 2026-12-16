@@ -26,7 +26,9 @@ function args(argv) {
 // Top-level rules of a stylesheet: [selector, body]. @-blocks (dark mode, print) are skipped whole;
 // a rule with nested braces (SCSS) is skipped too
 function topRules(css) {
-  css = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[;{}\s])\/\/[^\n]*/g, "$1");
+  // A declaration holding SCSS interpolation (#{$x}) has no value here: dropped, so a var() fallback wins; a selector's is blanked
+  css = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[;{}\s])\/\/[^\n]*/g, "$1")
+           .replace(/[\w-]+\s*:[^;{}]*(?:#\{[^{}]*\}[^;{}]*)+;?/g, "").replace(/#\{[^{}]*\}/g, "#");
   var out = [], i = 0, n = css.length;
   while (i < n) {
     var open = css.indexOf("{", i);
@@ -40,8 +42,10 @@ function topRules(css) {
   return out;
 }
 
-// The .svv rules with every var() resolved against the light-theme custom properties
-function resolveCss(css) {
+// The rules whose selector matches `select` (default: the .svv rules) with every var() resolved
+// against the light-theme custom properties
+function resolveCss(css, select) {
+  select = select || /\.svv/;
   var rules = topRules(css), vars = {};
   rules.forEach(function (r) {
     r[1].split(";").forEach(function (d) {
@@ -54,7 +58,7 @@ function resolveCss(css) {
       s = s.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g, function (_, name, fb) { return vars[name] || fb || "currentColor"; });
     return s;
   };
-  return rules.filter(function (r) { return /\.svv/.test(r[0]) && !/:hover|#|\[/.test(r[0]) && !/--[\w-]+\s*:/.test(r[1]); })
+  return rules.filter(function (r) { return select.test(r[0]) && !/:hover|#|\[/.test(r[0]) && !/--[\w-]+\s*:/.test(r[1]); })
               .map(function (r) { return r[0] + "{" + sub(r[1].replace(/\/\/.*$/gm, "").replace(/\s+/g, " ").trim()) + "}"; })
               .join("\n");
 }
@@ -129,4 +133,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { topRules: topRules, resolveCss: resolveCss };
+module.exports = { topRules: topRules, resolveCss: resolveCss, reportCss: reportCss };
