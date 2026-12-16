@@ -26,8 +26,7 @@ function args(argv) {
 // Top-level rules of a stylesheet: [selector, body]. @-blocks (dark mode, print) are skipped whole;
 // a rule with nested braces (SCSS) is skipped too
 function topRules(css) {
-  // SCSS interpolation (#{$x}) has braces but is not a block. A declaration holding one has no CSS value
-  // here, so it is dropped (a placeholder would beat a var() fallback); what is left (a selector) is blanked
+  // A declaration holding SCSS interpolation (#{$x}) has no value here: dropped, so a var() fallback wins; a selector's is blanked
   css = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[;{}\s])\/\/[^\n]*/g, "$1")
            .replace(/[\w-]+\s*:[^;{}]*(?:#\{[^{}]*\}[^;{}]*)+;?/g, "").replace(/#\{[^{}]*\}/g, "#");
   var out = [], i = 0, n = css.length;

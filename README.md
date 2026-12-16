@@ -678,10 +678,11 @@ panel under the figure, drawn in the browser from data embedded in the report.
 
 - **Click a chromosome** on the ring (anywhere on its sector, from the copy-number ring out to its
   name) to show the whole chromosome. On a touch screen a tap does the same; touch scrolls and
-  pinches the page as usual, and dragging is left to a mouse or pen.
-- **Drag along a sector** (mouse or pen) to open just that range: a press that moves less than
+  pinches the page as usual, and dragging is left to a mouse (a pen may scroll the page instead,
+  depending on the browser; the zoom buttons work everywhere).
+- **Drag along a sector** with a mouse to open just that range: a press that moves less than
   4 px is a click. The chosen range is outlined on the ring for as long as the panel is open.
-- **Drag across the panel's tracks** (mouse or pen) to zoom into the dragged range.
+- **Drag across the panel's tracks** with a mouse to zoom into the dragged range.
 - **Buttons:** *previous* / *next* chromosome, *zoom in* and *zoom out* (×2 around the centre),
   *whole chromosome*, *close*. The narrowest view is **10 kb**.
 - A stub naming another chromosome (and an arc whose other end is out of view) is clickable, and

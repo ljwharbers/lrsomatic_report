@@ -92,9 +92,7 @@
     return null;
   }
 
-  // A point of the ring overlay, in SVG user units, as {index, chrom, pos}: the sector under it inside the band
-  // (null in a gap, the centre or outside), or, while a drag holds sector `lock`, the position in that sector
-  // at the point's angle, clamped to its ends wherever the pointer has wandered
+  // An overlay point (SVG units) as {index, chrom, pos}: the sector under it in the band, or, with `lock`, clamped into that sector
   function ringPoint(geom, sectors, x, y, lock) {
     if (lock === undefined || lock === null) {
       var hit = sectorAt(geom, sectors, x, y);
@@ -551,8 +549,7 @@
 
   function dragging(on) { document.documentElement.classList.toggle("gz-dragging", !!on); }
 
-  // One drag at a time, keyed on its pointer. A touch is always a tap on the whole chromosome (the page keeps
-  // its scrolling); a mouse or pen press opens the chromosome, a drag along the ring opens the dragged range
+  // One drag at a time, keyed on its pointer; a touch is only ever a tap on the whole chromosome
   var drag = null;
   hits.addEventListener("pointerdown", function (ev) {
     var target = ev.target && ev.target.closest ? ev.target.closest(".circos-zoom-hit") : null;
@@ -763,8 +760,7 @@
     if (i >= 0 && typeof hitPaths[i].focus === "function") hitPaths[i].focus();
   }
 
-  // Drag across the linear panel to zoom into the dragged range: mouse and pen (a touch scrolls; the zoom
-  // buttons cover it), one pointer at a time
+  // Drag across the panel to zoom into the range: mouse and pen only (touch scrolls; the zoom buttons cover it)
   var brush = null;
   function endBrush(commit) {
     var b = brush;

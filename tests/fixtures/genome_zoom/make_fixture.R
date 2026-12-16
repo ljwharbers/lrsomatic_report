@@ -1,12 +1,6 @@
-# The genome zoom's R <-> JS fixture: genome_zoom_json() on the small input below, as blob.json, and
-# its pileup_blob() compression, as blob_r.b64. tests/js/test-genome-zoom.js draws it;
-# test-genome-zoom.R asserts genome_zoom_json() still writes it byte for byte. Regenerate, from the
-# repository root, with
-#   Rscript tests/fixtures/genome_zoom/make_fixture.R
-# Three chromosomes: chr1 carries every track (an over-ceiling CN segment with one haplotype unknown,
-# SVs of all four types, one off the end, two same-chromosome junctions, a stub to chr2 and one to the
-# unplotted chr9, genes on one list, on both and on none); chr2 a little; chr3 nothing but a band.
+# blob.json / blob_r.b64 for tests/js/test-genome-zoom.js, from the input below; from the repo root: Rscript tests/fixtures/genome_zoom/make_fixture.R
 
+# chr1 has every track (CN over the ceiling, all SV types, arcs, stubs to chr2 and unplotted chr9), chr2 a little, chr3 nothing
 genome_zoom_fixture = function() {
   sectors = data.table(chrom = c("chr1", "chr2", "chr3"), start_deg = c(450, 300, 200),
                        end_deg = c(310, 210, 100), x0 = 0, x1 = c(2e6, 1e6, 5e5))

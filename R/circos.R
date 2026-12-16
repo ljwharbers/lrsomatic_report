@@ -320,21 +320,25 @@ draw_circos = function(snv_data = NULL,
   # Geometry in device units = SVG user units (svglite). Track 1 is the chromosome-name track
   # circos.initializeWithIdeogram() made, the outermost one
   anchors = NULL; geometry = NULL; sectors = NULL
-  if (ext == "svg") {
+  dev_x = function(v) grconvertX(v, "user", "device")
+  dev_y = function(v) grconvertY(v, "user", "device")
+  # Without labels only the zoom reads this, so a failure there costs the zoom, not the circos
+  base = if (ext == "svg") tryCatch({
     secs = get.all.sector.index()
-    s1 = secs[1]
-    r_names = get.cell.meta.data("cell.top.radius", sector.index = s1, track.index = 1)
-    dev_x = function(v) grconvertX(v, "user", "device")
-    dev_y = function(v) grconvertY(v, "user", "device")
+    r_names = get.cell.meta.data("cell.top.radius", sector.index = secs[1], track.index = 1)
     cx = dev_x(0); cy = dev_y(0)
     unit = dev_x(1) - cx
-    r_anchor = (r_names + 0.015) * unit
     sz = dev.size("in") * 72
-    geometry = list(width = round(sz[1], 2), height = round(sz[2], 2),
-                    cx = round(cx, 2), cy = round(cy, 2),
-                    r_anchor = round(r_anchor, 2),
-                    r_label  = round((r_names + 0.07) * unit, 2),
-                    r_max    = round(canvas * unit, 2))
+    list(secs = secs, r_names = r_names, unit = unit, r_anchor = (r_names + 0.015) * unit,
+         geometry = list(width = round(sz[1], 2), height = round(sz[2], 2),
+                         cx = round(cx, 2), cy = round(cy, 2),
+                         r_anchor = round((r_names + 0.015) * unit, 2),
+                         r_label  = round((r_names + 0.07) * unit, 2),
+                         r_max    = round(canvas * unit, 2)))
+  }, error = function(e) if (is.null(lab)) NULL else stop(e)) else NULL
+  if (!is.null(base)) {
+    secs = base$secs; s1 = secs[1]; r_names = base$r_names; unit = base$unit; r_anchor = base$r_anchor
+    geometry = base$geometry
     # The zoom's hit band and sectors: a failure here costs the zoom (no sectors), never the circos
     zoom = tryCatch({
       meta = function(k, s) get.cell.meta.data(k, sector.index = s, track.index = 1)

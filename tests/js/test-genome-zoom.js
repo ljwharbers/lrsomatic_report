@@ -1,8 +1,6 @@
 // node tests/js/test-genome-zoom.js
 // The genome circos zoom's pure half (assets/js/genome_zoom.js) and its PNG tool's CSS.
-// blob.json is genome_zoom_json() on the documented input in tests/fixtures/genome_zoom/make_fixture.R (R output,
-// not a hand-written copy; test-genome-zoom.R pins it byte for byte), blob_r.b64 its pileup_blob(). Regenerate with
-//   Rscript tests/fixtures/genome_zoom/make_fixture.R
+// blob.json / blob_r.b64 are R output (pinned by test-genome-zoom.R); regenerate: Rscript tests/fixtures/genome_zoom/make_fixture.R
 "use strict";
 var assert = require("assert"), fs = require("fs"), path = require("path"), zlib = require("zlib");
 var root = path.join(__dirname, "..", "..");

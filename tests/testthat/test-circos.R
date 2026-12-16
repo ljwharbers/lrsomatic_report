@@ -130,14 +130,12 @@ test_that("draw_circos r_inner / r_outer bound the copy-number and chromosome-na
     xy = matrix(as.numeric(unlist(strsplit(pts, "[ ,]+"))), ncol = 2, byrow = TRUE)
     sqrt((xy[, 1] - g$cx)^2 + (xy[, 2] - g$cy)^2)
   }
-  # Track backgrounds are the polygons filled with the track surface colour; the copy-number track is the
-  # innermost, so its bottom edge is the nearest any of them comes to the centre
+  # Track backgrounds are the polygons in the track surface colour; the innermost, copy number, comes nearest the centre
   bg = regmatches(svg, gregexpr("<polygon points='[^']+'[^>]*fill: #FBFAF6", svg, ignore.case = TRUE))[[1]]
   expect_gt(length(bg), 0)
   r_bg = unlist(lapply(sub("<polygon points='([^']+)'.*", "\\1", bg), radii))
   expect_equal(min(r_bg), g$r_inner, tolerance = 0.5 / g$r_inner)
-  # The chromosome names sit in the outermost track, r_outer its top: a name turned to read upright on the
-  # lower half is anchored on that edge
+  # The names sit in the outermost track, r_outer its top (a name upright on the lower half is anchored on that edge)
   nm = regmatches(svg, gregexpr("translate\\([0-9.]+,[0-9.]+\\)[^>]*>[0-9XY]+</text>", svg))[[1]]
   r_nm = radii(sub("translate\\(([0-9.]+,[0-9.]+)\\).*", "\\1", nm))
   expect_length(r_nm, length(chroms))
@@ -168,4 +166,14 @@ test_that("a failure reading the zoom's sectors costs the zoom, not the circos",
   expect_null(res$geometry$r_outer)
   expect_equal(res$anchors$gene, "MID2")
   expect_true(is.numeric(res$geometry$r_anchor))
+  # Without labels the base geometry is the zoom's alone: its failure leaves the SVG, with no geometry
+  assign("get.cell.meta.data", function(name, ...) {
+    if (name == "cell.top.radius") stop("no such track")
+    circlize::get.cell.meta.data(name, ...)
+  }, envir = globalenv())
+  out0 = tempfile(fileext = ".svg")
+  res0 = draw_circos(cytobands = cyto, chrom_lengths = lens, chromosomes = c("chr1", "chr2"), output_path = out0)
+  expect_true(file.exists(out0) && file.size(out0) > 0)
+  expect_null(res0$sectors)
+  expect_null(res0$geometry)
 })
