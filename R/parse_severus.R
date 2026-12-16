@@ -62,8 +62,7 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
 # One INFO sub-field per record, NA where absent: vcf_info_val() in R/utils.R
 .info_val = function(info_vec, key) vcf_info_val(info_vec, key)
 
-# Partner locus from ALT bracket notation (all four forms, with or without "chr"); NA for a single breakend.
-# The position follows the LAST colon: contig names may hold colons (HLA-A*01:01:01:01)
+# Partner locus from ALT bracket notation (all four forms, with or without "chr"; the position follows the LAST colon, as HLA-A*01:01:01:01 holds colons); NA for a single breakend
 .bnd_partner = function(alt) {
   pat = "^.*?[\\[\\]]([^\\[\\]]+):([0-9]+)[\\[\\]].*$"
   has = grepl(pat, alt, perl = TRUE)
@@ -370,8 +369,7 @@ build_sv_table_from_vep = function(records, vep_sv_vcf) {
   # Key choice is made once for the whole table, not per side
   use_id = !is.null(by_id) && any(c(sv$id, sv$id_b) %in% by_id$id)
 
-  # The locus fallback reads the PASS-only, one-record-per-locus parse: per-ID records at one
-  # locus would merge distinct SVs' genes
+  # The locus fallback keeps the default per-allele parse: per-ID records at one locus would merge distinct SVs' genes
   by_locus = NULL
   if (!use_id) {
     loc = parse_vep_vcf(vep_sv_vcf)

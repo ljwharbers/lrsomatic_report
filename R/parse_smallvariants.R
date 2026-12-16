@@ -273,8 +273,7 @@ parse_vep_text = function(vep_file) {
 }
 
 # Parse a VCF with VEP CSQ annotation; same column contract as parse_vep_text()
-# `sv = TRUE` (build_sv_table_from_vep()): every FILTER is kept and records are collapsed per ID,
-# because two symbolic SVs share CHROM/POS/REF/ALT and the SV table already chose its records
+# `sv = TRUE` (build_sv_table_from_vep()): every FILTER kept, collapsed per ID, as two symbolic SVs can share CHROM/POS/REF/ALT
 parse_vep_vcf = function(vep_file, sv = FALSE) {
   if (is.null(vep_file) || !file.exists(vep_file)) return(NULL)
 

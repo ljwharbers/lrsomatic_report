@@ -200,8 +200,7 @@ test_that("the annotation join is keyed on record ID, not locus", {
 })
 
 test_that("two symbolic SVs at one position keep their own annotation", {
-  # Same CHROM/POS/REF/ALT, different IDs: collapsing them as one variant left the second
-  # ID with no annotation record at all
+  # Same CHROM/POS/REF/ALT, different IDs: collapsed as one variant, the second ID had no annotation
   sv = write_severus_vcf(c(
     rec("chr14", 106332593L, "severus_DEL1810", "<DEL>", "SVTYPE=DEL;END=106332924;SVLEN=331"),
     rec("chr14", 106332593L, "severus_DEL1811", "<DEL>", "SVTYPE=DEL;END=106334119;SVLEN=1526")))
