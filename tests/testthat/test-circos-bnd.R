@@ -93,6 +93,19 @@ test_that("bnd_panel_genes upper-cases a mixed-case panel gene, as the panel_hit
                "C11ORF95")
 })
 
+test_that("bnd_circos_script cannot be broken out of by hostile ids or genes", {
+  chroms = chroms_hg38()
+  sv = sv_fixture()
+  sv[1, id := "a</script><script>alert(1)//\\\n"]
+  bl = bnd_links(sv, chroms)
+  genes = data.table(chrom = "chr8", start = 127735434L, end = 127742951L,
+                     gene = "X</SCRIPT>\u2028", panels = "p\\")
+  s = bnd_circos_script(bnd_circos_data(bl, genes, cyto_hg38(), lens_hg38(), chroms))
+  body = sub("^<script>", "", sub("</script>$", "", s))
+  expect_false(grepl("</script", body, ignore.case = TRUE))
+  expect_false(grepl("[\n\r\u2028]", body))
+})
+
 test_that("bnd_panel_genes returns nothing for a symbol-only panel", {
   symbol_only = list(custom = list(has_coords = FALSE, genes = c("MYC", "BCL2")))
   bl = bnd_links(sv_fixture(), chroms_hg38())
