@@ -443,10 +443,11 @@ allele_fraction = function(field, fields) {
   }
   if ("AD" %in% fields) {
     ad = strsplit(field("AD"), ",", fixed = TRUE)
+    # The first ALT over every allele's depth: on a multi-allelic record ref + first ALT is not the depth
     return(vapply(ad, function(x) {
       n = suppressWarnings(as.numeric(x))
-      if (length(n) < 2L || anyNA(n[1:2]) || sum(n[1:2]) == 0) return(NA_real_)
-      n[2] / sum(n[1:2])
+      if (length(n) < 2L || anyNA(n) || sum(n) == 0) return(NA_real_)
+      n[2] / sum(n)
     }, numeric(1)))
   }
   rep(NA_real_, length(field("GT")))

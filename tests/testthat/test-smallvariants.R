@@ -209,6 +209,15 @@ test_that("vcf_info_caller reads the CALLER key only, wherever it sits in INFO",
   expect_false(has_caller_header('##INFO=<ID=CALLERS,Number=.,Type=String,Description="x">'))
 })
 
+test_that("the AD fallback divides by every allele's depth", {
+  rec = function(alt, s) list(fixed = c("chr1", "100", ".", "A", alt, ".", "PASS", "."), samples = s)
+  v = parse_caller_vcf(write_vcf("GT:DP:AD", "TUM", list(
+    rec("G",   "0/1:40:30,10"),
+    rec("C,G", "1/2:20:10,5,5"),
+    rec("G",   "0/1:40:.,10"))))
+  expect_equal(v$vaf, c(0.25, 0.25, NA))
+})
+
 # --- VEP plugin annotations --------------------------------------------------
 
 # A CSQ VCF with the given Format fields, one entry per record, plus optional header lines
