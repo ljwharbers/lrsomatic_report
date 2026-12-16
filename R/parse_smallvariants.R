@@ -412,6 +412,15 @@ parse_vep_vcf = function(vep_file) {
   out
 }
 
+# Sample names that read as the normal: a name starting with normal/blood/germline/ref, or a whole `_`/`-`/`.`-delimited token naming one (P1_normal, P1-blood2), so `abnormal` or `prefix` do not count
+looks_like_normal = function(samples) {
+  words = "normal|blood|germline|ref|reference"
+  prefix = grepl("^(normal|blood|germline|ref)", samples, ignore.case = TRUE)
+  token = vapply(strsplit(tolower(samples), "[_.-]+"), function(t)
+    any(grepl(paste0("^(", words, ")[0-9]*$"), t)), logical(1))
+  prefix | token
+}
+
 # Pick the sample column: one is unambiguous; else the report's sample, then the first non-normal; the first column is a flagged guess
 pick_sample_column = function(samples, sample_id = NULL, vcf_file = "") {
   if (length(samples) == 1L) return(1L)
@@ -420,7 +429,7 @@ pick_sample_column = function(samples, sample_id = NULL, vcf_file = "") {
     i = match(sample_id, samples)
     if (!is.na(i)) return(i)
   }
-  not_normal = which(!grepl("^(normal|blood|germline|ref)", samples, ignore.case = TRUE))
+  not_normal = which(!looks_like_normal(samples))
   if (length(not_normal) > 0) {
     if (length(not_normal) > 1L || is.null(sample_id))
       warning("VCF '", vcf_file, "' has samples [", paste(samples, collapse = ", "),

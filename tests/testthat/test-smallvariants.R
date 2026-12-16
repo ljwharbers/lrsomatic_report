@@ -218,6 +218,32 @@ test_that("the AD fallback divides by every allele's depth", {
   expect_equal(v$vaf, c(0.25, 0.25, NA))
 })
 
+test_that("a normal is spotted by a name token anywhere, not just a prefix", {
+  pick = function(s, id = NULL) suppressWarnings(pick_sample_column(s, id))
+  expect_equal(pick(c("P1_normal", "P1_tumor"), "P1"), 2L)
+  expect_equal(pick(c("P1-Blood2", "P1-T"), "P1"), 2L)
+  expect_equal(pick(c("P1.germline", "P1.tumour"), "P1"), 2L)
+  expect_equal(pick(c("P1_REF", "P1_T"), "P1"), 2L)
+  expect_equal(pick(c("NORMAL", "TUMOR")), 2L)
+  expect_equal(pick(c("reference", "sample")), 2L)
+  # A word merely containing one is not one: abnormal, prefix, bloodless
+  expect_equal(pick(c("P1_abnormal", "P1_normal"), "P1"), 1L)
+  expect_equal(pick(c("prefix_A", "ref_B")), 1L)
+  expect_equal(pick(c("T_bloodless", "N_blood")), 1L)
+  # The report's own sample wins even when its name has a normal-looking token
+  expect_equal(pick(c("P1_tumor", "P1_ref"), "P1_ref"), 2L)
+  # Guessing is still flagged: two tumour-looking samples and no exact name
+  expect_warning(pick_sample_column(c("P1_normal", "P1_a", "P1_b"), "P1"), "reading 'P1_a'")
+  expect_warning(pick_sample_column(c("P1_normal", "P1_blood"), "P1"), "none looks like a tumour")
+  expect_silent(pick_sample_column(c("P1_normal", "P1_tumor"), "P1"))
+})
+
+test_that("vaf_provenance names the sample a token-matched normal leaves", {
+  f = write_vcf("GT:DP:AF", c("P1_normal", "P1_tumor"), list(snv_rec("0/0:60:0.01", "0/1:50:0.44")))
+  expect_equal(vaf_provenance(f, sample_id = "P1")$sample, "P1_tumor")
+  expect_equal(parse_caller_vcf(f, sample_id = "P1")$vaf, 0.44)
+})
+
 # --- VEP plugin annotations --------------------------------------------------
 
 # A CSQ VCF with the given Format fields, one entry per record, plus optional header lines
