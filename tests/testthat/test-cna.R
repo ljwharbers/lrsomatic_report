@@ -593,16 +593,76 @@ test_that("the gene calls carry the length and lowest confidence of the segments
 test_that("a masked segment also masks Wakhan's per-gene file over it", {
   d = make_sample_dir("staged", ascat = FALSE, savana = FALSE)
   write_staged_profile(d, c("chr1\t0\t999999\t13\t1\t0.9\t13\t1\t0.9",
+                            "chr2\t0\t29999\t40\t3\t0.2\t40\t3\t0.9",
                             "chr5\t0\t999999\t0\t0\t0.9\t0\t0\t0.9"))
   gf = file.path(d, "wakhan", "solution_rank_1", "genes", "genes_copynumber_states.bed")
   unlink(gf)
   writeLines(c("#chr\tstart\tend\tgene\tactual_coverage_hp1\tactual_coverage_hp2\tadjusted_coverage_hp1\tadjusted_coverage_hp2\thp1_state\thp2_state",
                "chr5\t100\t200\tZEROGENE\t0\t0\t0\t0\t0\t0",
-               "chr1\t100\t200\tFINE\t13\t13\t13\t13\t1\t1"), gf)
-  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(panels = list(p = fake_panel(c("ZEROGENE", "FINE")))))
+               "chr1\t100\t200\tFINE\t13\t13\t13\t13\t1\t1",
+               "chr2\t100\t200\tAMPG\t40\t40\t40\t40\t3\t3"), gf)
+  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(panels = list(p = fake_panel(c("ZEROGENE", "FINE", "AMPG")))))
   g = x$genes; setkey(g, gene)
   expect_true(is.na(g["ZEROGENE"]$call)); expect_equal(g["ZEROGENE"]$n_segments, 0L)
   expect_equal(g["FINE"]$call, "neutral")
+  # A gene-file row takes length and confidence from the profile segment under it, not NA
+  expect_equal(g["FINE"]$call_conf, 0.9); expect_equal(g["FINE"]$call_seg_bp, 1e6)
+  expect_equal(g["AMPG"]$call, "amplification")
+  expect_equal(g["AMPG"]$call_conf, 0.2); expect_equal(g["AMPG"]$call_seg_bp, 30000)
+  kf = kf_cna_rows(x, data.table(gene = character(), role = character()), "hg38")
+  expect_equal(kf[gene == "AMPG"]$tier, 3L)
+  expect_match(kf[gene == "AMPG"]$evidence, "confidence 0.2", fixed = TRUE)
+})
+
+test_that("near purity 1 a state-0 segment keeps a floor of residual reads (CNA_HD_MIN_FRACTION)", {
+  s = seg_dt(paste0("chr", 1:4), rep(1, 4), rep(1e6, 4), c(1, 0, 0, 0), c(1, 0, 0, 0))
+  s[, `:=`(cov_a = c(25, 0.5, 20, 0), cov_b = c(25, 0.5, 20, 0))]
+  m = cna_coverage_mask(s, purity = 1, ploidy = 3)
+  expect_true(m$applied)
+  expect_equal(m$mask, c(NA, NA, "coverage", "zero coverage"))   # 1x of a median 50 stays; 40x does not
+  expect_equal(cna_coverage_mask(s, purity = 1, ploidy = 3, sex = "male")$mask[2], NA_character_)
+  # Through cna_parse: a purity-1 solution, a gene on 1x state 0 is still a homozygous deletion
+  d = make_sample_dir("staged", ascat = FALSE, savana = FALSE)
+  write_staged_profile(d, c("chr1\t0\t4999999\t25\t1\t0.9\t25\t1\t0.9",
+                            "chr2\t0\t999999\t0.5\t0\t0.9\t0.5\t0\t0.9",
+                            "chr3\t0\t999999\t20\t0\t0.9\t20\t0\t0.9"))
+  sol = file.path(d, "wakhan", "solutions_ranks.tsv"); unlink(sol)
+  writeLines(c("repository_name\tdna_purity\tcell_purity\tploidy\tconfidence\tsolution_rank",
+               "solution_3_1.0_0.9\t1.0\t1.0\t3\t0.9\t1"), sol)
+  p = list(p = fake_panel(c("RESID", "NEARMED"), c("chr2", "chr3"), c(100, 100), c(200, 200), c("RESID", "NEARMED")))
+  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx(panels = p))
+  g = x$genes; setkey(g, gene)
+  expect_equal(x$purity, 1)
+  expect_equal(g["RESID"]$call, "homozygous deletion")
+  expect_true(is.na(g["NEARMED"]$call))
+})
+
+test_that("the masking note says nothing ran when the profile has no coverage columns", {
+  wk = list(n_zero_coverage = 0L, n_coverage_masked = 0L, purity = 0.5, ploidy = 2,
+            coverage_check = list(applied = FALSE, reason = "no Wakhan coverage columns", median = NA_real_))
+  t = cna_mask_note(wk)
+  expect_false(grepl("0 Wakhan segments", t, fixed = TRUE))
+  expect_match(t, "Neither coverage rule could be applied")
+  wk$coverage_check = list(applied = FALSE, reason = "no purity", median = 30)
+  wk$n_zero_coverage = 3L
+  t = cna_mask_note(wk)
+  expect_match(t, "^3 Wakhan segments with no reads")
+  expect_match(t, "not applied (no purity)", fixed = TRUE)
+  wk$coverage_check = list(applied = TRUE, reason = NA_character_, median = 30)
+  wk$n_coverage_masked = 1L
+  t = cna_mask_note(wk, male = TRUE)
+  expect_match(t, "1 segment at state 0 has more than 1.5×", fixed = TRUE)
+  expect_match(t, "at least 10% of that median", fixed = TRUE)
+  expect_match(t, "half that on chrX/chrY", fixed = TRUE)
+})
+
+test_that("integer_profile.bed coverage columns are resolved by name, not fixed", {
+  d = cna_tempdir("ipcols")
+  f = file.path(d, "integer_profile.bed")
+  writeLines(c("#chr\tstart\tend\tHP1_Coverage\thp1_copynumber_state\thp1_confidence\tcoverage_hp2\thp2_copynumber_state\thp2_confidence",
+               "chr1\t0\t999\t12.5\t1\t0.9\t11\t1\t0.9"), f)
+  s = parse_wakhan_integer_profile(f)
+  expect_equal(s$cov_a, 12.5); expect_equal(s$cov_b, 11)
 })
 
 test_that("the profile used is named by its rank, and its purity is the one listed", {

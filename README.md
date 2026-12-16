@@ -223,7 +223,7 @@ From the gene-level calls of the copy-number section:
 | 1 | Amplification — not listed at all for a tumour suppressor |
 | 1 | Homozygous or deep deletion — tier 2 for an oncogene |
 | 3 | Either call in a **pseudoautosomal region** (reads from the chrX and chrY copies map to one of them, so a PAR gene can read CN 0 with nothing deleted) or at an **IG/TR locus** (physiologically rearranged and deleted in lymphocytes) |
-| 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. ASCAT segments have no confidence and are judged on length only |
+| 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. A gene placed by Wakhan's per-gene file is judged on the profile segments under it. ASCAT segments have no confidence and are judged on length only |
 
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
 Tier 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
@@ -254,20 +254,25 @@ segments only reads **no segment**, never a homozygous deletion:
 - **State 0 with more coverage than a deletion can leave.** At purity *p* and ploidy *P*, a clonal
   homozygous deletion keeps only the normal cells' reads: 2(1 − *p*) / (*p* × *P* + 2(1 − *p*)) of
   the autosomal median total coverage (HP1 + HP2, length-weighted, over segments with reads), half
-  that on chrX/chrY in a male. A state-0 segment whose total coverage is more than **1.5×** that is
-  masked. At purity 1 the expected coverage is 0, so every covered state-0 segment is masked. The
-  check needs Wakhan's coverage columns, a purity, a ploidy and an autosomal median; without any of
-  them it is not applied, state-0 segments are called as before, and the footnote under the
-  gene-level table says so.
+  that on chrX/chrY in a male. A state-0 segment is masked when its total coverage is more than
+  **1.5×** that **and** more than **10 %** of the median. The 10 % floor keeps a real deletion's
+  few residual (mismapped) reads from masking it where the expected coverage is near 0, at purity
+  close to 1. The check needs Wakhan's coverage columns, a purity, a ploidy and an autosomal median;
+  without any of them it is not applied, state-0 segments are called as before, and the footnote
+  under the gene-level table says so. Without coverage columns neither rule can run, and the
+  footnote says that instead of counting zero segments without reads.
 
 The footnote also counts the segments masked each way. The 1.5× tolerance comes from the twelve
 COLO829 / CCS15 / HG008 cell-line runs (ONT and PacBio, paired and tumour-only): the CDKN2A/B
 deletion of CCS15 sits at 0.3–1.1× the expected coverage in all four of its runs, and state-0
 segments with plainly too much coverage sit higher — a 21 Mb chr4 "deletion" at 69 % of the median
-(1.7×), the CT47A tandem array on chrX (1.9×), a chrY pericentromeric segment (4.5×). The cut is not
-clean: the highest state-0 segment kept is at 1.48× and the lowest masked at 1.55×, and segments
-of unknown truth fall on both sides. It cannot help on a low-purity solution, where a deletion and a
-single-copy loss leave similar coverage.
+(1.7×), and HG008 segments at 18–59 % of the median (5.9–8.8×). The cut is not clean: among
+segments above the floor the highest kept is at 1.48× and the lowest masked at 1.55×, and segments
+of unknown truth fall on both sides. The 10 % floor lets three small segments of the two
+near-purity-1 COLO829 runs stay state 0 (the CT47A tandem array on chrX at 2–7 % of the median, a
+chrY pericentromeric segment at 5 %); none overlaps a listed gene, and no floor low enough to mask
+them would leave room for residual reads. It cannot help on a low-purity solution, where a deletion
+and a single-copy loss leave similar coverage.
 
 **Purity disagreement warning.** Only each caller's top solution is compared — Wakhan's rank used
 for the segments, normally rank 1 (`solutions_ranks.tsv`, cell purity), ASCAT's fit (`purityploidy.txt`) and SAVANA's rank 1
@@ -497,7 +502,7 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   `bed_output/` HP-pair layout: from `integer_profile.bed` it was always read as CN 0, which called
 >   NBEAP1, NOTCH2 and other pericentromeric genes homozygously deleted in every paired run. A
 >   state-0 segment with more than 1.5× the coverage a clonal deletion leaves at the solution's
->   purity and ploidy is masked too. An amplification or deletion key finding on segments shorter
+>   purity and ploidy, and more than 10 % of the median, is masked too. An amplification or deletion key finding on segments shorter
 >   than 50 kb or below Wakhan confidence 0.4 is tier 3. The gene-level footnote counts the masked
 >   segments and names the Wakhan rank used. See [Copy-number calls](#copy-number-calls).
 > - The small-variant and SV tables open **sorted by predicted pathogenicity** (see

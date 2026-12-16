@@ -155,25 +155,7 @@ seg_txt = if (!is.null(wk))
          " haplotype-resolved segments with copy number",
          if (rank1_unused) "; rank 1 had no readable profile" else "", ")") else
   paste0("ASCAT segments_raw.txt (", fmt_int(nrow(cna$segments)), " allele-specific segments; Wakhan profile not found)")
-# Which Wakhan segments were masked (cna_coverage_mask(), R/sections/cna.R) and whether the
-# coverage test could run
-mask_txt = if (!is.null(wk)) {
-  cc = wk$coverage_check
-  n0 = wk$n_zero_coverage; nc = wk$n_coverage_masked
-  zero = paste0(n0, " Wakhan segment", if (n0 == 1) "" else "s",
-                " with no reads on either haplotype ", if (n0 == 1) "is" else "are",
-                " no data, not copy number 0, whether or not over a centromere or other reference gap. ")
-  cov = if (isTRUE(cc$applied))
-    paste0(nc, " segment", if (nc == 1) "" else "s", " at state 0 ", if (nc == 1) "has" else "have",
-           " more than ", CNA_HD_COVERAGE_TOLERANCE, "× the coverage a clonal homozygous deletion leaves at purity ",
-           cna_fmt(wk$purity), " and ploidy ", cna_fmt(wk$ploidy), " — ",
-           cna_fmt(100 * cna_hd_expected_fraction("chr1", wk$purity, wk$ploidy), 2), "% of the autosomal median total coverage (",
-           cna_fmt(cc$median), "×)", if (male) ", half that on chrX/chrY" else "",
-           " — and ", if (nc == 1) "is" else "are", " not called a deletion. ") else
-    paste0("The coverage check of state-0 segments was not applied (", cc$reason,
-           "): they are called on Wakhan's state alone. ")
-  paste0(zero, cov, "A gene on masked segments only reads “no segment”.")
-} else if (identical(cna$source, "ascat"))
+mask_txt = if (!is.null(wk)) cna_mask_note(wk, male) else if (identical(cna$source, "ascat"))
   "The coverage check of state-0 segments was not applied (ASCAT segments carry no coverage): a homozygous deletion is called on ASCAT's copy number alone."
 n_wg = nrow(cna$wakhan_genes)
 table_details(
