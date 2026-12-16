@@ -130,7 +130,8 @@ if (nrow(ss_all) > 0) {
                         list(extend = "csv",  exportOptions = list(orthogonal = "export"))),
       scrollX    = TRUE,
       pageLength = 23,
-      columnDefs = list(list(className = "dt-left", targets = "_all"))
+      # An "export" request gets a null cell back as is, which the CSV would print as "null"
+      columnDefs = list(list(className = "dt-left", targets = "_all", defaultContent = ""))
     )
   ), c("start", "end"))
 } else {
