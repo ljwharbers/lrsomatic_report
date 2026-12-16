@@ -308,7 +308,7 @@ install.packages(c("data.table", "dplyr", "DT", "htmltools", "optparse",
 
 `R.utils` is never called directly; `data.table::fread()` needs it for gzipped input.
 `svglite` (`R/utils.R`, `R/circos.R`), `base64enc` (`R/utils.R`, `R/parse_smallvariants.R`,
-`R/pileup.R`, `templates/sections/_circos.qmd`) and `knitr` (`templates/per_sample.qmd`,
+`R/pileup.R`) and `knitr` (`templates/per_sample.qmd`,
 `templates/sections/_qc.qmd`) are never attached, only called namespaced, so grepping for
 `library(` under-reports the real dependency set; grep for `pkg::` too
 (`grep -rnoE '\b[A-Za-z][A-Za-z0-9.]*::' R templates bin`). `ggplot2`, `htmltools` and `DT`
