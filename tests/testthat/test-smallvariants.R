@@ -240,27 +240,42 @@ test_that("the AD fallback divides by every allele's depth", {
 test_that("a normal is spotted by a name token anywhere, not just a prefix", {
   pick = function(s, id = NULL) suppressWarnings(pick_sample_column(s, id))
   expect_equal(pick(c("P1_normal", "P1_tumor"), "P1"), 2L)
-  expect_equal(pick(c("P1-Blood2", "P1-T"), "P1"), 2L)
   expect_equal(pick(c("P1.germline", "P1.tumour"), "P1"), 2L)
   expect_equal(pick(c("P1_REF", "P1_T"), "P1"), 2L)
   expect_equal(pick(c("NORMAL", "TUMOR")), 2L)
   expect_equal(pick(c("reference", "sample")), 2L)
-  # A word merely containing one is not one: abnormal, prefix, bloodless
+  expect_equal(pick(c("blood", "TUMOR")), 2L)   # blood keeps its old prefix-only rule
+  # A word merely containing one is not one: abnormal, prefix
   expect_equal(pick(c("P1_abnormal", "P1_normal"), "P1"), 1L)
   expect_equal(pick(c("prefix_A", "ref_B")), 1L)
-  expect_equal(pick(c("T_bloodless", "N_blood")), 1L)
   # The report's own sample wins even when its name has a normal-looking token
   expect_equal(pick(c("P1_tumor", "P1_ref"), "P1_ref"), 2L)
-  # Guessing is still flagged: two tumour-looking samples and no exact name
-  expect_warning(pick_sample_column(c("P1_normal", "P1_a", "P1_b"), "P1"), "reading 'P1_a'")
-  expect_warning(pick_sample_column(c("P1_normal", "P1_blood"), "P1"), "none looks like a tumour")
-  expect_silent(pick_sample_column(c("P1_normal", "P1_tumor"), "P1"))
+})
+
+test_that("in a blood cancer the blood sample is not taken for the normal", {
+  # The tumour of a haematological sample is often the blood; P1_blood + P1_saliva reads column 1, as on main, and says so
+  expect_warning(i <- pick_sample_column(c("P1_blood", "P1_saliva"), "P1"), "reading 'P1_blood' by name, not 'P1_saliva'")
+  expect_equal(i, 1L)
+  expect_warning(i <- pick_sample_column(c("P1_buccal", "P1-blood2"), "P1"), "reading 'P1_buccal'")
+  expect_equal(i, 1L)
+})
+
+test_that("a column chosen by anything but the exact report name always warns, naming both", {
+  expect_warning(i <- pick_sample_column(c("P1_normal", "P1_tumor"), "P1"),
+                 "none is named 'P1'; reading 'P1_tumor' by name, not 'P1_normal'")
+  expect_equal(i, 2L)
+  expect_warning(pick_sample_column(c("P1_normal", "P1_a", "P1_b"), "P1"), "reading 'P1_a' by name, not 'P1_normal', 'P1_b'")
+  expect_warning(i <- pick_sample_column(c("P1_normal", "P1_germline"), "P1"), "none looks like a tumour")
+  expect_equal(i, 1L)
+  expect_silent(expect_equal(pick_sample_column(c("P1_normal", "P1_tumor"), "P1_tumor"), 2L))
+  expect_silent(expect_equal(pick_sample_column("P1_normal", "P1"), 1L))
 })
 
 test_that("vaf_provenance names the sample a token-matched normal leaves", {
   f = write_vcf("GT:DP:AF", c("P1_normal", "P1_tumor"), list(snv_rec("0/0:60:0.01", "0/1:50:0.44")))
   expect_equal(vaf_provenance(f, sample_id = "P1")$sample, "P1_tumor")
-  expect_equal(parse_caller_vcf(f, sample_id = "P1")$vaf, 0.44)
+  expect_warning(v <- parse_caller_vcf(f, sample_id = "P1"), "reading 'P1_tumor'")
+  expect_equal(v$vaf, 0.44)
 })
 
 # --- VEP plugin annotations --------------------------------------------------

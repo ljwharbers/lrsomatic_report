@@ -11,6 +11,7 @@ PASS_FILTERS = c("PASS", ".")
 has_caller_header = function(hdr) any(startsWith(hdr, "##INFO=<ID=CALLER,"))
 
 # INFO/CALLER of each record as written, NA where absent; matched as a whole key, so SOMATIC_CALLER= does not count
+# INFO/CALLER of each record as written, NA where absent; matched as a whole key, so SOMATIC_CALLER= does not count
 vcf_info_caller = function(info) {
   info = paste0(";", info)
   out = rep(NA_character_, length(info))
@@ -412,16 +413,15 @@ parse_vep_vcf = function(vep_file) {
   out
 }
 
-# Sample names that read as the normal: a name starting with normal/blood/germline/ref, or a whole `_`/`-`/`.`-delimited token naming one (P1_normal, P1-blood2), so `abnormal` or `prefix` do not count
+# Sample names that read as the normal: a name starting with normal/blood/germline/ref, or a whole `_`/`-`/`.`-delimited token normal/germline/ref/reference (P1_normal); `blood` stays prefix-only, as in a blood cancer the blood sample is the tumour
 looks_like_normal = function(samples) {
-  words = "normal|blood|germline|ref|reference"
   prefix = grepl("^(normal|blood|germline|ref)", samples, ignore.case = TRUE)
   token = vapply(strsplit(tolower(samples), "[_.-]+"), function(t)
-    any(grepl(paste0("^(", words, ")[0-9]*$"), t)), logical(1))
+    any(grepl("^(normal|germline|ref|reference)[0-9]*$", t)), logical(1))
   prefix | token
 }
 
-# Pick the sample column: one is unambiguous; else the report's sample, then the first non-normal; the first column is a flagged guess
+# Pick the sample column: one is unambiguous; else the report's sample; else the first non-normal, then the first column, each a guess that always warns
 pick_sample_column = function(samples, sample_id = NULL, vcf_file = "") {
   if (length(samples) == 1L) return(1L)
 
@@ -430,15 +430,12 @@ pick_sample_column = function(samples, sample_id = NULL, vcf_file = "") {
     if (!is.na(i)) return(i)
   }
   not_normal = which(!looks_like_normal(samples))
-  if (length(not_normal) > 0) {
-    if (length(not_normal) > 1L || is.null(sample_id))
-      warning("VCF '", vcf_file, "' has samples [", paste(samples, collapse = ", "),
-              "]; reading '", samples[not_normal[1]], "'.")
-    return(not_normal[1])
-  }
-  warning("VCF '", vcf_file, "' has samples [", paste(samples, collapse = ", "),
-          "] and none looks like a tumour; reading '", samples[1], "'.")
-  1L
+  pick = if (length(not_normal) > 0) not_normal[1] else 1L
+  why = if (length(not_normal) > 0) "by name" else "although none looks like a tumour"
+  warning("VCF '", vcf_file, "' has samples [", paste(samples, collapse = ", "), "] and none is named '",
+          if (is.null(sample_id)) "" else sample_id, "'; reading '", samples[pick], "' ", why,
+          ", not ", paste0("'", samples[-pick], "'", collapse = ", "), ".")
+  pick
 }
 
 # Allele fraction from whichever FORMAT tag is present: LRSomatic renames AF/VAF per caller (STANDARDIZE_AF); AD is the last resort
