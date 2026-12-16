@@ -42,6 +42,9 @@ test("a whole chromosome: classes only, every track, one element per call", func
   assert.strictEqual(count(svg, /<path class="gz-arc" d="M[\d.]+ [\d.]+Q/g), 2);
   assert.strictEqual(count(svg, /class="gz-stub gz-jump" role="button" tabindex="0" data-jump="chr2:250000"/g), 1);
   assert.strictEqual(count(svg, /class="gz-stub gz-stub--nojump"/g), 1);
+  // A group, not an img (whose children are presentational): the jumps keep their own names
+  assert.ok(/^<svg [^>]*role="group" aria-label="chr1:1–2,000,000"/.test(svg) && !/role="img"/.test(svg));
+  assert.ok(/data-jump="chr2:250000" aria-label="Go to chr2:250,000, the partner of the breakend at chr1:500,000"/.test(svg));
   assert.ok(!/data-jump="chr9/.test(svg));
   assert.strictEqual(r.jumps, 1);
   // Nothing ticked: every listed gene; DRV is on no list and not emphasised, so it is not drawn
@@ -75,7 +78,7 @@ test("ticked lists, custom genes and key-finding emphasis pick the genes", funct
 test("a zoomed view clips at its edges: an arc leaving the view, a pair spanning it, bars cut", function () {
   var r = draw(chr1, { chrom: "chr1", start: 150000, end: 700000 }), svg = r.svg, P = r.plot;
   // 300000 <-> 900000: one end in view, an arc off the right edge that jumps to the other end
-  assert.ok(/class="gz-jump gz-arc-out" role="button" tabindex="0" data-jump="chr1:900000"/.test(svg));
+  assert.ok(/class="gz-jump gz-arc-out" role="button" tabindex="0" data-jump="chr1:900000" aria-label="Go to chr1:900,000, the other end of this breakend pair"/.test(svg));
   // 100000 <-> 1800000: both ends outside, either side, a dashed line across
   assert.strictEqual(count(svg, /gz-arc gz-arc--span/g), 1);
   // the chr2 stub at 500000 stays, the chr9 one at 1200000 is out of view

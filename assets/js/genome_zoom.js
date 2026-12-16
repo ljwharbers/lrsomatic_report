@@ -368,7 +368,8 @@
           } else if (here || here2) {
             var pin = here ? p : p2, pout = here ? p2 : p, xi = x(pin), xe = pout < s ? X0 : X1, ty0 = jtop + 5;
             var dir = pout < s ? -1 : 1;
-            o.push('<g class="gz-jump gz-arc-out" role="button" tabindex="0" data-jump="' + esc(chr.c + ":" + Math.round(pout)) + '"><title>' + esc(tip + " · the other end is outside the view: click to go there") + "</title>" +
+            o.push('<g class="gz-jump gz-arc-out" role="button" tabindex="0" data-jump="' + esc(chr.c + ":" + Math.round(pout)) +
+                   '" aria-label="' + esc("Go to " + chr.c + ":" + fmtInt(pout) + ", the other end of this breakend pair") + '"><title>' + esc(tip + " · the other end is outside the view: click to go there") + "</title>" +
                    '<path class="gz-arc" d="M' + r1(xi) + " " + jb + "C" + r1(xi) + " " + r1(ty0) + " " + r1((xi + xe) / 2) + " " + r1(ty0) + " " + r1(xe) + " " + r1(ty0) + '"/>' +
                    '<path class="gz-arrow" d="M' + r1(xe - dir * 5) + " " + r1(ty0 - 3.5) + "L" + r1(xe) + " " + r1(ty0) + "L" + r1(xe - dir * 5) + " " + r1(ty0 + 3.5) + '"/></g>');
             jumps++; drawn++;
@@ -383,7 +384,8 @@
           var showLab = row < 2;
           if (showLab) labels.push([sx - lw / 2, sx + lw / 2, row]);
           var lyy = y + 8 + row * 10;
-          o.push('<g class="gz-stub' + (can ? " gz-jump" : " gz-stub--nojump") + '"' + (can ? ' role="button" tabindex="0" data-jump="' + esc(c2 + ":" + Math.round(p2)) + '"' : "") +
+          o.push('<g class="gz-stub' + (can ? " gz-jump" : " gz-stub--nojump") + '"' + (can ? ' role="button" tabindex="0" data-jump="' + esc(c2 + ":" + Math.round(p2)) +
+                 '" aria-label="' + esc("Go to " + c2 + ":" + fmtInt(p2) + ", the partner of the breakend at " + chr.c + ":" + fmtInt(p)) + '"' : "") +
                  "><title>" + esc("breakend · " + chr.c + ":" + fmtInt(p) + " ↔ " + c2 + ":" + fmtInt(p2) + (can ? " · click to go there" : " (not on the circos)")) + "</title>" +
                  '<rect class="gz-hit" x="' + r1(sx - 5) + '" y="' + r1(y) + '" width="10" height="' + r1(jb - y) + '"/>' +
                  '<line class="gz-stub-line" x1="' + r1(sx) + '" x2="' + r1(sx) + '" y1="' + jb + '" y2="' + r1(showLab ? lyy + 3 : jtop) + '"/>' +
@@ -458,7 +460,7 @@
     }
 
     var head = '<svg xmlns="http://www.w3.org/2000/svg" class="gz" viewBox="0 0 ' + W + " " + y + '" width="' + W + '" height="' + y +
-               '" role="img" aria-label="' + esc(chr.c + ":" + fmtInt(s + 1) + "–" + fmtInt(e)) + '">' +
+               '" role="group" aria-label="' + esc(chr.c + ":" + fmtInt(s + 1) + "–" + fmtInt(e)) + '">' +
                (opts.css ? "<style>" + opts.css + "</style>" : "") +
                '<rect class="gz-bg" x="0" y="0" width="' + W + '" height="' + y + '"/>' +
                '<rect class="gz-plot-bg" x="' + X0 + '" y="' + (top + RULER_H) + '" width="' + (X1 - X0) + '" height="' + (bottom - top - RULER_H - 4) + '"/>';
