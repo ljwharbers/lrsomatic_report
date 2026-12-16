@@ -240,6 +240,25 @@ test_that("a hit says whether it is on the gene or only near it", {
                "SPANNED (span, direct)")
 })
 
+test_that("a mixed-case panel gene is labelled upper-case, as the JS filter labels it", {
+  sv = sv_rows()
+  # svPanelHits() upper-cases interval genes (per_sample.qmd), and so do symbol matching and roles
+  expect_equal(sv_panel_hits(sv, coord_panel("C11orf95", "chr8", 999000, 1001000))[1],
+               "C11ORF95 (A, direct)")
+  expect_equal(sv_panel_hit_table(sv, coord_panel("C11orf95", "chr8", 999000, 1001000))$gene, "C11ORF95")
+})
+
+test_that("a non-BND row with no second position gets no span window, in R as in JS", {
+  sv = sv_rows()[2]
+  sv[, pos_b := NA_integer_]
+  # svPanelHits() treats a null pos_b as missing too; 0 would open a window from the contig start
+  expect_equal(sv_panel_hits(sv, coord_panel("NEAR0", "chr10", 1000, 2000)), "")
+  expect_equal(sv_panel_hits(sv, coord_panel("ATPOS", "chr10", 4999000, 5001000)), "")
+  # A BND keeps the side it has
+  bnd = sv_rows()[1][, `:=`(chrom_b = "chr8", pos_b = NA_integer_)]
+  expect_equal(sv_panel_hits(bnd, coord_panel("ATPOS", "chr8", 999000, 1001000)), "ATPOS (A, direct)")
+})
+
 test_that("a panel interval matching only side B is still a hit", {
   sv = sv_rows()
   hits = sv_panel_hits(sv, coord_panel("FARSIDE", "chr14", 2000500, 2001000))
