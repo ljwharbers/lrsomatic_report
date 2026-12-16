@@ -209,6 +209,26 @@ test_that("vcf_info_caller reads the CALLER key only, wherever it sits in INFO",
   expect_false(has_caller_header('##INFO=<ID=CALLERS,Number=.,Type=String,Description="x">'))
 })
 
+test_that("variant_key gives every shape seen in real VEP output the key it always had", {
+  # Every variant_id shape in 36 real text-path VEP files (SNV/MNV, raw indel at anchor + 1,
+  # dash form) and the VCF records they annotate; a change here silently NAs a VAF
+  shapes = data.table(
+    space = c("vcf", "vcf", "vcf", "vcf", "vcf",
+              "vep", "vep", "vep", "vep", "vep", "vep"),
+    pos   = c(100L, 100L, 100L, 100L, 177076L,
+              100L, 100L, 101L, 101L, 101L, 177077L),
+    ref   = c("A", "AC", "TG", "A", "GCC",
+              "A", "AC", "TG", "G", "-", "CC"),
+    alt   = c("G", "GT", "T", "AT", "G",
+              "G", "GT", "T", "-", "T", "-"),
+    expected = c("chr1|100|A|G", "chr1|100|AC|GT", "chr1|101|G|-", "chr1|101|-|T", "chr1|177077|CC|-",
+              "chr1|100|A|G", "chr1|100|AC|GT", "chr1|101|G|-", "chr1|101|G|-", "chr1|101|-|T",
+              "chr1|177077|CC|-"))
+  got = mapply(function(p, r, a, sp) variant_key("chr1", p, r, a, space = sp),
+               shapes$pos, shapes$ref, shapes$alt, shapes$space, USE.NAMES = FALSE)
+  expect_equal(got, shapes$expected)
+})
+
 test_that("the AD fallback divides by every allele's depth", {
   rec = function(alt, s) list(fixed = c("chr1", "100", ".", "A", alt, ".", "PASS", "."), samples = s)
   v = parse_caller_vcf(write_vcf("GT:DP:AD", "TUM", list(
