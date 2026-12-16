@@ -146,8 +146,7 @@ parse_samtools_stats = function(stats_file) {
   )
 }
 
-# Reads-based % mapped for the QC table: cramino 2.0, else samtools stats, else flagstat primary
-# counts; cramino 1.x's alignment-based figure only as a last resort, and labelled as such.
+# Reads-based % mapped (cramino 2.0 > samtools stats > flagstat); cramino 1.x's alignment figure is last and labelled
 qc_mapped_pct = function(cr, st = NULL, fs = NULL) {
   ok = function(x) !is.null(x) && length(x) == 1 && !is.na(x)
   if (ok(cr$mapped_pct)) return(list(value = cr$mapped_pct, label = "% mapped"))

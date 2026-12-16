@@ -24,8 +24,7 @@ load_chrom_lengths = function(reference, assets_dir) {
 # Assembly-name tokens per reference, matched against whole tokens of an assembly value
 REFERENCE_TOKENS = list(t2t = "^(t2t|chm13.*|hs1)$", hg38 = "^(grch38.*|hg38)$")
 
-# Reference from one VCF/VEP header: the ##contig chr1 length (CHM13v2 248387328, GRCh38 248956422)
-# first, then the assembly / genome_build value. NA when neither settles it, or both references are named.
+# Reference from one header: ##contig chr1 length (CHM13v2 248387328, GRCh38 248956422), then assembly name; NA if inconclusive
 detect_reference = function(vcf_file) {
   if (is.null(vcf_file) || is.na(vcf_file) || !file.exists(vcf_file)) return(NA_character_)
   con = gzfile(vcf_file, "rb")
@@ -47,9 +46,9 @@ detect_reference = function(vcf_file) {
     }
   }
 
-  re = "(assembly version|genome_build|assembly)\\s*[=:]?\\s*\"?[^\",>[:space:]]+"
+  re = "(assembly version|genome_build|assembly)(\\s*[=:]\\s*|\\s+)\"?[^\",>[:space:]]+"
   hits = unlist(regmatches(header_lines, gregexpr(re, header_lines, perl = TRUE, ignore.case = TRUE)))
-  vals = sub("^(assembly version|genome_build|assembly)\\s*[=:]?\\s*\"?", "", hits,
+  vals = sub("^(assembly version|genome_build|assembly)(\\s*[=:]\\s*|\\s+)\"?", "", hits,
              perl = TRUE, ignore.case = TRUE)
   tokens = unlist(strsplit(tolower(vals), "[^a-z0-9]+"))
   found = names(REFERENCE_TOKENS)[vapply(REFERENCE_TOKENS, function(p) any(grepl(p, tokens)), logical(1))]

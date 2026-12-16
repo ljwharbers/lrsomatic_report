@@ -567,6 +567,9 @@ test_that("detect_reference: assembly text matches whole tokens, not a bare 38",
   expect_identical(detect_reference(write_header("##assembly=hg38")), "hg38")
   # "38" inside a version or a number is not GRCh38
   expect_true(is.na(detect_reference(write_header("##assembly=build_v0.38.1"))))
+  # "assembly" inside a path is not an assembly key
+  expect_true(is.na(detect_reference(write_header("##reference=/refs/assembly/CHM13/x.fa"))))
+  expect_true(is.na(detect_reference(write_header("##reference=/refs/assembly_GRCh38/x.fa"))))
   # Both references named: inconclusive, not whichever is tested first
   expect_true(is.na(detect_reference(write_header("##assembly=/refs/T2T_lifted/GRCh38.fa"))))
 })

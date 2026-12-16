@@ -95,9 +95,8 @@ shatterseek_combo_label = function(combo) {
 }
 
 # Read one <id>.shatterseek.tsv into canonical columns. Returns NULL (with a message) when
-# the file cannot be read, is 0-byte (the module's stub output: the wrapper always writes a row
-# per chromosome or fails) or has no chromosome column; a header-only file returns an empty table.
-# `dir_combo` is the directory name, used when the rows carry no source columns.
+# the file cannot be read, is 0-byte (no output) or has no chromosome column; a header-only file
+# returns an empty table. `dir_combo` is the directory name, used when the rows carry no source columns.
 parse_shatterseek_file = function(path, dir_combo = basename(dirname(path))) {
   if (is.null(path) || !file.exists(path)) return(NULL)
   if (isTRUE(file.size(path) == 0)) {
