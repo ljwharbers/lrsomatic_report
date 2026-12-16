@@ -207,6 +207,12 @@ test("the PNG tool resolves every token the drawing uses, from the repo's styles
     if (structural.indexOf(k) >= 0) return;
     assert.ok(new RegExp("\\." + k + "(\\{|\\s|,|\\.)").test(css), "no rule for ." + k);
   });
+  // An SCSS-interpolated custom property has no value here: dropped, so a var() fallback wins over it
+  var svvTool = require(path.join(root, "bin", "sv_view_png.js"));
+  var scss = ":root { --a: #{$x}; --b: red; --c: 1px #{$y} solid; }\n.gz-t { fill: var(--a, blue); stroke: var(--b); }\n" +
+             ".gz-u { fill: var(--c, green); }\n.gz-#{$k} { fill: red; }";
+  assert.strictEqual(svvTool.resolveCss(scss, /\.gz/), ".gz-t{fill: blue; stroke: red;}\n.gz-u{fill: green;}");
+  assert.deepStrictEqual(svvTool.topRules(":root { --a: #{$x}; --b: 1; }").map(function (r) { return r[1].trim(); }), ["--b: 1;"]);
 });
 
 test("helpers", function () {
