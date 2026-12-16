@@ -173,7 +173,8 @@ mask_txt = if (!is.null(wk)) {
     paste0("The coverage check of state-0 segments was not applied (", cc$reason,
            "): they are called on Wakhan's state alone. ")
   paste0(zero, cov, "A gene on masked segments only reads “no segment”.")
-}
+} else if (identical(cna$source, "ascat"))
+  "The coverage check of state-0 segments was not applied (ASCAT segments carry no coverage): a homozygous deletion is called on ASCAT's copy number alone."
 n_wg = nrow(cna$wakhan_genes)
 table_details(
   tags$p("Calls follow the COSMIC Cancer Gene Census CNA definition and are made on the total copy number ",

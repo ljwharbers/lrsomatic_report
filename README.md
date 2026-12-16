@@ -223,7 +223,7 @@ From the gene-level calls of the copy-number section:
 | 1 | Amplification — not listed at all for a tumour suppressor |
 | 1 | Homozygous or deep deletion — tier 2 for an oncogene |
 | 3 | Either call in a **pseudoautosomal region** (reads from the chrX and chrY copies map to one of them, so a PAR gene can read CN 0 with nothing deleted) or at an **IG/TR locus** (physiologically rearranged and deleted in lymphocytes) |
-| 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one Wakhan bin), or the lowest Wakhan confidence among them is below **0.4**. ASCAT segments have no confidence and are judged on length only |
+| 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. ASCAT segments have no confidence and are judged on length only |
 
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
 Tier 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
@@ -262,14 +262,15 @@ segments only reads **no segment**, never a homozygous deletion:
 
 The footnote also counts the segments masked each way. The 1.5× tolerance comes from the twelve
 COLO829 / CCS15 / HG008 cell-line runs (ONT and PacBio, paired and tumour-only): the CDKN2A/B
-deletion of CCS15 sits at 0.3–1.1× the expected coverage in all four of its runs, while state-0
-segments with plainly too much coverage — a 21 Mb chr4 "deletion" at 69 % of the median (1.7×), a
-chrY pericentromeric segment (4.5×), the CT47 segmental duplication on chrX (1.9×) — sit above
-1.5×. It does not help on a low-purity solution, where a deletion and a single-copy loss leave
-similar coverage.
+deletion of CCS15 sits at 0.3–1.1× the expected coverage in all four of its runs, and state-0
+segments with plainly too much coverage sit higher — a 21 Mb chr4 "deletion" at 69 % of the median
+(1.7×), the CT47A tandem array on chrX (1.9×), a chrY pericentromeric segment (4.5×). The cut is not
+clean: the highest state-0 segment kept is at 1.48× and the lowest masked at 1.55×, and segments
+of unknown truth fall on both sides. It cannot help on a low-purity solution, where a deletion and a
+single-copy loss leave similar coverage.
 
-**Purity disagreement warning.** Only each caller's top solution is compared — Wakhan's rank 1
-(`solutions_ranks.tsv`, cell purity), ASCAT's fit (`purityploidy.txt`) and SAVANA's rank 1
+**Purity disagreement warning.** Only each caller's top solution is compared — Wakhan's rank used
+for the segments, normally rank 1 (`solutions_ranks.tsv`, cell purity), ASCAT's fit (`purityploidy.txt`) and SAVANA's rank 1
 (`*_fitted_purity_ploidy.tsv`); a caller that was skipped, failed or wrote no purity drops out,
 and with fewer than two left there is nothing to compare. When the highest and lowest purity
 differ by **0.2 or more** (`--purity-spread-warn`), a warning box opens the overview and the
@@ -800,7 +801,7 @@ The tracks, top to bottom:
 | Genes | The genes of the ticked gene lists, or of every embedded list when none is ticked, plus genes typed under Custom… that an embedded list places (a typed gene on no list has no position in the report, and the notes under the panel name it); **bold** for a tier 1–2 key finding of the ticked lists (none is bold with no list ticked). A name that does not fit keeps its box | The lists' own coordinates (every row, whatever `applies_to`), and the circos label positions for key-finding genes on no list |
 | SNV density | Somatic single-nucleotide variants per **100 kb** bin, shown per Mb, the axis scaled to the densest bin in view; below a 2 Mb view the note calls the bins coarse | The same SNVs as the ring's 1 Mb density |
 | SVs | One lane per type (INS, DEL, INV, DUP), then a junction lane: a breakend pair on this chromosome is an arc, one to another chromosome a stub naming it; a stub to a contig the circos does not plot is dashed and not clickable. Each junction is listed under both of its chromosomes | The same SV caller and calls as the circos SV ring and links (Severus when it has calls, else SAVANA; whitelist-rescued calls are left out, as on the ring) |
-| Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (Wakhan rank 1, else ASCAT, named in the note), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
+| Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (the Wakhan rank used, normally 1, else ASCAT, named in the note), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
 
 Notes under the panel say which tracks are absent and why. The zoom needs a browser with
 `DecompressionStream` (current Chrome, Edge, Firefox and Safari); an older one shows a message in

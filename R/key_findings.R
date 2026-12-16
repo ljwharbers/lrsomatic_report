@@ -1103,7 +1103,7 @@ PURITY_SPREAD_WARN      = 0.2   # --purity-spread-warn default: max - min purity
 PURITY_WGD_PLOIDY_RATIO = 1.6   # max / min ploidy at which the callers disagree about WGD
 PURITY_SOURCE_LABELS    = c(wakhan = "Wakhan", ascat = "ASCAT", savana = "SAVANA")
 
-# `pbs` is cna$purity_by_source, already one top solution per caller (Wakhan rank 1, ASCAT's
+# `pbs` is cna$purity_by_source, already one top solution per caller (the Wakhan rank used, ASCAT's
 # fit, SAVANA rank 1). A caller without a purity drops out; NULL with fewer than two left.
 purity_disagreement = function(pbs, threshold = PURITY_SPREAD_WARN, used = NA_character_) {
   if (is.null(pbs) || !is.data.frame(pbs) || nrow(pbs) == 0 ||

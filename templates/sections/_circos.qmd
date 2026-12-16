@@ -80,7 +80,8 @@ if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
         if (has_labels) "Gene labels: the tier 1–2 key findings of the ticked gene list(s), bold for tier 1.",
         "Tracks, outer to inner: ideogram · SNV density · SV · copy number.",
         if (!is.null(circos_cn))
-          paste0("Copy number: ", { l = c(wakhan = "Wakhan rank-1 haplotype-resolved segments (major / minor = the higher / lower haplotype)",
+          paste0("Copy number: ", { l = c(wakhan = paste0("Wakhan rank-", { r = SECTION_DATA$cna$profiles; if (length(r)) r[[1]]$rank else 1 },
+                                                            " haplotype-resolved segments (major / minor = the higher / lower haplotype)"),
                                           ascat = "ASCAT allele-specific segments")[circos_cn$source]
                                     if (is.na(l)) circos_cn$source else l },
                  ", the source of the overview's purity / ploidy and gene-level calls; capped at 4.")
