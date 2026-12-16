@@ -590,11 +590,11 @@ png_quantise_log()
     const parts = [];
     if (window.snvTableElem) {
       const n = $(window.snvTableElem).DataTable().rows({ search: "applied" }).count();
-      parts.push(n + " small variant" + (n === 1 ? "" : "s"));
+      parts.push(n.toLocaleString("en-US") + " small variant" + (n === 1 ? "" : "s"));
     }
     if (window.svTableElem) {
       const n = $(window.svTableElem).DataTable().rows({ search: "applied" }).count();
-      parts.push(n + " SV" + (n === 1 ? "" : "s"));
+      parts.push(n.toLocaleString("en-US") + " SV" + (n === 1 ? "" : "s"));
     }
     const el = document.getElementById("panel-variant-count");
     if (el) el.textContent = parts.length ? parts.join(" · ") + " shown" : "";

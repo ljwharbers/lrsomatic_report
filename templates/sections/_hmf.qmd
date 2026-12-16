@@ -67,7 +67,7 @@ if (!is.null(HMF$failed$small)) {
     )
   })
   tagList(
-    tags$p(class = "hmf-count", paste0(n_rep, " reportable of ", nrow(sm), " candidate variant",
+    tags$p(class = "hmf-count", paste0(fmt_int(n_rep), " reportable of ", fmt_int(nrow(sm)), " candidate variant",
                                        if (nrow(sm) == 1) "" else "s", ".")),
     hmf_table(c("Gene", "Role", "Variant", "Protein", "HMF effect", "Hotspot", "VAF",
                 "Panel region", "Status"), trs)

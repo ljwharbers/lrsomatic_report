@@ -258,6 +258,8 @@ if (is.null(variant_table) || n_full_sv == 0) {
   # Scores stay numeric (they sort and export as numbers); rounding is display-only
   if (length(score_cols) > 0) snv_dt = DT::formatRound(snv_dt, score_cols, digits = 3)
   if ("cadd" %in% names(dt_display)) snv_dt = DT::formatRound(snv_dt, "cadd", digits = 1)
+  # ps stays raw: a phase-set id, not a count
+  snv_dt = dt_format_int(snv_dt, c("pos", "dp"))
 
   # One tint for the pathogenic classes across every single-valued prediction column; a third colour, so it reads as neither impact nor the callers flag. clinvar is tinted by the token-aware createdCell above
   if (length(equal_cols) > 0) {

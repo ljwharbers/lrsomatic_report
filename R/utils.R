@@ -920,6 +920,13 @@ fmt_int = function(x) {
   ifelse(is.na(x), "NA", formatC(x, format = "f", digits = 0, big.mark = ","))
 }
 
+# fmt_int()'s separators on a DT table's columns, display only: sorting, filtering, range sliders and an "export" orthogonal keep the number. Absent columns are skipped
+dt_format_int = function(table, columns) {
+  cols = intersect(columns, attr(table$x, "colnames", exact = TRUE))
+  if (length(cols) == 0) return(table)
+  DT::formatRound(table, cols, digits = 0)
+}
+
 # One INFO sub-field per record, NA where absent; length-preserving (bare regmatches() drops
 # non-matches). The value is everything after the key's first "=", so a value may itself hold "="
 vcf_info_val = function(info, key) {
