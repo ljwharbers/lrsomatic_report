@@ -255,3 +255,27 @@ test_that("the best tier of a call and the minimum-tier views", {
   v = shatterseek_verdict(shatterseek_at_tier(y, 2L))
   expect_match(v, "^No chromothripsis call meets HC1–HC2; 2 calls meet only a lower tier")
 })
+
+test_that("a 0-byte shatterseek.tsv is not_run, not 'none called'", {
+  root = tempfile("ss_empty_")
+  f = file.path(root, "shatterseek", "severus_ascat", "S1.shatterseek.tsv")
+  dir.create(dirname(f), recursive = TRUE)
+  file.create(f)
+  on.exit(unlink(root, recursive = TRUE))
+  expect_null(suppressMessages(parse_shatterseek_file(f)))
+  x = suppressMessages(run_section("shatterseek", root))
+  expect_identical(x$status, "not_run")
+  expect_match(shatterseek_verdict(x), "not run")
+})
+
+test_that("a 0-byte combination is dropped; the others still report", {
+  root = tempfile("ss_mixed_")
+  for (cb in c("severus_ascat", "severus_wakhan")) dir.create(file.path(root, "shatterseek", cb), recursive = TRUE)
+  file.copy(file.path(instab_fx, "ss_two_combos/shatterseek/severus_ascat/S1.shatterseek.tsv"),
+            file.path(root, "shatterseek", "severus_ascat", "S1.shatterseek.tsv"))
+  file.create(file.path(root, "shatterseek", "severus_wakhan", "S1.shatterseek.tsv"))
+  on.exit(unlink(root, recursive = TRUE))
+  x = suppressMessages(run_section("shatterseek", root))
+  expect_identical(x$status, "ok")
+  expect_identical(names(x$labels), "severus_ascat")
+})

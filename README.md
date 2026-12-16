@@ -54,7 +54,10 @@ In page order:
   **SAVANA** (listed side by side, never merged), with VEP breakend genes, **Padfoot**
   annotations, a breakend circos that follows the table filter, and **ReConPlot** figures (in a block that is collapsed until you open it).
 - **QC details** — mosdepth coverage, samtools flagstat, cramino read statistics and WhatsHap
-  phasing statistics (germline).
+  phasing statistics (germline). "% mapped" is the share of reads (primary records) mapped:
+  cramino 2.0's own figure, else samtools stats, else flagstat; cramino 1.x's "% from total
+  alignments" counts supplementary alignments, so it is shown, under its own name, only when
+  neither samtools file is there.
 
 ## Quick start
 
@@ -1317,9 +1320,12 @@ unfiltered and with no tabix index, which cannot be read at render time.
 | `t2t` | CHM13v2.0 | 248,387,328 bp |
 | `hg38` | GRCh38 (UCSC) | 248,956,422 bp |
 
-Auto-detection reads the header of the VEP somatic file (or, without one, the Severus VCF):
-an assembly / `genome_build` line first, then the length of chr1 in the `##contig` lines.
-When neither settles it, the report is rendered on `t2t`, with a message saying so.
+Auto-detection reads the headers of the VEP somatic file, then the somatic VCF, then the
+Severus VCF, and stops at the first that settles it: the length of chr1 in the `##contig`
+lines first, then the assembly / `genome_build` value, matched on whole names (`GRCh38`,
+`hg38`, `T2T`, `CHM13`, `hs1`; a value naming both references settles nothing). VEP's default
+text output has no `##contig` lines, which is why the somatic VCF is tried next. When no file
+settles it, the report is rendered on `t2t` with a warning to pass `--reference` explicitly.
 
 ## Installing
 

@@ -307,14 +307,10 @@ message("ASCAT segments: ", ifelse(is.null(outputs$ascat_segments), "NOT FOUND",
 
 # ---- Auto-detect reference (before the reference-specific gene panels) ----
 if (reference == "auto") {
-  # Reuse already-resolved paths rather than a fixed vep/somatic/* glob
-  vep_file = outputs$vep_somatic
-  sv_file  = if (is.null(vep_file)) {
-    hits = list.files(sample_dir, pattern = "severus_somatic\\.vcf\\.gz$", recursive = TRUE, full.names = TRUE)
-    if (length(hits) > 0) hits[1] else NA_character_
-  } else NA_character_
-  probe    = if (!is.null(vep_file)) vep_file else if (!is.na(sv_file)) sv_file else NA_character_
-  reference = if (!is.na(probe)) detect_reference(probe) else "t2t"
+  # VEP text output has no ##contig lines, so the somatic VCF (which does) is the next candidate
+  sv_file = head(list.files(sample_dir, pattern = "severus_somatic\\.vcf\\.gz$", recursive = TRUE,
+                            full.names = TRUE), 1)
+  reference = resolve_reference(c(outputs$vep_somatic, outputs$somatic_vaf_vcf, sv_file))
   message("Auto-detected reference: ", reference)
 }
 reference = tolower(reference)

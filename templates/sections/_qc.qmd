@@ -67,7 +67,7 @@ if (show_normal_fs) {
 ### Read quality + alignment statistics
 
 ```{r cramino-table, results='asis'}
-make_quality_df = function(cr, st) {
+make_quality_df = function(cr, st, fs) {
   rows = list()
   # cramino 2.0 reports N50 twice: over full read lengths ("N50") and over the aligned part of
   # each read ("N50 aligned"). 1.x has only the first, which is then left unqualified.
@@ -78,7 +78,8 @@ make_quality_df = function(cr, st) {
     rows[["Read N50 (bp)"]] = fmt_qc(cr$n50)
   }
   rows[["Yield (Gb)"]]     = fmt_qc(cr$yield_gb, 2)
-  rows[["% mapped"]]       = fmt_qc(cr$mapped_pct, 2)
+  mp = qc_mapped_pct(cr, st, fs)
+  rows[[mp$label]]         = fmt_qc(mp$value, 2)
   rows[["# reads"]]        = fmt_qc(cr$n_reads)
   if (!is.null(st)) {
     rows[["Avg read length (bp)"]] = fmt_qc(st$avg_length)
@@ -93,10 +94,10 @@ make_quality_df = function(cr, st) {
 
 show_normal_cr = outputs$has_normal
 if (show_normal_cr) cat("**Tumour**\n\n")
-print(knitr::kable(make_quality_df(qc_cramino, samtools_stats), row.names = FALSE))
+print(knitr::kable(make_quality_df(qc_cramino, samtools_stats, qc_flagstat), row.names = FALSE))
 if (show_normal_cr) {
   cat("\n\n**Normal**\n\n")
-  print(knitr::kable(make_quality_df(qc_normal_cramino, qc_normal_samtools_stats), row.names = FALSE))
+  print(knitr::kable(make_quality_df(qc_normal_cramino, qc_normal_samtools_stats, qc_normal_flagstat), row.names = FALSE))
 }
 ```
 :::

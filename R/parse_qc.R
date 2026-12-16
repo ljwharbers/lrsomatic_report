@@ -37,11 +37,12 @@ parse_mosdepth_dist = function(dist_file) {
 
 # Cramino keys, looked up EXACTLY (key = text before the first tab, trimmed, case-insensitive).
 # cramino 2.0 writes "<metric> aligned" twins (N50 aligned, N75 aligned, ...) after the full-read-length
-# rows, so an unanchored grepl("N50") is right only by row order. Alternatives are tried in order:
-# "% from total" is "alignments" in cramino 1.x and "reads" in 2.0.
+# rows, so an unanchored grepl("N50") is right only by row order. Alternatives are tried in order.
+# cramino 1.x's "% from total alignments" counts supplementary alignments, so it is not % of reads mapped
 CRAMINO_KEYS = list(
   n_alignments        = "Number of alignments",
-  mapped_pct          = c("% from total reads", "% from total alignments"),
+  mapped_pct          = "% from total reads",
+  mapped_pct_alignments = "% from total alignments",
   n_reads             = "Number of reads",
   yield_gb            = "Yield [Gb]",
   mean_coverage       = "Mean coverage",
@@ -143,4 +144,32 @@ parse_samtools_stats = function(stats_file) {
     max_length   = get_sn("maximum length"),
     avg_quality  = get_sn("average quality")
   )
+}
+
+# Reads-based % mapped (cramino 2.0 > samtools stats > flagstat); cramino 1.x's alignment figure is last and labelled
+qc_mapped_pct = function(cr, st = NULL, fs = NULL) {
+  ok = function(x) !is.null(x) && length(x) == 1 && !is.na(x)
+  if (ok(cr$mapped_pct)) return(list(value = cr$mapped_pct, label = "% mapped"))
+  if (ok(st$mapped_pct)) return(list(value = st$mapped_pct, label = "% mapped"))
+  fs_pct = flagstat_mapped_pct(fs)
+  if (ok(fs_pct)) return(list(value = fs_pct, label = "% mapped"))
+  if (ok(cr$mapped_pct_alignments))
+    return(list(value = cr$mapped_pct_alignments, label = "% from total alignments (cramino 1.x)"))
+  list(value = NA_real_, label = "% mapped")
+}
+
+# Primary mapped / primary from flagstat; pre-1.13 output (no primary lines) derives both
+flagstat_mapped_pct = function(fs) {
+  if (is.null(fs) || length(fs) == 0) return(NA_real_)
+  mapped = fs$primary_mapped
+  total  = fs$primary
+  if (is.null(mapped) || is.null(total)) {
+    if (any(vapply(fs[c("total", "mapped", "secondary", "supplementary")], is.null, logical(1))))
+      return(NA_real_)
+    nonprimary = fs$secondary + fs$supplementary
+    mapped = fs$mapped - nonprimary
+    total  = fs$total - nonprimary
+  }
+  if (is.na(total) || total <= 0) return(NA_real_)
+  round(mapped / total * 100, 2)
 }
