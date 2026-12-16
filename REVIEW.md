@@ -11,8 +11,10 @@ claim that tests or a render pass or fail.
   digest, builds the image and runs `container/smoke_test.sh`: `--version`, the `--help`
   flags, and three renders of the one tiny VEP fixture (plain, with a mounted
   `--gene-lists-dir`, and with the synthetic `tests/fixtures/hmf/` resources).
-  **Neither test suite runs in CI**: `Rscript -e 'testthat::test_dir("tests/testthat")'`
-  and `node tests/js/*.js` are run by hand, plus a render of a real sample. Flag new parsing,
+  **Both test suites run in CI** (`.github/workflows/tests.yml`, every PR):
+  `Rscript -e 'testthat::test_dir("tests/testthat")'` and
+  `for f in tests/js/*.js; do node "$f"; done` (a bare `node tests/js/*.js` runs only the first
+  file). A real-sample render is still done by hand. Flag new parsing,
   selection or tiering logic that has no test in `tests/testthat/`, and new pure JS without a
   node test in `tests/js/`.
 - A change to the rendered HTML, the JS or the CSS cannot be checked by the suites at all. Ask
@@ -73,8 +75,8 @@ Most past bugs produced a plausible report with wrong or empty values, not an er
 - The JS resolves table columns **by name** (`window.SV_COLS`, `idx0()`), so reordering columns
   is safe but **renaming** one (`chrom_a`, `pos_a`, …) silently breaks the panel filter and
   empties the breakend circos.
-- Hand-written serialisation: `js_quote()` escapes only double quotes, so free text going into
-  a `<script>` must be sanitised (backslashes, newlines, `</`); `js_num()` is element-wise on
+- Hand-written serialisation: `js_quote()`/`js_string()` escape `\`, `"`, control characters, U+2028/9
+  and `<`, so flag any string literal put into a `<script>` without them; `js_num()` is element-wise on
   purpose — vectorised `format()` pads (`c(1, 2.5)` → `"1.0"`) or switches to scientific.
 - Quarto lowercases attributes on markup it processes, so SVG `viewBox` written in R markup
   arrives as `viewbox` and is ignored; set it from JS.

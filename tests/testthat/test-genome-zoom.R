@@ -89,6 +89,12 @@ test_that("copy number is uncapped from the CN section, capped and flagged from 
   expect_true(d$cn$capped)
   expect_match(genome_zoom_json(d), '"cn":{"source":"ascat","capped":true}', fixed = TRUE)
   expect_match(genome_zoom_json(gz_build()), '"cn":{"source":"wakhan","capped":false}', fixed = TRUE)
+
+  # Raw (fractional) copy number keeps the 7 significant digits it always had in the blob
+  raw = data.table(chr = "chr1", startpos = 1, endpos = 248956422, major_cn = 1.98234567891,
+                   minor_cn = 0.123456789, total_cn = 2.10580246791)
+  expect_match(genome_zoom_json(gz_build(cn = genome_zoom_cn(circos_cn_segments(NULL, raw)))),
+               '[1,248956422,1.982346,0.1234568,2.105802]', fixed = TRUE)
 })
 
 test_that("the index names the Wakhan rank the ring drew; the blob does not", {

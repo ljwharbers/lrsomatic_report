@@ -291,7 +291,7 @@
     // Gene track: only the genes the visible rows actually name.
     var windowBp = typeof SV_PANEL_WINDOW_BND === "number" ? SV_PANEL_WINDOW_BND : DEFAULT_WINDOW_BP;
     var placed = labelGenes(D.genes.filter(function (g) {
-      return sectors[g.chrom] && visibleGenes.has(g.gene);
+      return sectors[g.chrom] && visibleGenes.has(String(g.gene).toUpperCase());
     }), links, sectors, selected, windowBp);
     var labelled = 0;
 
