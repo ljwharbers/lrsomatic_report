@@ -639,7 +639,7 @@ embed_png = function(path, max_width = "900px", caption = NULL) {
 
 # svglite writes a ~90-byte inline style='...' on every element, from a handful of distinct
 # values. svg_slim() moves each distinct value into one class rule and returns the same drawing
-# in about two thirds of the bytes; anything that is not svglite output comes back unchanged.
+# in a quarter to a half fewer bytes; anything that is not svglite output comes back unchanged.
 # The rules are `.svglite .sN.sN` (0,3,0): an inline style beat every rule in svglite's own
 # stylesheet, and a bare `.sN` (0,1,0) would lose to `.svglite line` (0,1,1) and
 # `.svglite g.glyphgroup path` (0,2,2). Only elements inside <g class='svglite'> are rewritten,

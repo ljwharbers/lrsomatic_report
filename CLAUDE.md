@@ -115,7 +115,7 @@ Contract traps:
   data URIs alone (`_reconplot.qmd`, `_signatures.qmd`). Both routes build the `src` with
   `svg_img_src()` (`R/utils.R`), which first runs `svg_slim()`: svglite's per-element inline
   `style='…'` (a few dozen distinct values over thousands of elements) becomes one class rule per
-  distinct value, about a quarter of the bytes, drawing unchanged. The rules must be
+  distinct value, a quarter to a half fewer bytes, drawing unchanged. The rules must be
   `.svglite .sN.sN`, not `.sN`: an inline style beat every rule of svglite's own stylesheet, and a
   bare class (0,1,0) loses to `.svglite rect` (0,1,1), turning every fill to `none` with no error.
   `svg_data_uri()` then writes `data:image/svg+xml,` plus a minimally percent-encoded SVG
