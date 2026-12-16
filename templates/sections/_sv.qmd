@@ -133,8 +133,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   // panel_hit stores nothing: it is a render over the ticked panels, so the panel shows the cell's
   // own display (escaped labels + role pills, per_sample.qmd). refresh re-renders the open panel
   // after a draw when that changed (a panel ticked while it is open)
-  // reads likewise stores nothing: svViewCell() (assets/js/sv_view.js) renders it from SV_VIEW_INDEX;
-  // genes too: svGenesLabel() builds it from gene_a/gene_b/svclass
+  // reads and genes likewise store nothing: svViewCell() (assets/js/sv_view.js) and svGenesLabel() render them
   render: {
     panel_hit: function (row, cols) { return window.svPanelHitHtml ? window.svPanelHitHtml(row, cols) : null; },
     genes: function (row, cols) { return window.svGenesLabel ? window.svGenesLabel(row, cols) : null; },

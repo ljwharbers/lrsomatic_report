@@ -421,8 +421,7 @@ test_that("both SV table builders return exactly the shared column contract", {
   )
   expect_equal(names(build_sv_table(tsv)), SV_OUT_COLS)
 
-  # And everything sv_display_columns() and svGenesLabel() (the browser's `genes` cell) read is
-  # in that contract, so the display frame cannot be built from columns the builders don't promise.
+  # Everything sv_display_columns() and svGenesLabel() read is in that contract
   expect_true(all(c("svclass", "chrom_a", "pos_a", "chrom_b", "pos_b", "sv_len",
                     "gene_a", "gene_b") %in% SV_OUT_COLS))
 })

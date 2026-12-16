@@ -563,9 +563,7 @@ row_details_panel = function(table_id) {
                           `aria-live` = "polite", `aria-label` = "Row details")
 }
 
-# Re-enable the per-column filter box of 0-based column `col0` in a DT widget's filterHTML. DT
-# disables the box of any character column holding at most one distinct value, which a render
-# column storing "" always does, although its search runs on the render's filter string
+# DT disables the filter box of a character column holding one distinct value, as a render column storing "" does
 dt_enable_filter = function(filter_html, col0) {
   if (is.null(filter_html) || length(col0) != 1 || is.na(col0)) return(filter_html)
   starts = gregexpr("<td\\b", filter_html, perl = TRUE)[[1]]

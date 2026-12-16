@@ -1,12 +1,4 @@
-// The SV table's `genes` cell (svGenesLabel), which stores nothing: it is built in the browser from
-// gene_a/gene_b/svclass, inline in the `panel-js-data` chunk of templates/per_sample.qmd. The test
-// lifts that chunk's raw-string JS block out of the .qmd, as test-sv-panel-hits.js does, and takes
-// SV_JUNCTION_CLASSES from R/parse_severus.R, which is what the chunk emits it from.
-//
-// What it guards: a span merges both sides once each, a junction labels them, an empty side is
-// omitted — the column R used to store (sv_display_columns()), byte for byte.
-//
-//   node tests/js/test-sv-genes.js
+// svGenesLabel(), lifted from per_sample.qmd's panel-js-data chunk as test-sv-panel-hits.js does; run: node tests/js/test-sv-genes.js
 
 const fs = require("fs");
 const path = require("path");

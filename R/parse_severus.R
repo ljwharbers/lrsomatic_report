@@ -402,8 +402,7 @@ build_sv_table_from_vep = function(records, vep_sv_vcf) {
   out
 }
 
-# Readable locus/size columns: span (DEL/DUP/INV/INS) vs junction (BND) is decided by svclass, not by chromosome; returns locus, locus_sort, size, size_bp.
-# The `genes` column is built in the browser instead (svGenesLabel(), templates/per_sample.qmd), on the same svclass split
+# Readable locus/size columns (genes is built in the browser, svGenesLabel()): span vs junction is decided by svclass, not by chromosome
 sv_display_columns = function(sv_table, chrom_levels = NULL) {
   empty = data.table(locus = character(), locus_sort = character(),
                      size = character(), size_bp = numeric())
