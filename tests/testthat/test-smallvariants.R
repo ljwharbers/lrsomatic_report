@@ -210,8 +210,7 @@ test_that("vcf_info_caller reads the CALLER key only, wherever it sits in INFO",
 })
 
 test_that("variant_key gives every shape seen in real VEP output the key it always had", {
-  # Every variant_id shape in 36 real text-path VEP files (SNV/MNV, raw indel at anchor + 1,
-  # dash form) and the VCF records they annotate; a change here silently NAs a VAF
+  # Every variant_id shape in 36 real text-path VEP files, and its VCF record; a change here silently NAs a VAF
   shapes = data.table(
     space = c("vcf", "vcf", "vcf", "vcf", "vcf",
               "vep", "vep", "vep", "vep", "vep", "vep"),

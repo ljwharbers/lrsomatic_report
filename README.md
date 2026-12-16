@@ -495,8 +495,8 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   longer supplies its **VAF, depth, genotype or phase set** (see
 >   [Expected input layout](#expected-input-layout)); on the cell-line test runs that was up to
 >   2,058 calls per sample. Reading only those records also makes the render about a minute
->   and a half faster and several GB lighter on a merged VCF. A VCF sample named like
->   `P1_normal` is now recognised as the normal.
+>   and a half faster on a merged VCF. A VCF sample named like `P1_normal` is now recognised
+>   as the normal.
 >
 > **Changed in 2.3.0:**
 > - Optional **HMF driver annotation** section (`--hmf-driver-panel`, `--hmf-ensembl-data-dir`,
