@@ -21,7 +21,6 @@ requirements:
     - quarto
     - r-quarto
     - r-data.table
-    - r-dplyr
     - r-dt
     - r-htmltools
     - r-optparse

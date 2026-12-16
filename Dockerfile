@@ -83,7 +83,7 @@ RUN set +u; \
     quarto --version; \
     samtools --version; \
     pngquant --version; \
-    Rscript -e 'for (p in c("optparse","quarto","yaml","data.table","dplyr","DT","htmltools","ggplot2","svglite","circlize","knitr","R.utils","base64enc")) library(p, character.only = TRUE)'; \
+    Rscript -e 'for (p in c("optparse","quarto","yaml","data.table","DT","htmltools","ggplot2","svglite","circlize","knitr","R.utils","base64enc")) library(p, character.only = TRUE)'; \
     test "$(render_report.R --version)" = "$(cat /opt/conda/share/lrsomatic_report/VERSION)"
 
 CMD ["render_report.R", "--help"]
