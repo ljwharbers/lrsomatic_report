@@ -185,7 +185,8 @@ parse_wakhan_integer_profile = function(path) {
   sv = if ("svs_breakpoints_ids" %in% names(dt)) as.character(dt$svs_breakpoints_ids) else NA_character_
   sv[!is.na(sv) & !nzchar(sv)] = NA_character_
   out[, sv_ids := sv]
-  out[, `:=`(cov_a = num("hp1_coverage"), cov_b = num("hp2_coverage"))]
+  cc = resolve_columns(dt, list(cov_a = c("hp1_coverage", "coverage_hp1"), cov_b = c("hp2_coverage", "coverage_hp2")))
+  out[, `:=`(cov_a = num(cc[["cov_a"]]), cov_b = num(cc[["cov_b"]]))]
   setcolorder(out, names(.empty_cn_segments()))
   out[]
 }
