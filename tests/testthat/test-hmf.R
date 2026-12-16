@@ -156,15 +156,16 @@ test_that("without a hotspot file, a hotspot-only call is no longer reported", {
 
 # ---- Copy number -----------------------------------------------------------------------
 
-cn_seg = function(chrom, start, end, total, zero = FALSE) {
+cn_seg = function(chrom, start, end, total, mask = NA_character_) {
   data.table(chrom = chrom, start = start, end = end, cn_a = total, cn_b = 0, total = total,
              minor = 0, conf = NA_real_, sv_ids = NA_character_, conf_a = NA_real_,
-             conf_b = NA_real_, zero_coverage = zero)
+             conf_b = NA_real_, cov_a = NA_real_, cov_b = NA_real_, mask = mask)
 }
 
 test_that("ASCAT and Wakhan are called separately; a gene no Wakhan segment covers is uncovered", {
-  # chr17's zero-coverage gap segment is what cna_parse() leaves out (cna_gap_segments())
-  wk = rbind(cn_seg("chr8", 49000, 52000, 10), cn_seg("chr9", 29000, 32000, 0))
+  # chr17's segment is one cna_parse() masked (cna_coverage_mask()): a row with no copy number
+  wk = rbind(cn_seg("chr8", 49000, 52000, 10), cn_seg("chr9", 29000, 32000, 0),
+             cn_seg("chr17", 19000, 22000, NA_real_, "zero coverage"))
   as = rbind(cn_seg("chr8", 49000, 52000, 5), cn_seg("chr9", 29000, 32000, 0),
              cn_seg("chr17", 19000, 22000, 0))
   cna = list(source = "wakhan", ploidy = 2, segments = wk,

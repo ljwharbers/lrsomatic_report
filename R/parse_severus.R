@@ -62,9 +62,9 @@ SV_YPOS    = c(INS = 1.0,       DEL = 0.66,      INV = 0.33,      DUP = 0.05)
 # One INFO sub-field per record, NA where absent: vcf_info_val() in R/utils.R
 .info_val = function(info_vec, key) vcf_info_val(info_vec, key)
 
-# Partner locus from ALT bracket notation (all four forms, with or without "chr"); NA for a single breakend
+# Partner locus from ALT bracket notation (all four forms, with or without "chr"; the position follows the LAST colon, as HLA-A*01:01:01:01 holds colons); NA for a single breakend
 .bnd_partner = function(alt) {
-  pat = "^.*?[\\[\\]]([^\\[\\]:]+):([0-9]+)[\\[\\]].*$"
+  pat = "^.*?[\\[\\]]([^\\[\\]]+):([0-9]+)[\\[\\]].*$"
   has = grepl(pat, alt, perl = TRUE)
   list(
     chrom = ensure_chr_prefix(ifelse(has, sub(pat, "\\1", alt, perl = TRUE), NA_character_)),
@@ -336,7 +336,8 @@ build_sv_table_from_vep = function(records, vep_sv_vcf) {
   if (!"orient_a" %in% names(sv))   sv[, orient_a := NA_integer_]
   if (!"orient_b" %in% names(sv))   sv[, orient_b := NA_integer_]
 
-  vep = parse_vep_vcf(vep_sv_vcf)
+  # Every FILTER, one row per record ID: the ID join only reaches records the SV table kept
+  vep = parse_vep_vcf(vep_sv_vcf, sv = TRUE)
   if (is.null(vep) || nrow(vep) == 0) {
     sv[, `:=`(gene_a = NA_character_, gene_b = NA_character_,
               consequence = NA_character_, impact = NA_character_)]
@@ -347,9 +348,12 @@ build_sv_table_from_vep = function(records, vep_sv_vcf) {
 
   # Highest-impact annotation first, so annot[1] below is the one that survives.
   impact_rank = setNames(seq_along(IMPACT_LEVELS), IMPACT_LEVELS)
-  vep[, impact_rank := impact_rank[impact]]
-  vep[is.na(impact_rank), impact_rank := 5L]
-  setorder(vep, impact_rank)
+  rank_rows = function(v) {
+    v[, impact_rank := impact_rank[impact]]
+    v[is.na(impact_rank), impact_rank := 5L]
+    setorder(v, impact_rank)
+  }
+  rank_rows(vep)
 
   collapse_genes = function(x) {
     g = unique(x[!is.na(x) & nzchar(x)])
@@ -362,14 +366,22 @@ build_sv_table_from_vep = function(records, vep_sv_vcf) {
         by = .(id)]
   } else NULL
 
-  by_locus = vep[, .(gene = collapse_genes(symbol),
-                     consequence = consequence[1], impact = impact[1]),
-                 by = .(chrom, pos)]
-
   # Key choice is made once for the whole table, not per side
   use_id = !is.null(by_id) && any(c(sv$id, sv$id_b) %in% by_id$id)
 
-  # Records filtered out on the annotation side simply get no symbols
+  # The locus fallback keeps the default per-allele parse: per-ID records at one locus would merge distinct SVs' genes
+  by_locus = NULL
+  if (!use_id) {
+    loc = parse_vep_vcf(vep_sv_vcf)
+    by_locus = if (is.null(loc) || nrow(loc) == 0)
+      data.table(chrom = character(), pos = integer(), gene = character(),
+                 consequence = character(), impact = character())
+    else rank_rows(loc)[, .(gene = collapse_genes(symbol),
+                            consequence = consequence[1], impact = impact[1]),
+                        by = .(chrom, pos)]
+  }
+
+  # Records with no annotation record of their own simply get no symbols
   side_annot = function(ids, chroms, positions) {
     src = if (use_id) by_id else by_locus
     m   = if (use_id) match(ids, by_id$id)

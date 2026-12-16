@@ -105,7 +105,7 @@ tags$div(
     tags$li(class = "kf-legend__item kf-tier-2", tags$strong("Tier 2"),
             " weaker: predicted-damaging missense, loss of function in an oncogene, SV with no exon annotated"),
     tags$li(class = "kf-legend__item kf-tier-3", tags$strong("Tier 3"),
-            " low confidence: SV near (not in) the gene, intronic SV, copy number in a pseudoautosomal or IG/TR locus"),
+            " low confidence: SV near (not in) the gene, intronic SV, copy number in a pseudoautosomal or IG/TR locus or on short / low-confidence segments"),
     if (kf_n_rescued > 0)
       tags$li(class = "kf-legend__item kf-tier-rescued", tags$strong("Rescued"),
               " SV that failed Severus' own filters and was kept only by the whitelist; hidden unless shown")),
@@ -168,7 +168,8 @@ table_details(
   "is not listed, and one that the other caller also made is not rescued.",
   tags$br(),
   tags$strong("Copy number"), " (gene-level calls of the Copy number section): amplification or homozygous deletion (deep deletion: below the high-ploidy threshold but not CN 0). ",
-  "Calls in a pseudoautosomal region (", if (!is.null(params$reference)) params$reference else "", ") and in IG/TR loci are tier 3. ",
+  "Calls in a pseudoautosomal region (", if (!is.null(params$reference)) params$reference else "", ") and in IG/TR loci are tier 3, and so are calls whose segments total under ", fmt_bp(CNA_KF_MIN_SEGMENT_BP),
+  " or have a Wakhan confidence under ", CNA_KF_MIN_CONFIDENCE, ". ",
   "Loss of heterozygosity is not a finding on its own; it is noted on the gene's other rows, and with a listed small variant ",
   "reads “possible biallelic (LOH)”.",
   tags$br(),

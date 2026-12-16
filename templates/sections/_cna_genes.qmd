@@ -147,9 +147,16 @@ thr = if (is.na(pl)) "no ploidy is available, so no calls were made." else if (l
          " and deep deletion = total CN < ploidy − ", CNA_LOSS_OFFSET, " = ",
          cna_fmt(pl - CNA_LOSS_OFFSET), " (homozygous deletion when the total CN is 0).")
 male = is_male(params$sex)
-seg_txt = if (identical(cna$source, "wakhan"))
-  paste0("Wakhan rank-1 integer_profile.bed (", fmt_int(nrow(cna$segments)), " haplotype-resolved segments)") else
+wk = if (identical(cna$source, "wakhan") && length(cna$profiles) > 0) cna$profiles[[1]] else NULL
+rank1_unused = !is.null(wk) && wk$rank != 1 && nrow(cna$solutions) > 0 && 1 %in% cna$solutions$solution_rank
+seg_txt = if (!is.null(wk))
+  paste0("Wakhan rank-", wk$rank, " ", if (grepl("integer_profile", basename(wk$path))) "integer_profile.bed"
+         else "copynumbers_segments_HP_1/HP_2.bed", " (", fmt_int(sum(!is.na(cna$segments$total))),
+         " haplotype-resolved segments with copy number",
+         if (rank1_unused) "; rank 1 had no readable profile" else "", ")") else
   paste0("ASCAT segments_raw.txt (", fmt_int(nrow(cna$segments)), " allele-specific segments; Wakhan profile not found)")
+mask_txt = if (!is.null(wk)) cna_mask_note(wk, male) else if (identical(cna$source, "ascat"))
+  "The coverage check of state-0 segments was not applied (ASCAT segments carry no coverage): a homozygous deletion is called on ASCAT's copy number alone."
 n_wg = nrow(cna$wakhan_genes)
 table_details(
   tags$p("Calls follow the COSMIC Cancer Gene Census CNA definition and are made on the total copy number ",
@@ -164,8 +171,12 @@ table_details(
          "lowest; “partial” marks a gene whose segments disagree, and Total CN then shows the range. ",
          "LOH = no minor allele on a non-zero segment where two alleles are expected. ",
          "Neutral genes are hidden unless “Show all panel genes” is ticked; the table follows the panel selection above."),
-  tags$p("Purity / ploidy by source: ", pp_txt,
-         ". Wakhan's is the cell purity of its rank-1 solution; the calls use the ploidy of the segment source."),
+  if (!is.null(mask_txt)) tags$p(mask_txt),
+  tags$p("Key findings: an amplification or homozygous / deep deletion whose supporting segments total less than ",
+         fmt_bp(CNA_KF_MIN_SEGMENT_BP), " or have a Wakhan confidence below ", CNA_KF_MIN_CONFIDENCE,
+         " is tier 3 (ASCAT segments carry no confidence)."),
+  tags$p(paste0("Purity / ploidy by source: ", pp_txt, ". Wakhan's is the cell purity of its rank-",
+                if (!is.null(wk)) wk$rank else 1, " solution; the calls use the ploidy of the segment source.")),
   if (n_wg > 0 || cna$wakhan_genes_dropped > 0)
     tags$p("Wakhan's per-gene file (genes_copynumber_states.bed, ", fmt_int(n_wg), " rows kept) is used only for panel genes without coordinates (source “Wakhan gene file”); ",
            fmt_int(cna$wakhan_genes_dropped), " of its rows were dropped as implausible (haplotype state > ", CNA_MAX_PLAUSIBLE_CN, ")."),

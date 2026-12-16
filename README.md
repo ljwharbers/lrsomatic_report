@@ -103,7 +103,8 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 --purity-spread-warn  Purity difference (max − min over the top solution of ASCAT, Wakhan
                   and SAVANA) at which the report warns that the callers disagree
                   (default: 0.2; a value above 1 never warns). See Copy-number calls.
---hmf-driver-panel  HMF DriverGenePanel.38.tsv (oncoanalyser resource bundle, GRCh38). Turns on
+--hmf-driver-panel  HMF DriverGenePanel.38.tsv (oncoanalyser resource bundle, GRCh38, or a CHM13 copy
+                  lifted by the pipeline). Turns on
                   the HMF driver annotation section and adds the panel as the selectable gene
                   list hmf_driver. Needs --hmf-ensembl-data-dir. See HMF driver annotation.
 --hmf-ensembl-data-dir  The bundle's common/ensembl_data directory (ensembl_gene_data.csv,
@@ -223,6 +224,7 @@ From the gene-level calls of the copy-number section:
 | 1 | Amplification — not listed at all for a tumour suppressor |
 | 1 | Homozygous or deep deletion — tier 2 for an oncogene |
 | 3 | Either call in a **pseudoautosomal region** (reads from the chrX and chrY copies map to one of them, so a PAR gene can read CN 0 with nothing deleted) or at an **IG/TR locus** (physiologically rearranged and deleted in lymphocytes) |
+| 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. A gene placed by Wakhan's per-gene file is judged on the profile segments under it. ASCAT segments have no confidence and are judged on length only |
 
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
 Tier 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
@@ -237,16 +239,52 @@ genes on an embedded list.
 
 Segments come from Wakhan's rank-1 `integer_profile.bed` (haplotype-resolved) — or, for Wakhan
 builds that write none, its `bed_output/*_copynumbers_segments_HP_{1,2}.bed` pair — else ASCAT's
-`segments_raw.txt`. In the HP pair, a segment with no reads on either haplotype (median coverage
-0) that overlaps a reference gap band (centromere, heterochromatin, acrocentric stalk: `acen`,
-`gvar`, `stalk` in the cytobands) is no data rather than CN 0. It is left out, so a gene there
-reads "no segment", not a homozygous deletion. A zero-coverage segment off the gaps is kept: a
-clonal homozygous deletion has no reads either. The purity and ploidy used are those of the same source, so the thresholds
+`segments_raw.txt`. The best-ranked Wakhan solution with a readable profile is used, and the
+section names its rank. The purity and ploidy used are those of the same source, so the thresholds
 and the segments share one ploidy scale; every source found (Wakhan cell purity, ASCAT, SAVANA)
 is listed, because they can disagree.
 
-**Purity disagreement warning.** Only each caller's top solution is compared — Wakhan's rank 1
-(`solutions_ranks.tsv`, cell purity), ASCAT's fit (`purityploidy.txt`) and SAVANA's rank 1
+**Wakhan segments without copy-number support are masked** (ASCAT segments never are). A masked
+segment has no copy number at all — not in the gene calls, the genome-level WGD / LOH fractions,
+the estimated ploidy, the circos ring, the profile plot or the HMF calls — so a gene on masked
+segments only reads **no segment**, never a homozygous deletion:
+
+- **No reads on either haplotype** (median coverage 0 on both) is no data, wherever it is. These
+  are mostly centromeres, heterochromatin and acrocentric arms, where Wakhan writes state 0 for
+  lack of reads; a real clonal deletion cannot be told apart from them without reads either.
+- **State 0 with more coverage than a deletion can leave.** At purity *p* and ploidy *P*, a clonal
+  homozygous deletion keeps only the normal cells' reads: 2(1 − *p*) / (*p* × *P* + 2(1 − *p*)) of
+  the autosomal median total coverage (HP1 + HP2, length-weighted, over segments with reads), half
+  that on chrX/chrY in a male. A state-0 segment is masked when its total coverage is more than
+  **1.5×** that **and** more than **10 %** of the median. The 10 % floor keeps a real deletion's
+  few residual (mismapped) reads from masking it where the expected coverage is near 0, at purity
+  close to 1. The check needs Wakhan's coverage columns, a purity, a ploidy and an autosomal median;
+  without any of them it is not applied, state-0 segments are called as before, and the footnote
+  under the gene-level table says so. Without coverage columns neither rule can run, and the
+  footnote says that instead of counting zero segments without reads.
+
+A row of Wakhan's per-gene file is masked the same way. Wakhan copies each row's state from the
+segment holding the row's start, so the row is masked when that segment is; a row that only runs
+on into a masked segment keeps its call, as a gene with coordinates over the same span does. A
+state-0 row is also held to the coverage rule on its own coverage (`actual_coverage_hp1` +
+`actual_coverage_hp2`, Wakhan's mean allele depth at the phased heterozygous SNPs in the gene).
+That coverage is 0 where the gene has no phased heterozygous SNP, not where it has no reads, so a
+0 there masks nothing.
+
+The footnote also counts the segments masked each way. The 1.5× tolerance comes from the twelve
+COLO829 / CCS15 / HG008 cell-line runs (ONT and PacBio, paired and tumour-only): the CDKN2A/B
+deletion of CCS15 sits at 0.3–1.1× the expected coverage in all four of its runs, and state-0
+segments with plainly too much coverage sit higher — a 21 Mb chr4 "deletion" at 69 % of the median
+(1.7×), and HG008 segments at 18–59 % of the median (5.9–8.8×). The cut is not clean: among
+segments above the floor the highest kept is at 1.48× and the lowest masked at 1.55×, and segments
+of unknown truth fall on both sides. The 10 % floor lets three small segments of the two
+near-purity-1 COLO829 runs stay state 0 (the CT47A tandem array on chrX at 2–7 % of the median, a
+chrY pericentromeric segment at 5 %); none overlaps a listed gene, and no floor low enough to mask
+them would leave room for residual reads. It cannot help on a low-purity solution, where a deletion
+and a single-copy loss leave similar coverage.
+
+**Purity disagreement warning.** Only each caller's top solution is compared — Wakhan's rank used
+for the segments, normally rank 1 (`solutions_ranks.tsv`, cell purity), ASCAT's fit (`purityploidy.txt`) and SAVANA's rank 1
 (`*_fitted_purity_ploidy.tsv`); a caller that was skipped, failed or wrote no purity drops out,
 and with fewer than two left there is nothing to compare. When the highest and lowest purity
 differ by **0.2 or more** (`--purity-spread-warn`), a warning box opens the overview and the
@@ -343,8 +381,8 @@ SAGE's more sensitive calling tier, and it says nothing about actionability.
 over the gene's canonical exons, for genes with `reportDeletion` or `reportAmplification`:
 DEL = minimum total CN **< 0.5**; AMP = minimum total CN **> amplificationRatio × ploidy**
 (amplificationRatio from the panel, default **3**; halved on chrX in a male); PARTIAL_AMP = only
-the maximum exceeds it. Wakhan's zero-coverage segments over reference gaps are left out (see
-Copy number above), so a gene there is "uncovered" rather than deleted; the footnote lists uncovered genes per source, because an ASCAT
+the maximum exceeds it. Wakhan's masked segments (no reads, or state 0 with more coverage than a
+deletion leaves; see Copy-number calls above) are left out, so a gene there is "uncovered" rather than deleted; the footnote lists uncovered genes per source, because an ASCAT
 gap can hide a homozygous deletion. In addition, every **deletion called by an SV caller**
 (Severus DEL, SAVANA `+-` pair) that removes canonical exons of a `reportDeletion` gene is listed
 — whatever the copy number says, and possibly heterozygous, and however large (SAVANA's typed `+-`
@@ -468,6 +506,15 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
 > **Unreleased:**
+> - **Wakhan copy number needs coverage support** (#39). A Wakhan segment with no reads on either
+>   haplotype is no data everywhere — before, only over a reference gap band, and only in the
+>   `bed_output/` HP-pair layout: from `integer_profile.bed` it was always read as CN 0, which called
+>   NBEAP1, NOTCH2 and other pericentromeric genes homozygously deleted in every paired run. A
+>   state-0 segment with more than 1.5× the coverage a clonal deletion leaves at the solution's
+>   purity and ploidy, and more than 10 % of the median, is masked too. An amplification or deletion key finding on segments shorter
+>   than 50 kb or below Wakhan confidence 0.4 is tier 3. The gene-level footnote counts the masked
+>   segments and names the Wakhan rank used, as does the genome zoom's note. A row of Wakhan's per-gene
+>   file is masked with the segment at its start, or on its own coverage. See [Copy-number calls](#copy-number-calls).
 > - The small-variant and SV tables open **sorted by predicted pathogenicity** (see
 >   [Small-variant table](#small-variant-table) and [SV table](#sv-table)); they used to open in
 >   file order. The sidecar `*_small_variants.tsv.gz` has the same row order.
@@ -491,6 +538,12 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   button column out.
 > - Gene-level copy number: the call `loss` is labelled **heterozygous loss**, and a note under
 >   the table says how a gene gets its call (any segment overlapping its span by at least 1 bp).
+> - Small variants: a germline or rejected record at the same position as a somatic call no
+>   longer supplies its **VAF, depth, genotype or phase set** (see
+>   [Expected input layout](#expected-input-layout)); on the cell-line test runs that was up to
+>   2,058 calls per sample. Reading only those records also makes the render about a minute
+>   and a half faster on a merged VCF. A VCF sample named like `P1_normal` is now recognised
+>   as the normal, and a sample chosen by anything but the report's own name always warns.
 >
 > **Changed in 2.3.0:**
 > - Optional **HMF driver annotation** section (`--hmf-driver-panel`, `--hmf-ensembl-data-dir`,
@@ -769,7 +822,7 @@ The tracks, top to bottom:
 | Genes | The genes of the ticked gene lists, or of every embedded list when none is ticked, plus genes typed under Custom… that an embedded list places (a typed gene on no list has no position in the report, and the notes under the panel name it); **bold** for a tier 1–2 key finding of the ticked lists (none is bold with no list ticked). A name that does not fit keeps its box | The lists' own coordinates (every row, whatever `applies_to`), and the circos label positions for key-finding genes on no list |
 | SNV density | Somatic single-nucleotide variants per **100 kb** bin, shown per Mb, the axis scaled to the densest bin in view; below a 2 Mb view the note calls the bins coarse | The same SNVs as the ring's 1 Mb density |
 | SVs | One lane per type (INS, DEL, INV, DUP), then a junction lane: a breakend pair on this chromosome is an arc, one to another chromosome a stub naming it; a stub to a contig the circos does not plot is dashed and not clickable. Each junction is listed under both of its chromosomes | The same SV caller and calls as the circos SV ring and links (Severus when it has calls, else SAVANA; whitelist-rescued calls are left out, as on the ring) |
-| Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (Wakhan rank 1, else ASCAT, named in the note), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
+| Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (the Wakhan rank used, normally 1, else ASCAT; the note names the source and the Wakhan rank), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
 
 Notes under the panel say which tracks are absent and why. The zoom needs a browser with
 `DecompressionStream` (current Chrome, Edge, Firefox and Safari); an older one shows a message in
@@ -1198,6 +1251,15 @@ run or not found.
 
 **Small variants come from the VEP annotation only.** `*_SOMATIC_VEP.vcf.gz` defines the
 variant set; VAF, depth, genotype and phase set are joined from the VCF that VEP annotated.
+When that VCF is a merged one (it declares `INFO/CALLER`), only its records the VEP side keeps
+are read: `FILTER` `PASS` or `.`, from a somatic caller. Germline (DeepVariant, Clair3) and
+rejected records at the same position can therefore no longer supply a somatic variant's values.
+If two somatic callers still report one variant, ClairS's record is used, then DeepSomatic's.
+In a VCF with several samples, the one named for the report is read. Otherwise the report takes
+the first whose name does not mark it as the normal (`normal`, `blood`, `germline` or `ref` at
+the start of the name; `normal`, `germline`, `ref` or `reference` as a `_`/`-`/`.`-separated part
+of it, as in `P1_normal`), warns that it guessed, and the footnote names the sample. `blood`
+counts only at the start, because in a blood cancer the blood sample is the tumour.
 DeepSomatic writes the genotype `1/1` on every somatic call by convention, so the genotype of a
 DeepSomatic call (by `INFO/CALLER`, or a VCF with a DeepVariant header and no other caller's
 `##source`) is left blank, and the footnote says those calls carry no phase set. Runs predating `variants/phased/` yield VAF and depth but no phase set. If none is found the

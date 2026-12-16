@@ -123,6 +123,15 @@ test("an empty chromosome says so per track; a missing track is left out", funct
   assert.ok(/capped at 4/.test(capped));
   var cs = draw(chr1, z.wholeChrom("chr1", chr1.len), { cn: { source: "ascat", capped: true } }).svg;
   assert.ok(/>4\+<\/text>/.test(cs) && !/gz-cn-over/.test(cs));
+  // The Wakhan rank comes from the index (window.GENOME_ZOOM.cn), not the blob; an older report has none
+  var wk = function (cn) { return z.viewNotes(chr1, z.wholeChrom("chr1", chr1.len), { tracks: blob.tracks, cn: cn }).join(" "); };
+  var ranked = z.zoomCn({ source: "wakhan", capped: false }, { source: "wakhan", capped: false, rank: 2 });
+  assert.deepStrictEqual(ranked, { source: "wakhan", capped: false, rank: 2 });
+  assert.ok(/Copy number: Wakhan rank-2 haplotype-resolved segments/.test(wk(ranked)));
+  var older = wk(z.zoomCn({ source: "wakhan", capped: false }, { source: "wakhan", capped: false }));
+  assert.ok(/Copy number: Wakhan haplotype-resolved segments/.test(older) && !/rank/.test(older));
+  assert.strictEqual(z.zoomCn(null, { source: "wakhan", rank: 1 }), null);
+  assert.deepStrictEqual(z.zoomCn({ source: "ascat", capped: true }, undefined), { source: "ascat", capped: true });
 });
 
 // A ring like R/circos.R's: chr1 from 12 o'clock clockwise, the last sector next to the gap, degrees unwrapped

@@ -22,13 +22,14 @@ GENOME_ZOOM_DATA_ID = "genome-zoom-data"
 
 # The copy-number segments the ring drew, uncapped where they can be: circos_cn_segments()' own
 # `uncapped` copy when it took the CN section, else its capped ASCAT fallback.
-# list(source, capped, segments = data.table(chrom, start, end, major, minor, total)) or NULL
+# list(source, capped, rank, segments = data.table(chrom, start, end, major, minor, total)) or NULL
 genome_zoom_cn = function(circos_cn) {
   if (is.null(circos_cn) || !.gz_has(circos_cn$segments, "chr")) return(NULL)
   if (.gz_has(circos_cn$uncapped, c("chrom", "start", "end", "major", "minor", "total")))
-    return(list(source = circos_cn$source, capped = FALSE, segments = as.data.table(circos_cn$uncapped)))
+    return(list(source = circos_cn$source, capped = FALSE, rank = circos_cn$rank,
+                segments = as.data.table(circos_cn$uncapped)))
   g = as.data.table(circos_cn$segments)
-  list(source = circos_cn$source, capped = TRUE, segments = data.table(
+  list(source = circos_cn$source, capped = TRUE, rank = circos_cn$rank, segments = data.table(
     chrom = as.character(g$chr), start = as.numeric(g$startpos), end = as.numeric(g$endpos),
     major = as.numeric(g$major_cn), minor = as.numeric(g$minor_cn), total = as.numeric(g$total_cn)))
 }
@@ -166,14 +167,16 @@ genome_zoom_json = function(d) {
          ',"chroms":[', paste(chroms, collapse = ","), "]}")
 }
 
-# The plain index the hit targets are built from (window.GENOME_ZOOM); `cn` as in genome_zoom_data()
+# The plain index the hit targets are built from (window.GENOME_ZOOM); `cn` as in genome_zoom_data(), plus the
+# Wakhan rank, which the blob does not carry
 genome_zoom_index = function(geometry, sectors, bin = GENOME_ZOOM_BIN, cn = NULL) {
   gk = c("width", "height", "cx", "cy", "r_outer", "r_inner")
   geom = paste0("{", paste0(gk, ":", vapply(gk, function(k) .gz_num(geometry[[k]]), character(1)), collapse = ","), "}")
   secs = paste0("[", paste0("[", js_string(sectors$chrom), ",", .gz_num(round(sectors$start_deg, 5)), ",",
                             .gz_num(round(sectors$end_deg, 5)), ",", .gz_num(sectors$x0), ",",
                             .gz_num(sectors$x1), "]", collapse = ","), "]")
-  cnj = if (is.null(cn)) "null" else sprintf("{source:%s,capped:%s}", js_string(cn$source), .gz_bool(cn$capped))
+  rank = if (!is.null(cn$rank) && !is.na(cn$rank)) paste0(",rank:", .gz_num(cn$rank)) else ""
+  cnj = if (is.null(cn)) "null" else sprintf("{source:%s,capped:%s%s}", js_string(cn$source), .gz_bool(cn$capped), rank)
   sprintf("{v:1,geom:%s,sectors:%s,bin:%s,cn:%s}", geom, secs, .gz_num(bin), cnj)
 }
 
@@ -182,9 +185,10 @@ genome_zoom_index = function(geometry, sectors, bin = GENOME_ZOOM_BIN, cn = NULL
 build_genome_zoom = function(circos_res, chrom_lens, cytobands = NULL, snv = NULL, sv_circos = NULL,
                              circos_cn = NULL, all_panels = NULL, loci = NULL) {
   if (is.null(circos_res) || is.null(circos_res$geometry) || !.gz_has(circos_res$sectors, "chrom")) return(NULL)
-  d = genome_zoom_data(circos_res$sectors, chrom_lens, cytobands, snv, sv_circos,
-                       genome_zoom_cn(circos_cn), genome_zoom_genes(all_panels, loci))
-  list(index = genome_zoom_index(circos_res$geometry, circos_res$sectors, d$bin, d$cn),
+  cn = genome_zoom_cn(circos_cn)
+  d = genome_zoom_data(circos_res$sectors, chrom_lens, cytobands, snv, sv_circos, cn, genome_zoom_genes(all_panels, loci))
+  list(index = genome_zoom_index(circos_res$geometry, circos_res$sectors, d$bin,
+                                 if (!is.null(d$cn)) c(d$cn, list(rank = cn$rank))),
        blob = pileup_blob(genome_zoom_json(d)), data = d)
 }
 
