@@ -11,15 +11,12 @@ PASS_FILTERS = c("PASS", ".")
 has_caller_header = function(hdr) any(startsWith(hdr, "##INFO=<ID=CALLER,"))
 
 # INFO/CALLER of each record as written, NA where absent; matched as a whole key, so SOMATIC_CALLER= does not count
-# INFO/CALLER of each record as written, NA where absent; matched as a whole key, so SOMATIC_CALLER= does not count
+# Copies only the match: a CSQ INFO is kilobytes, and splitting 5.4M of them set the render's memory peak (21.6 GB on COLO829-ONT, 12.0 GB now)
 vcf_info_caller = function(info) {
-  info = paste0(";", info)
+  m = regexpr("(?<![^;])CALLER=[^;]*", info, perl = TRUE)
   out = rep(NA_character_, length(info))
-  hit = which(grepl(";CALLER=", info, fixed = TRUE))
-  if (length(hit) > 0) {
-    x = tstrsplit(info[hit], ";CALLER=", fixed = TRUE, keep = 2L)[[1]]
-    out[hit] = tstrsplit(x, ";", fixed = TRUE, keep = 1L)[[1]]
-  }
+  hit = !is.na(m) & m > 0L
+  out[hit] = substring(regmatches(info, m), 8L)
   out[!is.na(out) & !nzchar(out)] = NA_character_
   out
 }
