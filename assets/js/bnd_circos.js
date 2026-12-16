@@ -16,7 +16,10 @@
   var GAP_DEG      = 2;    // between adjacent sectors
   var GAP_LAST_DEG = 6;    // after the last, so the ring has a visible seam
   var START_DEG    = 90;   // 12 o'clock, matching the genome-wide circos
-  var MIN_LABEL_SEP_DEG = 3.4;  // greedy de-overlap target for gene labels
+  var MIN_LABEL_SEP_DEG = 3.4;  // closest two gene labels may sit
+  // A straight connector from R_TICK to R_LABEL - 6 clears the ideogram up to acos(352 / 372) = 18.9 degrees
+  var MAX_LABEL_SHIFT_DEG = 15;
+  var DEFAULT_WINDOW_BP = 1e6;   // SV_PANEL_WINDOW_BND, when the page does not define it
 
   // Giemsa stains, as circlize draws them.
   var STAIN = {
@@ -76,20 +79,132 @@
            "A" + r0 + "," + r0 + " 0 " + large + " 0 " + p3[0] + "," + p3[1] + "Z";
   }
 
-  // Push labels apart until none is closer than MIN_LABEL_SEP_DEG (forward then backward pass); connectors show the displacement
-  function deoverlap(items) {
-    if (items.length < 2) return items;
-    items.sort(function (a, b) { return b.angle - a.angle; });
-    var i;
-    for (i = 1; i < items.length; i++) {
-      var minA = items[i - 1].angle - MIN_LABEL_SEP_DEG;
-      if (items[i].angle > minA) items[i].angle = minA;
+  function clockwise(deg) { return ((START_DEG - deg) % 360 + 360) % 360; }
+
+  function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+  // One marker and one label per (chrom, gene): lists can ship the same gene with slightly different spans
+  function collapseGenes(genes) {
+    var by = {}, out = [];
+    genes.forEach(function (g) {
+      var k = g.chrom + "|" + g.gene, m = by[k];
+      if (!m) {
+        m = by[k] = { chrom: g.chrom, gene: g.gene, start: g.start, end: g.end, panels: [] };
+        out.push(m);
+      }
+      m.start = Math.min(m.start, g.start);
+      m.end = Math.max(m.end, g.end);
+      String(g.panels || "").split(",").forEach(function (p) {
+        if (p && m.panels.indexOf(p) < 0) m.panels.push(p);
+      });
+    });
+    out.forEach(function (m) { m.panels = m.panels.join(","); });
+    return out;
+  }
+
+  // Overlapping runs merge into groups placed to minimise their largest shift (not on their mean: the shift is what is capped)
+  function spreadLabels(xs, gap) {
+    var groups = xs.map(function (a, i) { return { i0: i, n: 1, start: a }; });
+    function place(g) {
+      var lo = Infinity, hi = -Infinity;
+      for (var k = 0; k < g.n; k++) {
+        var v = xs[g.i0 + k] - k * gap;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      g.start = (lo + hi) / 2;
     }
-    for (i = items.length - 2; i >= 0; i--) {
-      var maxA = items[i + 1].angle + MIN_LABEL_SEP_DEG;
-      if (items[i].angle < maxA) items[i].angle = maxA;
+    var changed = true;
+    while (changed && groups.length > 1) {
+      changed = false;
+      var next = [groups[0]];
+      for (var i = 1; i < groups.length; i++) {
+        var prev = next[next.length - 1], g = groups[i];
+        if (g.start < prev.start + prev.n * gap - 1e-9) {
+          prev.n += g.n;
+          place(prev);
+          changed = true;
+        } else next.push(g);
+      }
+      groups = next;
     }
-    return items;
+    var out = [];
+    groups.forEach(function (g) { for (var k = 0; k < g.n; k++) out.push(g.start + k * gap); });
+    return out;
+  }
+
+  // Cut the circle at the widest gap between genes so no cluster straddles the cut, then check the seam explicitly
+  function fitLabels(list, gap, maxShift) {
+    var n = list.length;
+    if (!n) return [];
+    var xs = list.map(function (it, j) { return { j: j, c: clockwise(it.at), gene: it.gene }; });
+    xs.sort(function (p, q) { return p.c - q.c || cmp(p.gene, q.gene) || p.j - q.j; });
+    var cut = 0, widest = -1, i;
+    for (i = 0; i < n; i++) {
+      var d = (i + 1 < n ? xs[i + 1].c : xs[0].c + 360) - xs[i].c;
+      if (d > widest) { widest = d; cut = (i + 1) % n; }
+    }
+    var lin = xs.slice(cut).concat(xs.slice(0, cut).map(function (x) {
+      return { j: x.j, c: x.c + 360, gene: x.gene };
+    }));
+    var pos = spreadLabels(lin.map(function (x) { return x.c; }), gap);
+    if (n > 1 && pos[n - 1] - pos[0] > 360 - gap + 1e-9) return null;
+    var out = new Array(n);
+    for (i = 0; i < n; i++) {
+      var shift = pos[i] - lin[i].c;
+      if (Math.abs(shift) > maxShift + 1e-9) return null;
+      out[lin[i].j] = list[lin[i].j].at - shift;
+    }
+    return out;
+  }
+
+  function placeLabels(items, opts) {
+    opts = opts || {};
+    var gap = opts.gap || MIN_LABEL_SEP_DEG;
+    var maxShift = opts.maxShift !== undefined ? opts.maxShift : MAX_LABEL_SHIFT_DEG;
+    var order = items.slice().sort(function (a, b) {
+      return (b.selected ? 1 : 0) - (a.selected ? 1 : 0) ||
+             cmp(a.dist === undefined ? Infinity : a.dist, b.dist === undefined ? Infinity : b.dist) ||
+             cmp(a.gene, b.gene) || cmp(a.chrom, b.chrom);
+    });
+    var kept = [];
+    order.forEach(function (it) {
+      var trial = kept.concat([it]);
+      if (fitLabels(trial, gap, maxShift)) kept = trial;
+    });
+    var angles = fitLabels(kept, gap, maxShift), at = new Map();
+    kept.forEach(function (it, j) { at.set(it, angles[j]); });
+    return items.map(function (it) {
+      var o = {};
+      for (var k in it) o[k] = it[k];
+      o.labelAngle = at.has(it) ? at.get(it) : null;
+      return o;
+    });
+  }
+
+  function labelGenes(genes, links, sectors, selected, windowBp, opts) {
+    var bps = {};
+    links.forEach(function (l) {
+      [[l.chromA, l.posA], [l.chromB, l.posB]].forEach(function (b) {
+        (bps[b[0]] = bps[b[0]] || []).push({ pos: b[1], id: l.id });
+      });
+    });
+    var items = collapseGenes(genes).map(function (g) {
+      var dist = Infinity, picked = false;
+      (bps[g.chrom] || []).forEach(function (b) {
+        var d = Math.max(0, g.start - b.pos, b.pos - g.end);
+        if (d < dist) dist = d;
+        if (d <= windowBp && selected && selected.has(b.id)) picked = true;
+      });
+      return {
+        gene: g.gene, panels: g.panels, chrom: g.chrom, start: g.start, end: g.end,
+        at: angleOf(sectors, g.chrom, (g.start + g.end) / 2),
+        a0: angleOf(sectors, g.chrom, g.start),
+        a1: angleOf(sectors, g.chrom, g.end),
+        selected: picked, dist: dist
+      };
+    }).filter(function (g) { return g.at !== null; });
+    return placeLabels(items, opts);
   }
 
   // --- Drawing -----------------------------------------------------------
@@ -114,7 +229,7 @@
       note.className = "bnd-circos-empty";
       note.textContent = "No breakends match the current filter.";
       host.appendChild(note);
-      return { arcs: 0, genes: 0, chroms: 0 };
+      return { arcs: 0, genes: 0, labelled: 0, chroms: 0 };
     }
 
     var sectors = layout(chroms, function (c) { return lenOf[c] || 0; });
@@ -174,41 +289,37 @@
     });
 
     // Gene track: only the genes the visible rows actually name.
-    var genes = D.genes.filter(function (g) {
+    var windowBp = typeof SV_PANEL_WINDOW_BND === "number" ? SV_PANEL_WINDOW_BND : DEFAULT_WINDOW_BP;
+    var placed = labelGenes(D.genes.filter(function (g) {
       return sectors[g.chrom] && visibleGenes.has(g.gene);
-    });
+    }), links, sectors, selected, windowBp);
+    var labelled = 0;
 
     // Gene bodies get a floor of ~half a degree: they are markers, not spans to scale
-    var placed = deoverlap(genes.map(function (g) {
-      var mid = (g.start + g.end) / 2;
-      return {
-        gene: g.gene, panels: g.panels, chrom: g.chrom,
-        at: angleOf(sectors, g.chrom, mid),
-        angle: angleOf(sectors, g.chrom, mid),
-        a0: angleOf(sectors, g.chrom, g.start),
-        a1: angleOf(sectors, g.chrom, g.end)
-      };
-    }).filter(function (g) { return g.at !== null; }));
-
     placed.forEach(function (g) {
       var half = Math.max(Math.abs(g.a0 - g.a1) / 2, 0.25);
-      gBodies.appendChild(el("path", {
+      var body = el("path", {
         d: ringPath(g.at + half, g.at - half, R_IDEO, R_IDEO2),
         class: "bnd-gene-body",
         "data-gene": g.gene, "data-panels": g.panels
-      }));
+      });
+      var title = el("title", {});
+      title.textContent = g.gene + (g.panels ? " (" + g.panels.split(",").join(", ") + ")" : "");
+      body.appendChild(title);
+      gBodies.appendChild(body);
+      if (g.labelAngle === null) return;
+      labelled++;
 
-      // Connector from the locus out to wherever de-overlapping moved the label.
-      var p0 = pt(g.at, R_TICK), p1 = pt(g.angle, R_LABEL - 6);
+      var p0 = pt(g.at, R_TICK), p1 = pt(g.labelAngle, R_LABEL - 6);
       gLines.appendChild(el("polyline", {
         points: p0[0] + "," + p0[1] + " " + p1[0] + "," + p1[1],
         class: "bnd-gene-line", "data-gene": g.gene
       }));
 
       // Labels read outward on the right half and inward on the left, so each needs its own rotate()
-      var flip = Math.cos(g.angle * Math.PI / 180) < 0;
-      var lp = pt(g.angle, R_LABEL);
-      var rot = flip ? (180 - g.angle) : -g.angle;
+      var flip = Math.cos(g.labelAngle * Math.PI / 180) < 0;
+      var lp = pt(g.labelAngle, R_LABEL);
+      var rot = flip ? (180 - g.labelAngle) : -g.labelAngle;
       var t = el("text", {
         x: lp[0], y: lp[1],
         class: "bnd-gene-label",
@@ -241,7 +352,7 @@
     });
 
     host.appendChild(svg);
-    return { arcs: links.length, genes: placed.length, chroms: chroms.length };
+    return { arcs: links.length, genes: placed.length, labelled: labelled, chroms: chroms.length };
   }
 
   // --- Public surface ----------------------------------------------------
@@ -263,14 +374,25 @@
     };
   }
 
+  var api = {
+    layout: layout, angleOf: angleOf, clockwise: clockwise, collapseGenes: collapseGenes,
+    spreadLabels: spreadLabels, fitLabels: fitLabels, placeLabels: placeLabels,
+    labelGenes: labelGenes, normalise: normalise,
+    MIN_LABEL_SEP_DEG: MIN_LABEL_SEP_DEG, MAX_LABEL_SHIFT_DEG: MAX_LABEL_SHIFT_DEG,
+    DEFAULT_WINDOW_BP: DEFAULT_WINDOW_BP, START_DEG: START_DEG,
+    R_TICK: R_TICK, R_LABEL: R_LABEL
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof window === "undefined") return;
+
   var DATA = null;
 
   window.bndCircos = {
-    // Draw into `host` for a filter state (visibleIds/visibleGenes/selected Sets, null = everything); returns {arcs, genes, chroms}
+    // Draw into `host` for a filter state (visibleIds/visibleGenes/selected Sets, null = everything); returns {arcs, genes, labelled, chroms}
     render: function (host, visibleIds, visibleGenes, selected) {
-      if (!host) return { arcs: 0, genes: 0, chroms: 0 };
+      if (!host) return { arcs: 0, genes: 0, labelled: 0, chroms: 0 };
       if (!DATA) {
-        if (!window.BND_DATA) return { arcs: 0, genes: 0, chroms: 0 };
+        if (!window.BND_DATA) return { arcs: 0, genes: 0, labelled: 0, chroms: 0 };
         DATA = normalise(window.BND_DATA);
       }
       return draw(host, DATA, visibleIds, visibleGenes || new Set(),
