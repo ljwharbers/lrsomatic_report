@@ -645,8 +645,8 @@ sv_panel_hits = function(sv_table, panels,
 # Long-form SV panel hits: one row per (sv row, gene, side, gap, panel), in label order.
 #   row     index into sv_table
 #   id      sv_table$id[row] (NA when the table has no id column)
-#   gene    panel gene (coordinate mode: the panel's interval_gene as written; symbol mode:
-#           the upper-cased VEP symbol)
+#   gene    panel gene, upper-cased (coordinate mode: the panel's interval_gene; symbol mode:
+#           the VEP symbol)
 #   side    "A" | "B" (either breakend of a BND, or the annotated side in symbol mode) | "span"
 #   gap     0 when the locus overlaps the gene, else bp distance from the unpadded locus
 #   direct  gap == 0 (always TRUE in symbol mode: a VEP symbol sits on the breakend)

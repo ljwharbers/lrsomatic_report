@@ -109,6 +109,22 @@ check("escaped display HTML", multi.svPanelHitHtml(odd, COLS),
       'X&lt;Y (A, direct) [sym] <span class="cell-pill">a&amp;b</span>');
 check("bare label stays raw", multi.svPanelHitLabel(odd, COLS), "X<Y (A, direct) [sym]");
 
+// --- a missing position is missing, not 0 (sv_panel_hits() drops the row: pmin() with NA is NA) ----
+const nearStart = {
+  symbols: new Set(["NEAR0", "ATPOS"]), symbolsSv: new Set(["NEAR0", "ATPOS"]), hasCoords: true,
+  intervals: [["chr10", 1000, 2000, "NEAR0"], ["chr10", 4999000, 5001000, "ATPOS"]]
+};
+const np = load({}, { p: nearStart }, ["p"]);
+[null, undefined, ""].forEach(function (v) {
+  const delNoEnd = ["sv4", "DEL", "chr10", 5000000, null, "chr10", v, null];
+  check("non-BND with pos_b " + JSON.stringify(v) + ": no hit", np.svPanelHits(delNoEnd, COLS), []);
+  const delNoStart = ["sv5", "DEL", "chr10", v, null, "chr10", 5000000, null];
+  check("non-BND with pos_a " + JSON.stringify(v) + ": no hit", np.svPanelHits(delNoStart, COLS), []);
+  const bndNoB = ["sv6", "BND", "chr10", 5000000, null, "chr10", v, null];
+  check("BND with pos_b " + JSON.stringify(v) + ": side A only", np.svPanelHits(bndNoB, COLS),
+        ["ATPOS (A, direct)"]);
+});
+
 // --- nothing ticked -------------------------------------------------------------------------------
 const none = load(roles, { lymphoid: coordPanel }, []);
 check("no panel: no labels", none.svPanelHits(bnd, COLS), []);

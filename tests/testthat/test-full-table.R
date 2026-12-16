@@ -17,6 +17,17 @@ sidecar_of = function(vt) {
   f
 }
 
+# TRUE when the file is one gzip member: memDecompress() stops at the end of the first member,
+# gzfile() reads them all, so trailing members (which DecompressionStream("gzip") rejects) differ
+single_gzip_member = function(f) {
+  first = tryCatch(memDecompress(readBin(f, "raw", file.size(f)), type = "gzip"),
+                   error = function(e) raw(0))
+  con = gzfile(f, "rb")
+  on.exit(close(con))
+  all = readBin(con, "raw", n = 64 * file.size(f) + 1e6)
+  length(all) > 0 && identical(first, all)
+}
+
 test_that("the payload decodes to exactly the sidecar's bytes, and gunzips to the table", {
   vt = full_fixture()
   f = sidecar_of(vt)
@@ -38,6 +49,38 @@ test_that("the committed fixture the node test reads round-trips too", {
   p = full_table_payload(f)
   expect_equal(p$status, "embedded")
   expect_identical(base64enc::base64decode(p$b64), readBin(f, "raw", file.size(f)))
+})
+
+test_that("the sidecar and the committed fixture are a single gzip member", {
+  expect_true(single_gzip_member(sidecar_of(full_fixture())))
+  big = full_fixture()[rep(1:3, 20000)]
+  big[, pos := seq_len(.N)]
+  expect_true(single_gzip_member(sidecar_of(big)))
+  expect_true(single_gzip_member(file.path(repo_root, "tests", "fixtures", "full_table",
+                                           "fixture_small_variants.tsv.gz")))
+  # Two members by hand: whether fwrite's own gzip is multi-member depends on the data.table version
+  member = function(txt) {
+    f = tempfile(fileext = ".gz")
+    con = gzfile(f, "wb"); writeLines(txt, con); close(con)
+    readBin(f, "raw", file.size(f))
+  }
+  multi = tempfile(fileext = ".tsv.gz")
+  writeBin(c(member("a\tb"), member("1\t2")), multi)
+  expect_false(single_gzip_member(multi))
+})
+
+test_that("the single-member writer keeps fwrite's text and leaves no temp file behind", {
+  vt = full_fixture()
+  vt[, note := c('say "hi"', "tab\there", "two\nlines")]
+  dir = tempfile("ft_")
+  dir.create(dir)
+  f = file.path(dir, "S_small_variants.tsv.gz")
+  write_full_variant_table(vt, f)
+  write_full_variant_table(vt, f)
+  expect_equal(list.files(dir), basename(f))
+  ref = tempfile(fileext = ".tsv")
+  fwrite(vt, ref, sep = "\t")
+  expect_identical(readLines(gzfile(f)), readLines(ref))
 })
 
 test_that("the size cap and the option switch embedding off", {
