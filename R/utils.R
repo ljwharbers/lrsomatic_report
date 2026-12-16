@@ -623,10 +623,62 @@ fmt_bp = function(x) {
       paste0(x, " bp")))
 }
 
+# Embedded PNGs are palette-quantised with pngquant (--png-quantise): lossy, so a result is kept
+# only when pngquant's own quality score reaches PNG_QUANT_FLOOR and the file shrinks; any
+# other outcome (floor missed, larger, error, timeout, no binary) embeds the original bytes
+PNG_QUANT_FLOOR   = 95
+PNG_QUANT_TIMEOUT = 120 # seconds per image; the widest CoRAL plot (27,000 px) took 3.3 s
+PNG_QUANT = new.env()
+png_quantise_reset = function(enabled = TRUE) {
+  PNG_QUANT$enabled = isTRUE(enabled)
+  PNG_QUANT$n = 0L
+  PNG_QUANT$n_quantised = 0L
+  PNG_QUANT$bytes_in = 0
+  PNG_QUANT$bytes_out = 0
+  invisible(NULL)
+}
+png_quantise_reset()
+
+# The bytes embed_png() embeds for `path`: pngquant's output, or the file's own bytes
+png_quantised_bytes = function(path) {
+  orig = readBin(path, "raw", n = file.size(path))
+  out  = orig
+  bin  = if (isTRUE(PNG_QUANT$enabled)) Sys.which("pngquant") else ""
+  if (nzchar(bin) && length(orig) > 0) {
+    tmp = tempfile(fileext = ".png")
+    on.exit(unlink(tmp), add = TRUE)
+    status = tryCatch(suppressWarnings(system2(bin,
+      c(sprintf("--quality=%d-100", as.integer(PNG_QUANT_FLOOR)), "--nofs", "--strip",
+        "--skip-if-larger", "--output", shQuote(tmp), "--", shQuote(path)),
+      stdout = FALSE, stderr = FALSE, timeout = PNG_QUANT_TIMEOUT)),
+      error = function(e) NA_integer_)
+    size = if (file.exists(tmp)) file.size(tmp) else NA
+    if (identical(as.integer(status), 0L) && !is.na(size) && size > 0 && size < length(orig)) {
+      out = readBin(tmp, "raw", n = size)
+      PNG_QUANT$n_quantised = PNG_QUANT$n_quantised + 1L
+    }
+  }
+  PNG_QUANT$n = PNG_QUANT$n + 1L
+  PNG_QUANT$bytes_in  = PNG_QUANT$bytes_in + length(orig)
+  PNG_QUANT$bytes_out = PNG_QUANT$bytes_out + length(out)
+  out
+}
+
+# One render-log line on what quantisation did. cat() to stderr: knitr swallows message() in
+# chunks run with message = FALSE, which the template sets
+png_quantise_log = function() {
+  if (!isTRUE(PNG_QUANT$enabled) || PNG_QUANT$n == 0L) return(invisible(NULL))
+  mb = function(b) sprintf("%.2f MB", b / 1e6)
+  cat(sprintf("PNG figures: %d of %d palette-quantised with pngquant (quality floor %d), %s -> %s (%s saved)\n",
+              PNG_QUANT$n_quantised, PNG_QUANT$n, as.integer(PNG_QUANT_FLOOR), mb(PNG_QUANT$bytes_in),
+              mb(PNG_QUANT$bytes_out), mb(PNG_QUANT$bytes_in - PNG_QUANT$bytes_out)), file = stderr())
+  invisible(NULL)
+}
+
 # Embed a PNG as a framed figure (.report-figure in report.scss) with an optional caption
 embed_png = function(path, max_width = "900px", caption = NULL) {
   if (is.null(path) || !file.exists(path)) return(NULL)
-  b64 = base64enc::base64encode(path)
+  b64 = base64enc::base64encode(png_quantised_bytes(path))
   htmltools::tags$figure(
     class = "report-figure",
     htmltools::tags$img(

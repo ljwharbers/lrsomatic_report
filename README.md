@@ -94,6 +94,8 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
                   --embed-full-table-max-mb. See Report size.
 --embed-full-table-max-mb  Largest sidecar, in MB gzipped, that --embed-full-table embeds
                   (default: 5). See Report size.
+--png-quantise    yes | no  (default: yes). Palette-quantise the embedded PNG figures
+                  (ReConPlot, CoRAL, ASCAT) with pngquant; lossy, see Report size.
 --run-mode        paired | tumour_only  (default: inferred — matched when any normal-side QC
                   file is found). Sets the header badge and the tumour-only caveat; the
                   pipeline passes it, since a pair whose QC was skipped has no normal-side file
@@ -438,6 +440,17 @@ variant, so the default 5 MB cap (`--embed-full-table-max-mb`) holds roughly 250
 variants and adds at most about 6.7 MB to the report. Above the cap the table is not embedded and
 the notice points at the file next to the report, as with `--embed-full-table no`.
 The sidecar is always written either way.
+
+**Embedded PNG figures are palette-quantised** (`--png-quantise yes`, the default): every
+ReConPlot, CoRAL and ASCAT PNG goes through `pngquant --quality=95-100 --nofs --strip
+--skip-if-larger` and the smaller result is embedded. This is lossy: the figures in the report are
+**not pixel-identical** to the pipeline's files. On a tumour-only sarcoma sample with 43 embedded
+PNGs it took them from 8.19 MB to 3.07 MB, with pngquant's own quality score 97-100 on every
+image and a worst-case PSNR of 48 dB (under 0.5 % of pixels more than 8 levels off in any
+image). A figure keeps its original bytes whenever pngquant's score falls below 95, the result
+would not be smaller, pngquant fails, or it is not installed (the render log says so); the
+render never fails because of it. Dithering is off: these are flat-colour plots, where it costs
+bytes and leaves specks along colour edges. `--png-quantise no` embeds the files as they are.
 
 **Wakhan's interactive Plotly plots are no longer embedded.** They remain in the pipeline's
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
@@ -1105,7 +1118,8 @@ packages.
 Bioconda package is built from, and `container/environment.yml` (the image's pinned
 version of the same list) is checked against it at build time. The list below mirrors it;
 if they ever disagree, the recipe is right. The read views add `samtools` (a command-line
-tool, not an R package); without it they are simply left out.
+tool, not an R package); without it they are simply left out. PNG quantisation adds
+`pngquant` (also a command-line tool); without it the PNG figures are embedded as they are.
 
 Install in your R environment if missing:
 

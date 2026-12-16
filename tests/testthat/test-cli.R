@@ -39,7 +39,7 @@ test_that("--help lists the flags the pipeline passes", {
                  "--fasta", "--tumour-bam", "--normal-bam", "--pileup", "--pileup-window",
                  "--pileup-max-reads", "--pileup-max-variants", "--pileup-max-mb", "--pileup-mods",
                  "--sv-views", "--sv-view-window", "--sv-view-max-reads", "--sv-view-max-mb",
-                 "--title")) {
+                 "--title", "--png-quantise")) {
     expect_true(has_flag(out, flag), info = flag)
   }
   # The help names both accepted --embed values
@@ -89,6 +89,21 @@ test_that("--embed-full-table is documented and rejects anything but yes or no",
     stdout = TRUE, stderr = TRUE))
   expect_equal(attr(out, "status"), 1L)
   expect_true(any(grepl("--embed-full-table must be 'yes' or 'no'", out, fixed = TRUE)))
+  expect_length(render_work_dirs(), 0)
+})
+
+test_that("--png-quantise is documented and rejects anything but yes or no, before any rendering", {
+  out = suppressWarnings(system2("Rscript", c(render_report, "--help"),
+                                 stdout = TRUE, stderr = TRUE))
+  expect_true(has_flag(out, "--png-quantise"))
+
+  d = tempfile("sample")
+  dir.create(d)
+  out = suppressWarnings(system2("Rscript",
+    c(render_report, "--sample-dir", d, "--sex", "male", "--png-quantise", "maybe"),
+    stdout = TRUE, stderr = TRUE))
+  expect_equal(attr(out, "status"), 1L)
+  expect_true(any(grepl("--png-quantise must be 'yes' or 'no'", out, fixed = TRUE)))
   expect_length(render_work_dirs(), 0)
 })
 
