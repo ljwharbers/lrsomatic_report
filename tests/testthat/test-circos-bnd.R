@@ -159,6 +159,8 @@ test_that("bnd_circos_data declines rather than emitting nothing or everything",
   over = bnd_circos_data(big, NULL, cyto_hg38(), lens_hg38(), chroms)
   expect_null(over$data)
   expect_match(over$reason, "more than this plot can show")
+  expect_match(over$reason, "^[0-9]{1,3}(,[0-9]{3})+ breakend arcs")
+  expect_match(over$reason, "(limit 2,000)", fixed = TRUE)
 })
 
 test_that("bnd_circos_data clamps a locus past the end of its sector", {

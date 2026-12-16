@@ -115,6 +115,17 @@
     return lo <= hi ? [lo, hi] : null;
   }
 
+  // A range slider's end label as DT's own updateSliderText() writes it: through the first columnDef for `col` that has a render (formatRound's thousands separators), the plain value when that render is not a function
+  function sliderLabel(defs, col, value, dec, integer) {
+    var def = (defs || []).find(function (d) {
+      var t = d.targets;
+      return (t === col || (Array.isArray(t) && t.indexOf(col) >= 0)) && "render" in d;
+    });
+    if (def && typeof def.render === "function") return String(def.render(value, "display"));
+    var v = Number(value).toFixed(dec);
+    return integer ? String(parseInt(v, 10)) : v;
+  }
+
   function downloadBytes(bytes, filename, doc, urlApi) {
     var blob = new Blob([bytes], { type: "application/gzip" });
     var url = urlApi.createObjectURL(blob);
@@ -140,7 +151,7 @@
   }
 
   var api = { b64ToBytes: b64ToBytes, roundR: roundR, canDecompress: canDecompress, gunzipToText: gunzipToText,
-              parseTsv: parseTsv, toTableRows: toTableRows, numericRange: numericRange,
+              parseTsv: parseTsv, toTableRows: toTableRows, numericRange: numericRange, sliderLabel: sliderLabel,
               downloadBytes: downloadBytes, makeSwap: makeSwap };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
@@ -149,6 +160,7 @@
   function widenSliders(dt, rows, spec, cols) {
     var $tds = $(dt.table().header()).children("tr").last().children("td");
     var vis = dt.columns(":visible").indexes().toArray();
+    var defs = (dt.init() || {}).columnDefs;
     spec.forEach(function (s) {
       if (s[2] !== "number") return;
       var pos = vis.indexOf(cols[s[0]]);
@@ -168,8 +180,7 @@
         if (vals[1] != old.max) start[1] = Math.min(vals[1], lims[1]);
         slider.noUiSlider({ start: start, range: { min: lims[0], max: lims[1] } }, true);
         var fmt = function (x) {
-          var v = (x / scale).toFixed(dec);
-          return $td.attr("data-type") === "integer" ? String(parseInt(v, 10)) : v;
+          return sliderLabel(defs, cols[s[0]], (x / scale).toFixed(dec), dec, $td.attr("data-type") === "integer");
         };
         var $spans = slider.parent().children("span");
         $spans.first().text(fmt(start[0]));
@@ -218,7 +229,7 @@
         return;
       }
       show.disabled = true;
-      say("Loading " + nRows.toLocaleString() + " variants…");
+      say("Loading " + nRows.toLocaleString("en-US") + " variants…");
       gunzipToText(payload()).then(function (text) {
         var rows = toTableRows(parseTsv(text), spec, cols);
         var dt = $(node).DataTable();
@@ -226,7 +237,7 @@
         if (window.facetFilterReload) window.facetFilterReload("snv", swap);
         else { swap(); dt.draw(false); }
         var scope = box.parentNode && box.parentNode.querySelector(".full-table__scope");
-        if (scope) scope.textContent = "Showing all " + rows.length.toLocaleString() +
+        if (scope) scope.textContent = "Showing all " + rows.length.toLocaleString("en-US") +
                                        " small variants.";
         show.hidden = true;
         say("");

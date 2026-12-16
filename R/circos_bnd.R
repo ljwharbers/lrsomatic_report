@@ -84,7 +84,7 @@ bnd_circos_data = function(links, genes = NULL, cytobands, chrom_lengths, chromo
     return(fail(sprintf(paste("%s breakend arcs is more than this plot can show",
                               "(limit %s). Select a gene panel above for a filtered",
                               "report, or read the table below."),
-                        nrow(links), BND_CIRCOS_MAX_LINKS)))
+                        fmt_int(nrow(links)), fmt_int(BND_CIRCOS_MAX_LINKS))))
 
   b = copy(as.data.table(links))
   chroms = chromosomes[chromosomes %in% unique(c(b$chrom_a, b$chrom_b))]
