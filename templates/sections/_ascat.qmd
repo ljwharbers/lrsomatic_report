@@ -126,7 +126,11 @@ wakhan_profile_figure = function(pr) {
       paste0("Rank ", pr$rank, " solution (purity ", fmt(pr$purity), ", ploidy ", fmt(pr$ploidy),
              "): integer copy number per haplotype, fainter = lower Wakhan confidence. ",
              "Segments above ", CNA_PROFILE_YCAP, " are drawn at the cap with their value marked; ",
-             "segments shorter than ", fmt_bp(min_w), " are widened so they stay visible."))
+             "segments shorter than ", fmt_bp(min_w), " are widened so they stay visible.",
+             { nm = sum(!is.na(pr$segments$mask))
+               if (nm > 0) paste0(" ", nm, " masked segment", if (nm == 1) "" else "s",
+                                  " (no reads, or state 0 with more coverage than a deletion leaves) ",
+                                  if (nm == 1) "is" else "are", " not drawn.") else "" }))
   )
 }
 ```

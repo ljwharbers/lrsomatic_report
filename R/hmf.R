@@ -438,9 +438,9 @@ hmf_small_variants = function(vep_data, variant_table, res) {
 # ---- Copy number -----------------------------------------------------------------------
 
 # PURPLE's gene calls from one segment set: min/max total CN over the canonical exons of every
-# panel gene flagged for amplification or deletion. Wakhan's zero-coverage segments over
-# reference gaps were already left out by cna_parse() (cna_gap_segments()), so a gene inside an
-# unmappable gap reads as uncovered; one off the gaps is kept, as the homozygous deletion it is
+# panel gene flagged for amplification or deletion. Wakhan segments cna_parse() masked (zero
+# coverage, or state 0 with more coverage than a deletion leaves: cna_coverage_mask()) have total
+# NA and are skipped here, so a gene inside one reads as uncovered
 hmf_cn_calls = function(segments, ploidy, label, res, sex = "female") {
   panel = res$panel[(report_amplification | report_deletion) & !is.na(gene_id)]
   ex = res$ensembl$exons[gene %in% panel$gene]
@@ -521,6 +521,7 @@ hmf_copy_number = function(cna, sv_table, res, sex = "female") {
                      note = character(), role = character(), sv_size = numeric())
   per = list()
   if (!is.null(cna)) {
+    # profiles[[1]] is the profile the CN section used, whatever its rank
     wk = if (length(cna$profiles) > 0) cna$profiles[[1]] else NULL
     wk_ploidy = if (!is.null(wk) && !is.na(wk$ploidy)) wk$ploidy else
                 if (identical(cna$source, "wakhan")) cna$ploidy else NA_real_
