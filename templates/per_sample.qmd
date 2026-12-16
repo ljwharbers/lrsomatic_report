@@ -218,7 +218,7 @@ SVVIEW = if (!is.null(params$sv_views))
 
 # Genome circos, after the overview: its driver labels are the overview's tier 1-2 findings
 # (circos_driver_rows() in R/key_findings.R). Drawn to a temp SVG that sections/_circos.qmd
-# embeds as base64; the labels are drawn over it in the browser (assets/js/circos_drivers.js)
+# embeds via svg_img_src(); the labels are drawn over it in the browser (assets/js/circos_drivers.js)
 circos_labels = circos_driver_rows(OVERVIEW$findings)
 circos_loci = circos_label_loci(circos_labels$label, all_panels, SECTION_DATA, variant_table)
 # Copy-number ring: the CN section's source (Wakhan, else ASCAT), as in the overview
