@@ -5,9 +5,10 @@
 
 ```{r coverage-table}
 # The widget must be the chunk's value, not print()ed: under quarto_render() print.htmlwidget writes to a temp file and emits nothing
-cov_dt = function(x) DT::datatable(x, rownames = FALSE,
-                                   options = list(pageLength = 30, dom = "ft",
-                                                  scrollY = "300px"))
+cov_dt = function(x) dt_format_int(DT::datatable(x, rownames = FALSE,
+                                                 options = list(pageLength = 30, dom = "ft",
+                                                                scrollY = "300px")),
+                                    c("length", "bases"))
 show_normal_cov = outputs$has_normal && !is.null(qc_normal_mosdepth) && nrow(qc_normal_mosdepth$table) > 0
 have_cov = !is.null(qc_mosdepth$table) && nrow(qc_mosdepth$table) > 0
 
