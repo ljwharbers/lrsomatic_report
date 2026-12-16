@@ -240,6 +240,14 @@ test_that("a hit says whether it is on the gene or only near it", {
                "SPANNED (span, direct)")
 })
 
+test_that("a mixed-case panel gene is labelled upper-case, as the JS filter labels it", {
+  sv = sv_rows()
+  # svPanelHits() upper-cases interval genes (per_sample.qmd), and so do symbol matching and roles
+  expect_equal(sv_panel_hits(sv, coord_panel("C11orf95", "chr8", 999000, 1001000))[1],
+               "C11ORF95 (A, direct)")
+  expect_equal(sv_panel_hit_table(sv, coord_panel("C11orf95", "chr8", 999000, 1001000))$gene, "C11ORF95")
+})
+
 test_that("a panel interval matching only side B is still a hit", {
   sv = sv_rows()
   hits = sv_panel_hits(sv, coord_panel("FARSIDE", "chr14", 2000500, 2001000))

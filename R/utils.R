@@ -275,10 +275,10 @@ load_gene_panel = function(path, reference = NULL) {
   out
 }
 
-# Panel intervals as a keyed data.table, or NULL for a symbol-only panel.
+# Panel intervals as a keyed data.table, or NULL for a symbol-only panel. Genes upper-cased, as every JS consumer compares them
 panel_intervals = function(panel) {
   if (is.null(panel) || !isTRUE(panel$has_coords)) return(NULL)
-  dt = data.table(gene  = as.character(panel$interval_gene),
+  dt = data.table(gene  = toupper(as.character(panel$interval_gene)),
                   chrom = as.character(panel$chrom),
                   start = as.integer(panel$start),
                   end   = as.integer(panel$end))

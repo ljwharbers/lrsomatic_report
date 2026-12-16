@@ -82,6 +82,17 @@ test_that("bnd_panel_genes matches on the same window as the panel_hit column", 
   expect_false("MYC" %in% bnd_panel_genes(far, panels)$gene)
 })
 
+test_that("bnd_panel_genes upper-cases a mixed-case panel gene, as the panel_hit labels do", {
+  bl = bnd_links(sv_fixture(), chroms_hg38())
+  mixed = list(user = list(has_coords = TRUE, genes = "C11orf95", interval_gene = "C11orf95",
+                           chrom = "chr8", start = 127735434L, end = 127742951L))
+  g = bnd_panel_genes(bl, mixed)
+  expect_equal(g$gene, "C11ORF95")
+  # The label the client parses the gene name out of names the same gene
+  expect_equal(sub(" \\(.*", "", sv_panel_hits(bl[chrom_a == "chr8"][, svtype := "BND"], mixed$user)),
+               "C11ORF95")
+})
+
 test_that("bnd_panel_genes returns nothing for a symbol-only panel", {
   symbol_only = list(custom = list(has_coords = FALSE, genes = c("MYC", "BCL2")))
   bl = bnd_links(sv_fixture(), chroms_hg38())
