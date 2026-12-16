@@ -323,7 +323,7 @@ install.packages(c("data.table", "dplyr", "DT", "htmltools", "optparse",
                    "R.utils", "base64enc", "circlize"))
 ```
 
-`R.utils` is never called directly; `data.table::fread()` needs it for gzipped input.
+`data.table::fread()` needs `R.utils` for gzipped input, and `write_full_variant_table()` (`R/parse_smallvariants.R`) calls `R.utils::gzip()`, namespaced.
 `svglite` (`R/utils.R`, `R/circos.R`), `base64enc` (`R/utils.R`, `R/parse_smallvariants.R`,
 `R/pileup.R`) and `knitr` (`templates/per_sample.qmd`,
 `templates/sections/_qc.qmd`) are never attached, only called namespaced, so grepping for
