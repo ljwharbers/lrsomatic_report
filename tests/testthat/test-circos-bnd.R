@@ -82,6 +82,30 @@ test_that("bnd_panel_genes matches on the same window as the panel_hit column", 
   expect_false("MYC" %in% bnd_panel_genes(far, panels)$gene)
 })
 
+test_that("bnd_panel_genes upper-cases a mixed-case panel gene, as the panel_hit labels do", {
+  bl = bnd_links(sv_fixture(), chroms_hg38())
+  mixed = list(user = list(has_coords = TRUE, genes = "C11orf95", interval_gene = "C11orf95",
+                           chrom = "chr8", start = 127735434L, end = 127742951L))
+  g = bnd_panel_genes(bl, mixed)
+  expect_equal(g$gene, "C11ORF95")
+  # The label the client parses the gene name out of names the same gene
+  expect_equal(sub(" \\(.*", "", sv_panel_hits(bl[chrom_a == "chr8"][, svtype := "BND"], mixed$user)),
+               "C11ORF95")
+})
+
+test_that("bnd_circos_script cannot be broken out of by hostile ids or genes", {
+  chroms = chroms_hg38()
+  sv = sv_fixture()
+  sv[1, id := "a</script><script>alert(1)//\\\n"]
+  bl = bnd_links(sv, chroms)
+  genes = data.table(chrom = "chr8", start = 127735434L, end = 127742951L,
+                     gene = "X</SCRIPT>\u2028", panels = "p\\")
+  s = bnd_circos_script(bnd_circos_data(bl, genes, cyto_hg38(), lens_hg38(), chroms))
+  body = sub("^<script>", "", sub("</script>$", "", s))
+  expect_false(grepl("</script", body, ignore.case = TRUE))
+  expect_false(grepl("[\n\r\u2028]", body))
+})
+
 test_that("bnd_panel_genes returns nothing for a symbol-only panel", {
   symbol_only = list(custom = list(has_coords = FALSE, genes = c("MYC", "BCL2")))
   bl = bnd_links(sv_fixture(), chroms_hg38())

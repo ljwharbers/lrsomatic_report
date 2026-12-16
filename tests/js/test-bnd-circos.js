@@ -180,5 +180,18 @@ check("render: every marker carries a <title> naming its gene",
 const empty = ctx.window.bndCircos.render(new Node("div"), new Set(), new Set(), new Set());
 check("render: an empty filter reports zero labels", empty, { arcs: 0, genes: 0, labelled: 0, chroms: 0 });
 
+// A user list's mixed-case gene: rowGenes() in _sv.qmd hands over upper-cased names
+const mctx = { window: {}, Set: Set, Map: Map, Math: Math,
+               document: { createElementNS: (ns, n) => new Node(n), createElement: (n) => new Node(n) } };
+vm.createContext(mctx);
+mctx.window.BND_DATA = {
+  chromosomes: ["chr8", "chr14"], lengths: [145138636, 107043718], cytobands: [],
+  links: [["m1", "translocation", "chr8", 127736000, "chr14", 105590000]],
+  genes: [["chr8", 127735434, 127742951, "C11orf95", "user"]]
+};
+vm.runInContext(fs.readFileSync(file, "utf8"), mctx);
+const mixed = mctx.window.bndCircos.render(new Node("div"), null, new Set(["C11ORF95"]), new Set());
+check("render: a mixed-case gene matches its upper-cased row gene", mixed.genes, 1);
+
 if (failed) { console.error(failed + " check(s) failed"); process.exit(1); }
 console.log("test-bnd-circos.js: all checks passed");

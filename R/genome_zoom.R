@@ -147,8 +147,9 @@ genome_zoom_json = function(d) {
            ',"d":', if (length(ch$d)) paste0("[", paste(.gz_num(ch$d), collapse = ","), "]") else "[]",
            ',"sv":', .gz_rows(ch$sv, function(x) list(js_string(x$type), .gz_num(x$start), .gz_num(x$end))),
            ',"j":', .gz_rows(ch$j, function(x) list(.gz_num(x$pos), js_string(x$chrom2), .gz_num(x$pos2))),
-           ',"cn":', .gz_rows(ch$cn, function(x) list(.gz_num(x$start), .gz_num(x$end), .gz_num(x$major),
-                                                     .gz_num(x$minor), .gz_num(x$total))),
+           # Raw ASCAT copy number is fractional: 7 significant digits, as the blob always carried
+           ',"cn":', .gz_rows(ch$cn, function(x) list(.gz_num(x$start), .gz_num(x$end), .gz_num(signif(x$major, 7)),
+                                                     .gz_num(signif(x$minor, 7)), .gz_num(signif(x$total, 7)))),
            ',"g":', .gz_rows(ch$g, function(x) list(js_string(x$gene), .gz_num(x$start), .gz_num(x$end),
                                                    vapply(x$lists, function(l) paste0("[", paste(as.integer(l), collapse = ","), "]"),
                                                           character(1)))),

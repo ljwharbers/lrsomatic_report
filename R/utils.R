@@ -275,10 +275,10 @@ load_gene_panel = function(path, reference = NULL) {
   out
 }
 
-# Panel intervals as a keyed data.table, or NULL for a symbol-only panel.
+# Panel intervals as a keyed data.table, or NULL for a symbol-only panel. Genes upper-cased, as every JS consumer compares them
 panel_intervals = function(panel) {
   if (is.null(panel) || !isTRUE(panel$has_coords)) return(NULL)
-  dt = data.table(gene  = as.character(panel$interval_gene),
+  dt = data.table(gene  = toupper(as.character(panel$interval_gene)),
                   chrom = as.character(panel$chrom),
                   start = as.integer(panel$start),
                   end   = as.integer(panel$end))
@@ -482,7 +482,19 @@ parse_yes_no = function(x) {
 
 # ---- Small JS serialisation helpers: the R table and the JS indexing it are generated from the same object ----
 
-js_quote = function(x) paste0('"', gsub('"', '\\\\"', as.character(x)), '"')
+# JS string literal, safe in an inline <script> and as JSON (\, ", controls, U+2028/9 and "<" escaped); NA -> "NA", js_string() gives null
+js_quote = function(x) {
+  x = as.character(x)
+  x = gsub("\\", "\\\\", x, fixed = TRUE)
+  x = gsub('"', '\\"', x, fixed = TRUE)
+  x = gsub("<", "\\u003c", x, fixed = TRUE)
+  # Fixed-string passes, not a regex class: PCRE runs byte-wise on unmarked (ASCII) input and rejects \x{2028}
+  for (cp in c(1:31, 0x2028, 0x2029)) {
+    ch = intToUtf8(cp)
+    if (any(grepl(ch, x, fixed = TRUE))) x = gsub(ch, sprintf("\\u%04x", cp), x, fixed = TRUE)
+  }
+  paste0('"', x, '"')
+}
 
 # {"col":0,"other":1} — column name to zero-based index, for a rownames=FALSE DT.
 js_col_index_map = function(nms) {
@@ -490,10 +502,10 @@ js_col_index_map = function(nms) {
   paste0("{", paste0(js_quote(nms), ":", seq_along(nms) - 1L, collapse = ","), "}")
 }
 
-# One JS number literal per element; element-wise so format() cannot pad or switch to scientific notation
+# One JS number literal per element, 15 significant digits; element-wise so format() cannot pad or switch to scientific notation
 js_num = function(x) {
   vapply(x, function(v) {
-    if (is.na(v)) "null" else format(v, scientific = FALSE, trim = TRUE)
+    if (is.na(v)) "null" else format(v, digits = 15, scientific = FALSE, trim = TRUE)
   }, character(1), USE.NAMES = FALSE)
 }
 
@@ -513,24 +525,11 @@ js_rows = function(dt, cols) {
   paste0("[[", paste(rows, collapse = "],["), "]]")
 }
 
-# JS string literal for text that may come from a user's file (a gene list symbol), safe
-# inside an inline <script>: js_quote() escapes only '"'. Backslash first, so the escapes added
-# after it are not doubled; control characters and U+2028/9 (line breaks to JS) as \uXXXX;
-# "<" as <, so a "</script>" in the text cannot end the script element. NA -> null
+# js_quote() with NA as null, for text that may be missing
 js_string = function(x) {
   x = as.character(x)
-  na = is.na(x)
-  x[na] = ""
-  x = gsub("\\", "\\\\", x, fixed = TRUE)
-  x = gsub('"', '\\"', x, fixed = TRUE)
-  x = gsub("<", "\\u003c", x, fixed = TRUE)
-  # Fixed-string passes, not a regex class: PCRE runs byte-wise on unmarked (ASCII) input and rejects \x{2028}
-  for (cp in c(1:31, 0x2028, 0x2029)) {
-    ch = intToUtf8(cp)
-    if (any(grepl(ch, x, fixed = TRUE))) x = gsub(ch, sprintf("\\u%04x", cp), x, fixed = TRUE)
-  }
-  out = paste0('"', x, '"')
-  out[na] = "null"
+  out = js_quote(x)
+  out[is.na(x)] = "null"
   out
 }
 
@@ -914,8 +913,12 @@ compute_tmb = function(variant_table, denominator_mb = 30) {
 # "1 call" / "3 calls"; `n` is printed as given (format it first for a thousands separator)
 plural = function(n, one, many = paste0(one, "s")) paste(n, if (n == 1) one else many)
 
-# Thousands-separated integer, "NA" for NA; vectorised
-fmt_int = function(x) ifelse(is.na(x), "NA", formatC(as.numeric(x), format = "d", big.mark = ","))
+# Thousands-separated integer (truncated), "NA" for NA; vectorised
+fmt_int = function(x) {
+  # format = "d" coerces to a 32-bit integer (NA from 2^31); "+ 0" turns trunc()'s -0 into 0
+  x = trunc(as.numeric(x)) + 0
+  ifelse(is.na(x), "NA", formatC(x, format = "f", digits = 0, big.mark = ","))
+}
 
 # One INFO sub-field per record, NA where absent; length-preserving (bare regmatches() drops
 # non-matches). The value is everything after the key's first "=", so a value may itself hold "="
