@@ -592,10 +592,7 @@ cna_parse = function(inputs, section_data, ctx) {
   )
 }
 
-# Every caller's solutions, long: data.table(source, rank, purity, ploidy, top). The top rows ARE
-# `pbs` (purity_by_source, in its order), so the plot, the printed table and the disagreement
-# alert read one solution per caller; `alternatives` (data.tables of source, rank, purity,
-# ploidy) add a caller's other ranks, never its top rank (`top_rank`, named by source) again
+# Top rows are `pbs` itself, so the plot, the printed purity line and the disagreement alert cannot diverge
 cna_solutions_by_source = function(pbs, top_rank, alternatives = list()) {
   src = as.character(pbs$source)
   tops = data.table(source = src, rank = as.integer(unname(top_rank[src])),
@@ -615,8 +612,7 @@ cna_solutions_by_source = function(pbs, top_rank, alternatives = list()) {
 # Static haplotype-resolved profile (replaces the embedded Wakhan Plotly HTML)
 # ---------------------------------------------------------------------------
 
-# The concatenated-genome x axis the profile plots share: list(chroms, lens, off, total, bands
-# (every second chromosome, shaded), mids (label positions)); NULL when no chromosome has a length
+# Concatenated-genome x axis shared by the profile plots; NULL when no chromosome has a length
 cna_genome_axis = function(chromosomes, chrom_lens) {
   chroms = chromosomes[chromosomes %in% names(chrom_lens)]
   if (length(chroms) == 0) return(NULL)
@@ -627,9 +623,7 @@ cna_genome_axis = function(chromosomes, chrom_lens) {
        mids = off + lens / 2)
 }
 
-# Adds genome x/xend to `long` (chrom, start, end) in place: segments narrower than
-# CNA_PROFILE_MIN_FRAC of the genome are widened about their centre, and rows are ordered widest
-# first so focal ones draw on top of their neighbours
+# In place: focal segments widened to CNA_PROFILE_MIN_FRAC, widest first so focal ones draw on top
 cna_place_segments = function(long, ax) {
   long[, `:=`(x = start + ax$off[chrom], xend = end + ax$off[chrom])]
   min_w = CNA_PROFILE_MIN_FRAC * ax$total
@@ -640,7 +634,6 @@ cna_place_segments = function(long, ax) {
   long[]
 }
 
-# The chromosome bands (to draw first, under the data) and the scales and theme of a profile plot
 cna_profile_frame = function(ax, cap) {
   list(
     bands = ggplot2::geom_rect(data = ax$bands, ggplot2::aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf),
@@ -705,11 +698,7 @@ cna_profile_plot = function(segments, chromosomes, chrom_lens, labels = c("HP1",
   p
 }
 
-# SAVANA's fractional total and minor-allele copy number (parse_savana_segments()) on the same
-# genome axis as cna_profile_plot(). Two tracks, total and minor, not major = total - minor: a
-# segment without a minor estimate still shows its total. Values above `cap` are drawn at it and
-# marked; the marker labels are rounded, and one overlapping another is dropped, highest kept.
-# NULL when nothing is plottable
+# Total and minor, not major = total - minor, so a segment without a minor estimate still shows its total
 cna_total_minor_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PROFILE_YCAP) {
   if (is.null(segments) || nrow(segments) == 0) return(NULL)
   ax = cna_genome_axis(chromosomes, chrom_lens)
@@ -747,12 +736,8 @@ cna_total_minor_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PRO
   p
 }
 
-# Fixed colour per caller in the purity x ploidy plot; a source not named here is grey
 PURITY_SOURCE_COLOURS = c(wakhan = "#0d5c75", ascat = "#b3402f", savana = "#9a7b1c")
 
-# Purity x ploidy scatter of cna$solutions_by_source: each caller's top solution large and filled,
-# its lower-ranked ones small and hollow, the `used` source's top ringed. Rows without purity or
-# ploidy drop out; NULL when none is left
 purity_ploidy_plot = function(solutions_by_source, used = NA_character_) {
   if (is.null(solutions_by_source) || nrow(solutions_by_source) == 0) return(NULL)
   d = as.data.table(solutions_by_source)[, .(source = as.character(source),
@@ -808,16 +793,13 @@ purity_ploidy_plot = function(solutions_by_source, used = NA_character_) {
                    panel.grid.major = ggplot2::element_line(colour = "#e6e2d8", linewidth = 0.25))
 }
 
-# The SAVANA tab's state: "profile" (segments to draw), "no_segments" (a SAVANA purity/ploidy fit
-# but no segments file) or "not_run" (neither)
 savana_cn_status = function(cna) {
   if (!is.null(cna) && !is.null(cna$savana_segments) && nrow(cna$savana_segments) > 0) return("profile")
   pbs = if (!is.null(cna)) cna$purity_by_source
   if (!is.null(pbs) && "savana" %in% pbs$source) "no_segments" else "not_run"
 }
 
-# The SAVANA tab's notice for a status other than "profile" (NULL for that one). The
-# "no_segments" wording also has to hold for a pipeline that does not stage the segments file
+# "no_segments" must also read true for a pipeline that does not stage the segments file
 savana_cn_notice = function(status, sample_id) {
   switch(status,
     not_run = "SAVANA copy number was not run for this sample.",

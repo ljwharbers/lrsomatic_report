@@ -17,7 +17,6 @@ htmltools::tagList(purity_disagreement_notice(OVERVIEW$purity_check, OVERVIEW$ve
 ```
 
 ```{r cn-purity-ploidy}
-# Every caller's solutions (purity_ploidy_plot(), R/sections/cna.R); shown when one has both values
 cn_pp_used = if (!is.null(cna)) purity_used_source(cna) else NA_character_
 cn_pp_plot = if (!is.null(cna)) purity_ploidy_plot(cna$solutions_by_source, cn_pp_used) else NULL
 if (!is.null(cn_pp_plot)) {

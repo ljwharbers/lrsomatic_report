@@ -243,9 +243,7 @@ parse_wakhan_genes = function(path, max_cn = 100) {
   list(genes = out, n_dropped = sum(bad))
 }
 
-# SAVANA <id>_fitted_purity_ploidy.tsv / <id>_ranked_solutions.tsv (purity ploidy distance rank)
-# -> data.table(purity, ploidy, rank), best rank first; rank = row order when the column is
-# absent. NULL when absent, unreadable or without purity/ploidy columns
+# SAVANA _fitted_purity_ploidy.tsv / _ranked_solutions.tsv -> data.table(purity, ploidy, rank) by rank, or NULL
 parse_savana_solutions = function(path) {
   dt = .read_ascat_table(path, c("purity", "ploidy"))
   if (is.null(dt) || nrow(dt) == 0) return(NULL)
@@ -256,16 +254,14 @@ parse_savana_solutions = function(path) {
   out[]
 }
 
-# SAVANA's rank-1 fit (the first row of parse_savana_solutions()) as list(purity, ploidy), or NULL
+# Rank 1 of parse_savana_solutions() as list(purity, ploidy), or NULL
 parse_savana_purity = function(path) {
   s = parse_savana_solutions(path)
   if (is.null(s)) return(NULL)
   list(purity = s$purity[1], ploidy = s$ploidy[1])
 }
 
-# SAVANA <id>_segmented_absolute_copy_number.tsv -> data.table(chrom, start, end, total, minor):
-# copyNumber is fractional; minor is NA where minorAlleleCopyNumber is empty or the file (the
-# 8-column form) has no such column. NULL when absent, empty or lacking a required column
+# SAVANA _segmented_absolute_copy_number.tsv -> data.table(chrom, start, end, total, minor); the 8-column form has no minor
 parse_savana_segments = function(path) {
   dt = .read_ascat_table(path, lower = FALSE)
   if (is.null(dt)) return(NULL)
