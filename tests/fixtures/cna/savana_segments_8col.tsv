@@ -1,0 +1,4 @@
+chromosome	start	end	segment_id	bin_count	sum_of_bin_lengths	weight	copyNumber
+1	10001	2000000	1_seg1	199	1990000	199.0	2.5
+1	2000001	5000000	1_seg2	300	3000000	300.0	0.92
+X	10001	5000000	X_seg1	499	4990000	499.0	1.05

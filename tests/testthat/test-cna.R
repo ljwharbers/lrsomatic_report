@@ -32,7 +32,9 @@ cna_tempdir = function(name, envir = parent.frame(2)) {
 # Lay the fixtures out as a sample directory: `mode` "copy" (real output dir, solution_rank_1
 # a symlinked DIRECTORY onto the real solution dir, as Wakhan writes it) or "staged" (the
 # pipeline's report task: every file an individual symlink, no directories linked)
-make_sample_dir = function(mode = c("copy", "staged"), wakhan = TRUE, ascat = TRUE, savana = TRUE) {
+# `savana` lays out every SAVANA file named in `savana_files`
+make_sample_dir = function(mode = c("copy", "staged"), wakhan = TRUE, ascat = TRUE, savana = TRUE,
+                           savana_files = c("fitted", "ranked", "segments")) {
   mode = match.arg(mode)
   d = cna_tempdir("S1")
   put = function(src, dst, link = FALSE) {
@@ -55,8 +57,10 @@ make_sample_dir = function(mode = c("copy", "staged"), wakhan = TRUE, ascat = TR
   }
   if (ascat) for (f in c("S1.segments_raw.txt", "S1.purityploidy.txt", "S1.metrics.txt"))
     put(cna_fx_path("ascat", f), if (mode == "copy") file.path("ascat", f) else f, link = mode == "staged")
-  if (savana) put(cna_fx_path("S1_fitted_purity_ploidy.tsv"),
-                  "variants/savana/S1_fitted_purity_ploidy.tsv", link = mode == "staged")
+  sv_files = c(fitted = "S1_fitted_purity_ploidy.tsv", ranked = "S1_ranked_solutions.tsv",
+               segments = "S1_segmented_absolute_copy_number.tsv")
+  if (savana) for (f in sv_files[savana_files])
+    put(cna_fx_path(f), file.path("variants/savana", f), link = mode == "staged")
   d
 }
 
@@ -815,4 +819,170 @@ test_that("the profile used is named by its rank, and its purity is the one list
   expect_equal(x$ploidy, 3.94)
   expect_equal(x$purity_by_source[source == "wakhan"]$purity, 0.99)
   expect_equal(x$purity_by_source[source == "wakhan"]$ploidy, 3.94)
+})
+
+# ---------------------------------------------------------------------------
+# SAVANA copy number (display only) and the purity x ploidy comparison
+# ---------------------------------------------------------------------------
+
+test_that("SAVANA segments: 11-column form keeps fractional CN, an empty minor is NA", {
+  s = parse_savana_segments(cna_fx_path("S1_segmented_absolute_copy_number.tsv"))
+  expect_equal(names(s), c("chrom", "start", "end", "total", "minor"))
+  expect_equal(nrow(s), 5)
+  expect_equal(s$total[1:2], c(2.0412, 8.3021))
+  expect_true(all(vapply(s[, .(start, end, total, minor)], is.numeric, logical(1))))
+  expect_equal(which(is.na(s$minor)), c(3L, 5L))
+  expect_equal(s$chrom, c("chr1", "chr1", "chr1", "chr2", "chrX"))
+})
+
+test_that("SAVANA segments: the 8-column form has no minor, bare contigs are chr-prefixed", {
+  s = parse_savana_segments(cna_fx_path("savana_segments_8col.tsv"))
+  expect_equal(s$chrom, c("chr1", "chr1", "chrX"))
+  expect_true(is.character(s$chrom))
+  expect_equal(s$total, c(2.5, 0.92, 1.05))
+  expect_true(all(is.na(s$minor)) && is.numeric(s$minor))
+})
+
+test_that("SAVANA segments: absent, empty, header-only or column-less files read as NULL", {
+  d = cna_tempdir("sv", envir = environment())
+  expect_null(parse_savana_segments(NULL))
+  expect_null(parse_savana_segments(file.path(d, "missing.tsv")))
+  f0 = file.path(d, "empty.tsv"); file.create(f0)
+  expect_null(parse_savana_segments(f0))
+  fh = file.path(d, "header.tsv")
+  writeLines(paste(c("chromosome", "start", "end", "copyNumber", "minorAlleleCopyNumber"), collapse = "\t"), fh)
+  expect_null(parse_savana_segments(fh))
+  fc = file.path(d, "nocn.tsv")
+  writeLines(c("chromosome\tstart\tend\tweight", "chr1\t1\t100\t3"), fc)
+  expect_null(suppressMessages(parse_savana_segments(fc)))
+})
+
+test_that("SAVANA solutions are ordered by rank, and rank 1 is parse_savana_purity()'s", {
+  r = parse_savana_solutions(cna_fx_path("S1_ranked_solutions.tsv"))
+  expect_equal(r$rank, 1:3)
+  f = parse_savana_solutions(cna_fx_path("S1_fitted_purity_ploidy.tsv"))   # rank 2 written first
+  expect_equal(f$rank, 1:2)
+  expect_equal(parse_savana_purity(cna_fx_path("S1_fitted_purity_ploidy.tsv")),
+               list(purity = f$purity[1], ploidy = f$ploidy[1]))
+  expect_equal(f$purity[1], 0.47)
+  expect_null(parse_savana_solutions(NULL))
+  expect_null(parse_savana_purity(NULL))
+})
+
+test_that("SAVANA segments and ranked solutions are found in both layouts", {
+  for (mode in c("copy", "staged")) {
+    d = make_sample_dir(mode)
+    inp = cna_locate(d, "S1")
+    expect_match(inp$savana_segments, "variants/savana/S1_segmented_absolute_copy_number\\.tsv$")
+    expect_match(inp$savana_ranked, "variants/savana/S1_ranked_solutions\\.tsv$")
+    expect_match(inp$savana_purity, "variants/savana/S1_fitted_purity_ploidy\\.tsv$")
+    if (mode == "staged") expect_true(nzchar(Sys.readlink(inp$savana_segments)))
+    x = cna_parse(inp, list(), cna_ctx())
+    expect_equal(nrow(x$savana_segments), 5)
+    # Display only: the segments and calls are still Wakhan's
+    expect_equal(x$source, "wakhan")
+    expect_equal(nrow(x$segments), 5)
+    expect_false(isTRUE(all.equal(x$segments$total, x$savana_segments$total)))
+  }
+})
+
+test_that("solutions_by_source: the top rows are purity_by_source; alternatives never repeat them", {
+  x = cna_parse(cna_locate(make_sample_dir("staged"), "S1"), list(), cna_ctx())
+  sbs = x$solutions_by_source
+  expect_equal(names(sbs), c("source", "rank", "purity", "ploidy", "top"))
+  tops = sbs[top == TRUE]
+  expect_equal(tops$source, x$purity_by_source$source)
+  expect_equal(tops$purity, x$purity_by_source$purity)
+  expect_equal(tops$ploidy, x$purity_by_source$ploidy)
+  expect_equal(tops$rank, c(1L, 1L, 1L))
+  alt = sbs[top == FALSE]
+  # Wakhan rank 2 (0.99) and SAVANA ranks 2-3; ASCAT has a single fit
+  expect_equal(alt[source == "wakhan"]$rank, 2L)
+  expect_equal(alt[source == "wakhan"]$purity, 0.99)
+  expect_equal(alt[source == "savana"]$rank, 2:3)
+  expect_false(any(alt$source == "ascat"))
+  expect_equal(anyDuplicated(sbs[, .(source, rank)]), 0L)
+})
+
+test_that("solutions_by_source: no alternatives without a multi-row ranked file", {
+  # SAVANA fitted only (its extra fixture row is not an alternative); Wakhan with one solution
+  d = make_sample_dir("staged", savana_files = "fitted")
+  sol = file.path(d, "wakhan", "solutions_ranks.tsv")
+  rows = readLines(sol)
+  unlink(sol); writeLines(rows[1:2], sol)
+  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx())
+  expect_true(all(x$solutions_by_source$top))
+  expect_equal(x$solutions_by_source$source, c("wakhan", "ascat", "savana"))
+  # Ranked file only: SAVANA's purity comes from its rank 1
+  d2 = make_sample_dir("staged", wakhan = FALSE, ascat = FALSE, savana_files = "ranked")
+  x2 = cna_parse(cna_locate(d2, "S1"), list(), cna_ctx())
+  expect_equal(x2$purity_by_source$purity, 0.47)
+  expect_equal(x2$solutions_by_source[top == FALSE]$rank, 2:3)
+})
+
+test_that("a sample with only SAVANA segments parses, and the overview copes", {
+  d = make_sample_dir("staged", wakhan = FALSE, ascat = FALSE, savana_files = "segments")
+  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx())
+  expect_false(is.null(x))
+  expect_true(is.na(x$source))
+  expect_equal(nrow(x$purity_by_source), 0)
+  expect_equal(nrow(x$solutions_by_source), 0)
+  expect_equal(nrow(x$savana_segments), 5)
+  expect_equal(nrow(x$segments), 0)
+  expect_equal(savana_cn_status(x), "profile")
+  expect_null(purity_ploidy_plot(x$solutions_by_source))
+  o = build_overview(NULL, list(cna = x), list(), NULL, NULL, list(), list())
+  expect_null(o$purity_check)
+  expect_equal(o$biomarkers$purity$status, "not_run")
+})
+
+test_that("the SAVANA tab says profile, fit-without-segments or not run", {
+  x = cna_parse(cna_locate(make_sample_dir("staged"), "S1"), list(), cna_ctx())
+  expect_equal(savana_cn_status(x), "profile")
+  expect_null(savana_cn_notice("profile", "S1"))
+  y = cna_parse(cna_locate(make_sample_dir("staged", savana_files = c("fitted", "ranked")), "S1"),
+                list(), cna_ctx())
+  expect_equal(savana_cn_status(y), "no_segments")
+  expect_match(savana_cn_notice("no_segments", "S1"),
+               "variants/savana/S1_segmented_absolute_copy_number\\.tsv", fixed = FALSE)
+  z = cna_parse(cna_locate(make_sample_dir("staged", savana = FALSE), "S1"), list(), cna_ctx())
+  expect_equal(savana_cn_status(z), "not_run")
+  expect_equal(savana_cn_status(NULL), "not_run")
+  expect_equal(savana_cn_notice("not_run", "S1"), "SAVANA copy number was not run for this sample.")
+})
+
+test_that("the SAVANA profile plot builds, keeps NA-minor segments, and is NULL with nothing to draw", {
+  s = parse_savana_segments(cna_fx_path("S1_segmented_absolute_copy_number.tsv"))
+  ch = chromosomes_for_sex("female")
+  cl = setNames(rep(5e6, 23), c(paste0("chr", 1:22), "chrX"))
+  p = cna_total_minor_plot(s, ch, cl)
+  expect_s3_class(p, "ggplot")
+  b = ggplot2::ggplot_build(p)
+  seg = b$data[[2]]
+  # Five totals (two of them without a minor) and three minors
+  expect_equal(nrow(seg), 8)
+  expect_equal(max(seg$y), CNA_PROFILE_YCAP)
+  expect_equal(b$data[[4]]$label, "8")
+  expect_s3_class(cna_total_minor_plot(parse_savana_segments(cna_fx_path("savana_segments_8col.tsv")), ch, cl),
+                  "ggplot")
+  expect_null(cna_total_minor_plot(NULL, ch, cl))
+  expect_null(cna_total_minor_plot(s[0], ch, cl))
+  expect_null(cna_total_minor_plot(s, "chr21", c(chr21 = 1e6)))
+})
+
+test_that("the purity x ploidy plot builds, drops incomplete rows and is NULL when none is left", {
+  x = cna_parse(cna_locate(make_sample_dir("staged"), "S1"), list(), cna_ctx())
+  p = purity_ploidy_plot(x$solutions_by_source, "wakhan")
+  expect_s3_class(p, "ggplot")
+  b = ggplot2::ggplot_build(p)
+  # Layers: alternatives, top halo, top, ring
+  expect_length(b$data, 4)
+  expect_equal(nrow(b$data[[1]]), 3)
+  expect_equal(nrow(b$data[[3]]), 3)
+  expect_equal(nrow(b$data[[4]]), 1)
+  expect_s3_class(purity_ploidy_plot(x$solutions_by_source), "ggplot")
+  na = data.table(source = c("ascat", "savana"), rank = 1L, purity = c(NA, 0.5), ploidy = c(2, NA), top = TRUE)
+  expect_null(purity_ploidy_plot(na))
+  expect_null(purity_ploidy_plot(na[0]))
+  expect_null(purity_ploidy_plot(NULL))
 })

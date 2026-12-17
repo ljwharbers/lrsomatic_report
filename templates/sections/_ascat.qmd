@@ -16,6 +16,35 @@ embed_full     = identical(embed, "full")
 htmltools::tagList(purity_disagreement_notice(OVERVIEW$purity_check, OVERVIEW$verdict, OVERVIEW$tumour_only))
 ```
 
+```{r cn-purity-ploidy}
+# Every caller's solutions (purity_ploidy_plot(), R/sections/cna.R); shown when one has both values
+cn_pp_used = if (!is.null(cna)) purity_used_source(cna) else NA_character_
+cn_pp_plot = if (!is.null(cna)) purity_ploidy_plot(cna$solutions_by_source, cn_pp_used) else NULL
+if (!is.null(cn_pp_plot)) {
+  cn_pp_lab = function(x) if (x %in% names(PURITY_SOURCE_LABELS)) PURITY_SOURCE_LABELS[[x]] else x
+  sbs = cna$solutions_by_source
+  ringed = !is.na(cn_pp_used) &&
+    nrow(sbs[top %in% TRUE & source == cn_pp_used & !is.na(purity) & !is.na(ploidy)]) > 0
+  used_txt = if (ringed && !is.na(cna$source))
+      paste0("Copy-number calls in this report use ", cn_pp_lab(cn_pp_used), "'s purity and ploidy (ringed).")
+    else if (ringed)
+      paste0("No copy-number segments were found, so nothing is called; the purity reported is ",
+             cn_pp_lab(cn_pp_used), "'s (ringed).")
+    else if (!is.na(cna$source))
+      paste0("Copy-number calls use ", cn_pp_lab(cna$source), "'s segments, which came without a ",
+             "purity/ploidy solution, so none is ringed.")
+    else ""
+  tags$figure(
+    class = "report-figure cna-profile cna-purity-ploidy",
+    embed_svg_plot(cn_pp_plot, width = 5, height = 3.2,
+                   alt = "Purity against ploidy of each copy-number caller's solutions",
+                   class = "cna-profile__img"),
+    tags$figcaption(class = "report-figure__caption",
+      paste0("Purity × ploidy of each caller's top solution (filled) and its lower-ranked solutions ",
+             "(hollow: Wakhan's solutions_ranks.tsv, SAVANA's ranked solutions). ", used_txt)))
+}
+```
+
 ```{r cn-outer-tabset-open, results='asis'}
 cat("::: {.panel-tabset}\n\n")
 cat("### ASCAT\n\n")
@@ -163,6 +192,43 @@ tags$p(class = "table-footnote",
   "Wakhan's interactive plots are not embedded in this report; they are in the pipeline output: ",
   tags$code("wakhan/solution_rank_N/integer_profile.html"), " per ranked solution, and the ploidy × purity heatmap ",
   tags$code(heatmap_name), ".")
+```
+
+```{r cn-savana-tab-header, results='asis'}
+cat("\n### SAVANA\n\n")
+```
+
+```{r savana-cn}
+# SAVANA's segments are display only: never the CN calls' source (R/sections/cna.R)
+savana_status = savana_cn_status(cna)
+savana_fig = if (savana_status == "profile")
+  cna_total_minor_plot(cna$savana_segments, chromosomes, chrom_lens) else NULL
+if (!is.null(savana_fig)) {
+  savana_fmt = function(x) if (is.na(x)) "NA" else trimws(formatC(x, format = "fg", digits = 3))
+  sv_top = cna$solutions_by_source[source == "savana" & top %in% TRUE]
+  sv_pp = if (nrow(sv_top) > 0) paste0("Rank ", sv_top$rank[1], " solution (purity ", savana_fmt(sv_top$purity[1]), ", ploidy ",
+                                       savana_fmt(sv_top$ploidy[1]), "): ") else "No SAVANA purity/ploidy fit was found. "
+  n_nominor = sum(is.na(cna$savana_segments$minor) & !is.na(cna$savana_segments$total))
+  min_w = round(CNA_PROFILE_MIN_FRAC * sum(as.numeric(chrom_lens[chromosomes]), na.rm = TRUE), -5)
+  tags$figure(
+    class = "report-figure cna-profile cna-profile--savana",
+    embed_svg_plot(savana_fig, width = 10, height = 3.1,
+                   alt = "SAVANA total and minor-allele copy-number profile",
+                   class = "cna-profile__img"),
+    tags$figcaption(class = "report-figure__caption",
+      paste0(sv_pp, "SAVANA's fractional total and minor-allele copy number per segment",
+             if (n_nominor > 0) paste0("; ", fmt_int(n_nominor), " segment", if (n_nominor == 1) " has" else "s have",
+                                      " no minor-allele estimate and show", if (n_nominor == 1) "s" else "",
+                                      " the total only") else "",
+             ". Segments above ", CNA_PROFILE_YCAP, " are drawn at the cap and marked with their rounded value ",
+             "(the highest where marks crowd); segments shorter than ", fmt_bp(min_w),
+             " are widened so they stay visible. Shown for comparison only: the copy-number calls, ",
+             "the circos and the key findings do not use SAVANA's segments.")))
+} else if (savana_status == "profile") {
+  section_notice("SAVANA's copy-number segments were found, but none lies on a chromosome this report draws.")
+} else {
+  section_notice(savana_cn_notice(savana_status, params$sample_id))
+}
 ```
 
 ```{r cn-outer-tabset-close, results='asis'}

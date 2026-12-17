@@ -3,7 +3,7 @@
 #
 # Contract
 #   id "cna"; parse(inputs, section_data, ctx) returns NULL when no CN source, purity/ploidy
-#   source or Wakhan solutions table was found, else
+#   source, Wakhan solutions table or SAVANA segments file was found, else
 #   list(
 #     source           = "wakhan" | "ascat" | NA_character_,   # which caller the calls come from
 #     purity, ploidy,                                           # of `source` (see precedence below)
@@ -41,7 +41,15 @@
 #     ascat_metrics    = list() | NULL     # parse_ascat_metrics()
 #     ascat_segments   = data.table()      # ASCAT's segments even when Wakhan is `source`
 #     ascat_ploidy     = numeric(1)        # its ploidy (purityploidy.txt), NA when absent
+#     savana_segments  = data.table(chrom, start, end, total, minor)   # parse_savana_segments();
+#                        # fractional CN, DISPLAY ONLY (the SAVANA tab): never in `segments`, the
+#                        # gene calls, the circos, HMF or key findings. Empty when absent
+#     solutions_by_source = data.table(source, rank, purity, ploidy, top),
+#                        # the purity x ploidy plot: top = TRUE rows are purity_by_source's, one
+#                        # per caller; the rest are Wakhan's other solutions_ranks.tsv rows and
+#                        # SAVANA's other ranked_solutions.tsv rows
 #   )
+#   NULL only when, in addition, no SAVANA segments were found.
 #
 # Wakhan segments come from the rank's integer_profile.bed, or — Wakhan builds that write
 # none — from bed_output/*_copynumbers_segments_HP_{1,2}.bed (parse_wakhan_hp_segments()).
@@ -54,7 +62,8 @@
 #
 # Precedence. Segments: the best-ranked readable Wakhan profile, else ASCAT segments_raw.txt.
 # Purity/ploidy are those of `source`, so the call thresholds and the segments share one
-# ploidy scale; with no segments at all: Wakhan, else ASCAT, else SAVANA. Wakhan's purity is
+# ploidy scale; with no segments at all: Wakhan, else ASCAT, else SAVANA (rank 1 of
+# _fitted_purity_ploidy.tsv, else of _ranked_solutions.tsv). Wakhan's purity is
 # `cell_purity` (fraction of tumour cells, the quantity ASCAT's AberrantCellFraction and
 # SAVANA's purity estimate), not `dna_purity` (tumour fraction of the DNA).
 #
@@ -359,6 +368,7 @@ cna_locate = function(sample_dir, sample_id) {
   hits = list.files(sample_dir,
                     pattern = paste0("\\.segments_raw\\.txt$|\\.purityploidy\\.txt$|",
                                      "\\.metrics\\.txt$|_fitted_purity_ploidy\\.tsv$|",
+                                     "_ranked_solutions\\.tsv$|_segmented_absolute_copy_number\\.tsv$|",
                                      "^solutions_ranks\\.tsv$"),
                     recursive = TRUE, full.names = TRUE)
   # Prefer a file named for the sample; else the first hit
@@ -422,6 +432,8 @@ cna_locate = function(sample_dir, sample_id) {
 
   list(ascat_segments = seg, ascat_purityploidy = pp, ascat_metrics = metrics,
        savana_purity = pick("_fitted_purity_ploidy\\.tsv$"),
+       savana_ranked = pick("_ranked_solutions\\.tsv$"),
+       savana_segments = pick("_segmented_absolute_copy_number\\.tsv$"),
        wakhan = list(dir = wdir, solutions = sol,
                      heatmap = if (length(heat) > 0) heat[1] else NA_character_,
                      profiles = profiles))
@@ -491,14 +503,19 @@ cna_parse = function(inputs, section_data, ctx) {
   ascat_pp  = if (!is.null(inputs$ascat_purityploidy))
                 parse_ascat_purityploidy(inputs$ascat_purityploidy) else NULL
   ascat_metrics = parse_ascat_metrics(inputs$ascat_metrics)
-  savana = parse_savana_purity(inputs$savana_purity)
+  # SAVANA's rank 1: the fitted file's, else the ranked file's (the same solution when both exist)
+  savana_ranked = parse_savana_solutions(inputs$savana_ranked)
+  savana = parse_savana_solutions(inputs$savana_purity)
+  savana = if (!is.null(savana)) savana[1] else if (!is.null(savana_ranked)) savana_ranked[1]
+  savana_seg = parse_savana_segments(inputs$savana_segments)
 
   # Purity/ploidy of every source found; Wakhan's from the profile used, else its rank 1
-  wk_pp = if (!is.null(top) && !is.null(sol_row(top$rank))) list(purity = top$purity, ploidy = top$ploidy) else
+  wk_pp = if (!is.null(top) && !is.null(sol_row(top$rank)))
+            list(purity = top$purity, ploidy = top$ploidy, rank = as.integer(top$rank)) else
           if (!is.null(solutions)) {
     r = solutions[1]
     list(purity = if ("cell_purity" %in% names(r)) as.numeric(r$cell_purity) else NA_real_,
-         ploidy = as.numeric(r$ploidy))
+         ploidy = as.numeric(r$ploidy), rank = as.integer(r$solution_rank))
   }
   pbs = rbindlist(list(
     if (!is.null(wk_pp)) data.table(source = "wakhan", purity = wk_pp$purity, ploidy = wk_pp$ploidy),
@@ -507,13 +524,22 @@ cna_parse = function(inputs, section_data, ctx) {
     if (!is.null(savana)) data.table(source = "savana", purity = savana$purity, ploidy = savana$ploidy)
   ))
   if (nrow(pbs) == 0) pbs = data.table(source = character(), purity = numeric(), ploidy = numeric())
+  sbs = cna_solutions_by_source(
+    pbs, top_rank = c(wakhan = if (!is.null(wk_pp)) wk_pp$rank else NA_integer_, ascat = 1L,
+                             savana = if (!is.null(savana)) savana$rank else NA_integer_),
+    alternatives = list(
+      if (!is.null(wk_pp)) data.table(source = "wakhan", rank = as.integer(solutions$solution_rank),
+        purity = if ("cell_purity" %in% names(solutions)) as.numeric(solutions$cell_purity) else NA_real_,
+        ploidy = as.numeric(solutions$ploidy)),
+      if (!is.null(savana) && !is.null(savana_ranked))
+        savana_ranked[, .(source = "savana", rank, purity, ploidy)]))
 
   source = if (!is.null(top)) "wakhan" else
            if (!is.null(ascat_seg) && nrow(ascat_seg) > 0) "ascat" else NA_character_
   segments = if (identical(source, "wakhan")) top$segments else
              if (identical(source, "ascat")) ascat_seg else NULL
 
-  if (is.na(source) && nrow(pbs) == 0 && is.null(solutions)) return(NULL)
+  if (is.na(source) && nrow(pbs) == 0 && is.null(solutions) && is.null(savana_seg)) return(NULL)
 
   # Purity/ploidy of `source`; with no segments, the first source in precedence order
   pp_src = if (!is.na(source)) source else if (nrow(pbs) > 0) pbs$source[1] else NA_character_
@@ -559,24 +585,91 @@ cna_parse = function(inputs, section_data, ctx) {
     ascat_metrics = ascat_metrics,
     # Both callers' segments, whichever `source` is: the HMF section calls each separately
     ascat_segments = if (!is.null(ascat_seg)) ascat_seg else .empty_cn_segments(),
-    ascat_ploidy = if (!is.null(ascat_pp)) ascat_pp$ploidy else NA_real_
+    ascat_ploidy = if (!is.null(ascat_pp)) ascat_pp$ploidy else NA_real_,
+    savana_segments = if (!is.null(savana_seg)) savana_seg else
+      data.table(chrom = character(), start = numeric(), end = numeric(), total = numeric(), minor = numeric()),
+    solutions_by_source = sbs
   )
+}
+
+# Every caller's solutions, long: data.table(source, rank, purity, ploidy, top). The top rows ARE
+# `pbs` (purity_by_source, in its order), so the plot, the printed table and the disagreement
+# alert read one solution per caller; `alternatives` (data.tables of source, rank, purity,
+# ploidy) add a caller's other ranks, never its top rank (`top_rank`, named by source) again
+cna_solutions_by_source = function(pbs, top_rank, alternatives = list()) {
+  src = as.character(pbs$source)
+  tops = data.table(source = src, rank = as.integer(unname(top_rank[src])),
+                    purity = as.numeric(pbs$purity), ploidy = as.numeric(pbs$ploidy),
+                    top = rep(TRUE, length(src)))
+  alt = rbindlist(Filter(Negate(is.null), alternatives), use.names = TRUE)
+  if (nrow(alt) == 0) return(tops)
+  tr = tops$rank[match(alt$source, src)]
+  alt = alt[alt$source %in% src & (is.na(tr) | is.na(alt$rank) | alt$rank != tr)]
+  alt = alt[, .(source = as.character(source), rank = as.integer(rank), purity = as.numeric(purity),
+                ploidy = as.numeric(ploidy), top = FALSE)]
+  setorder(alt, source, rank)
+  rbind(tops, alt)
 }
 
 # ---------------------------------------------------------------------------
 # Static haplotype-resolved profile (replaces the embedded Wakhan Plotly HTML)
 # ---------------------------------------------------------------------------
 
+# The concatenated-genome x axis the profile plots share: list(chroms, lens, off, total, bands
+# (every second chromosome, shaded), mids (label positions)); NULL when no chromosome has a length
+cna_genome_axis = function(chromosomes, chrom_lens) {
+  chroms = chromosomes[chromosomes %in% names(chrom_lens)]
+  if (length(chroms) == 0) return(NULL)
+  lens = as.numeric(chrom_lens[chroms])
+  off  = setNames(c(0, cumsum(lens)[-length(lens)]), chroms)
+  list(chroms = chroms, lens = lens, off = off, total = sum(lens),
+       bands = data.table(xmin = off, xmax = off + lens, i = seq_along(chroms))[i %% 2 == 0],
+       mids = off + lens / 2)
+}
+
+# Adds genome x/xend to `long` (chrom, start, end) in place: segments narrower than
+# CNA_PROFILE_MIN_FRAC of the genome are widened about their centre, and rows are ordered widest
+# first so focal ones draw on top of their neighbours
+cna_place_segments = function(long, ax) {
+  long[, `:=`(x = start + ax$off[chrom], xend = end + ax$off[chrom])]
+  min_w = CNA_PROFILE_MIN_FRAC * ax$total
+  long[, w := xend - x]
+  long[w < min_w, `:=`(x = (x + xend) / 2 - min_w / 2, xend = (x + xend) / 2 + min_w / 2)]
+  long[, `:=`(x = pmax(x, 0), xend = pmin(xend, ax$total))]
+  setorder(long, -w)
+  long[]
+}
+
+# The chromosome bands (to draw first, under the data) and the scales and theme of a profile plot
+cna_profile_frame = function(ax, cap) {
+  list(
+    bands = ggplot2::geom_rect(data = ax$bands, ggplot2::aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf),
+                               fill = "#f1eee6", colour = NA),
+    scales = list(
+      ggplot2::scale_x_continuous(breaks = ax$mids, labels = sub("^chr", "", ax$chroms),
+                                  expand = c(0, 0), limits = c(0, ax$total)),
+      ggplot2::scale_y_continuous(breaks = 0:cap, labels = c(0:(cap - 1), paste0(cap, "+")),
+                                  limits = c(-0.35, cap + 0.85), expand = c(0, 0)),
+      ggplot2::labs(x = NULL, y = "Copy number"),
+      ggplot2::theme_classic(base_size = 10),
+      ggplot2::theme(legend.position = "top", legend.justification = "right",
+                     legend.margin = ggplot2::margin(0, 0, 0, 0),
+                     legend.box.spacing = grid::unit(2, "pt"),
+                     legend.title = ggplot2::element_text(size = 8),
+                     legend.text = ggplot2::element_text(size = 8),
+                     axis.ticks.x = ggplot2::element_blank(),
+                     axis.text.x = ggplot2::element_text(size = 7),
+                     panel.grid.major.y = ggplot2::element_line(colour = "#e6e2d8", linewidth = 0.25))))
+}
+
 # ggplot of cn_a/cn_b along a concatenated genome axis; NULL when nothing is plottable.
 # `labels` names the two tracks (HP1/HP2 for Wakhan, major/minor for ASCAT).
 cna_profile_plot = function(segments, chromosomes, chrom_lens, labels = c("HP1", "HP2"),
                             cap = CNA_PROFILE_YCAP) {
   if (is.null(segments) || nrow(segments) == 0) return(NULL)
-  chroms = chromosomes[chromosomes %in% names(chrom_lens)]
-  if (length(chroms) == 0) return(NULL)
-  lens = as.numeric(chrom_lens[chroms])
-  off  = setNames(c(0, cumsum(lens)[-length(lens)]), chroms)
-  s = segments[chrom %in% chroms & !is.na(total)]
+  ax = cna_genome_axis(chromosomes, chrom_lens)
+  if (is.null(ax)) return(NULL)
+  s = segments[chrom %in% ax$chroms & !is.na(total)]
   if (nrow(s) == 0) return(NULL)
 
   dodge = 0.09
@@ -584,25 +677,16 @@ cna_profile_plot = function(segments, chromosomes, chrom_lens, labels = c("HP1",
     s[, .(chrom, start, end, cn = cn_a, conf = conf_a, track = labels[1], dy = dodge)],
     s[, .(chrom, start, end, cn = cn_b, conf = conf_b, track = labels[2], dy = -dodge)]
   ))[!is.na(cn)]
-  long[, `:=`(x = start + off[chrom], xend = end + off[chrom])]
-  # Widen focal segments to a visible minimum and draw them last (on top of their neighbours)
-  min_w = CNA_PROFILE_MIN_FRAC * sum(lens)
-  long[, w := xend - x]
-  long[w < min_w, `:=`(x = (x + xend) / 2 - min_w / 2, xend = (x + xend) / 2 + min_w / 2)]
-  long[, `:=`(x = pmax(x, 0), xend = pmin(xend, sum(lens)))]
-  setorder(long, -w)
+  cna_place_segments(long, ax)
   long[, y := pmin(cn, cap) + dy]
   long[is.na(conf), conf := 1]
   above = long[cn > cap]
   above[, xm := (x + xend) / 2]
-
-  bands = data.table(xmin = off, xmax = off + lens, i = seq_along(chroms))[i %% 2 == 0]
-  mids  = off + lens / 2
-  cols  = setNames(c("#b3402f", "#0d5c75"), labels)
+  cols = setNames(c("#b3402f", "#0d5c75"), labels)
+  fr = cna_profile_frame(ax, cap)
 
   p = ggplot2::ggplot() +
-    ggplot2::geom_rect(data = bands, ggplot2::aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf),
-                       fill = "#f1eee6", colour = NA) +
+    fr$bands +
     ggplot2::geom_segment(data = long, ggplot2::aes(x = x, xend = xend, y = y, yend = y,
                                                     colour = track, alpha = conf),
                           linewidth = 1.3, lineend = "butt") +
@@ -610,20 +694,7 @@ cna_profile_plot = function(segments, chromosomes, chrom_lens, labels = c("HP1",
     ggplot2::scale_alpha_continuous(range = c(0.25, 1), limits = c(0, 1), breaks = c(0.25, 0.5, 1),
                                     name = "confidence") +
     ggplot2::guides(alpha = ggplot2::guide_legend(override.aes = list(colour = "#5b6770"))) +
-    ggplot2::scale_x_continuous(breaks = mids, labels = sub("^chr", "", chroms),
-                                expand = c(0, 0), limits = c(0, sum(lens))) +
-    ggplot2::scale_y_continuous(breaks = 0:cap, labels = c(0:(cap - 1), paste0(cap, "+")),
-                                limits = c(-0.35, cap + 0.85), expand = c(0, 0)) +
-    ggplot2::labs(x = NULL, y = "Copy number") +
-    ggplot2::theme_classic(base_size = 10) +
-    ggplot2::theme(legend.position = "top", legend.justification = "right",
-                   legend.margin = ggplot2::margin(0, 0, 0, 0),
-                   legend.box.spacing = grid::unit(2, "pt"),
-                   legend.title = ggplot2::element_text(size = 8),
-                   legend.text = ggplot2::element_text(size = 8),
-                   axis.ticks.x = ggplot2::element_blank(),
-                   axis.text.x = ggplot2::element_text(size = 7),
-                   panel.grid.major.y = ggplot2::element_line(colour = "#e6e2d8", linewidth = 0.25))
+    fr$scales
   if (nrow(above) > 0) {
     p = p +
       ggplot2::geom_point(data = above, ggplot2::aes(x = xm, y = cap + 0.38, colour = track),
@@ -632,6 +703,128 @@ cna_profile_plot = function(segments, chromosomes, chrom_lens, labels = c("HP1",
                          size = 2.3, show.legend = FALSE)
   }
   p
+}
+
+# SAVANA's fractional total and minor-allele copy number (parse_savana_segments()) on the same
+# genome axis as cna_profile_plot(). Two tracks, total and minor, not major = total - minor: a
+# segment without a minor estimate still shows its total. Values above `cap` are drawn at it and
+# marked; the marker labels are rounded, and one overlapping another is dropped, highest kept.
+# NULL when nothing is plottable
+cna_total_minor_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PROFILE_YCAP) {
+  if (is.null(segments) || nrow(segments) == 0) return(NULL)
+  ax = cna_genome_axis(chromosomes, chrom_lens)
+  if (is.null(ax)) return(NULL)
+  s = as.data.table(segments)[chrom %in% ax$chroms & !is.na(total)]
+  if (nrow(s) == 0) return(NULL)
+
+  tracks = c(total = "total", minor = "minor allele")
+  long = rbindlist(list(
+    s[, .(chrom, start, end, cn = as.numeric(total), track = tracks[["total"]])],
+    s[, .(chrom, start, end, cn = as.numeric(minor), track = tracks[["minor"]])]
+  ))[!is.na(cn)]
+  long[, track := factor(track, levels = unname(tracks))]
+  cna_place_segments(long, ax)
+  long[, y := pmin(pmax(cn, 0), cap)]
+  above = long[cn > cap]
+  above[, `:=`(xm = (x + xend) / 2, label = as.character(round(cn)))]
+  setorder(above, -cn)
+  fr = cna_profile_frame(ax, cap)
+
+  p = ggplot2::ggplot() +
+    fr$bands +
+    ggplot2::geom_segment(data = long, ggplot2::aes(x = x, xend = xend, y = y, yend = y, colour = track),
+                          linewidth = 1.3, lineend = "butt") +
+    ggplot2::scale_colour_manual(values = setNames(c("#b3402f", "#0d5c75"), unname(tracks)),
+                                 name = NULL, drop = FALSE) +
+    fr$scales
+  if (nrow(above) > 0) {
+    p = p +
+      ggplot2::geom_point(data = above, ggplot2::aes(x = xm, y = cap + 0.38, colour = track),
+                          shape = 17, size = 1.6, show.legend = FALSE) +
+      ggplot2::geom_text(data = above, ggplot2::aes(x = xm, y = cap + 0.68, label = label, colour = track),
+                         size = 2.3, check_overlap = TRUE, show.legend = FALSE)
+  }
+  p
+}
+
+# Fixed colour per caller in the purity x ploidy plot; a source not named here is grey
+PURITY_SOURCE_COLOURS = c(wakhan = "#0d5c75", ascat = "#b3402f", savana = "#9a7b1c")
+
+# Purity x ploidy scatter of cna$solutions_by_source: each caller's top solution large and filled,
+# its lower-ranked ones small and hollow, the `used` source's top ringed. Rows without purity or
+# ploidy drop out; NULL when none is left
+purity_ploidy_plot = function(solutions_by_source, used = NA_character_) {
+  if (is.null(solutions_by_source) || nrow(solutions_by_source) == 0) return(NULL)
+  d = as.data.table(solutions_by_source)[, .(source = as.character(source),
+                                             purity = suppressWarnings(as.numeric(purity)),
+                                             ploidy = suppressWarnings(as.numeric(ploidy)),
+                                             is_top = as.logical(top))]
+  d = d[!is.na(purity) & !is.na(ploidy)]
+  if (nrow(d) == 0) return(NULL)
+  lab = function(x) ifelse(x %in% names(PURITY_SOURCE_LABELS), PURITY_SOURCE_LABELS[x], x)
+  srcs = unique(c(intersect(names(PURITY_SOURCE_LABELS), d$source), d$source))
+  cols = setNames(ifelse(srcs %in% names(PURITY_SOURCE_COLOURS), PURITY_SOURCE_COLOURS[srcs], "#5b6770"),
+                  lab(srcs))
+  d[, `:=`(caller = factor(lab(source), levels = lab(srcs)), purity = pmin(pmax(purity, 0), 1))]
+  tops = d[is_top %in% TRUE]
+  alts = d[!(is_top %in% TRUE)]
+  ring = if (length(used) == 1 && !is.na(used)) tops[source == used][1][!is.na(source)] else tops[0]
+  # The used source drawn last, so where two top solutions coincide the ringed point is the visible one
+  tops = tops[order(source %in% ring$source)]
+
+  kinds = c(top = "top solution", alt = "lower-ranked", used = "used for CN calls")
+  have = c(top = nrow(tops) > 0, alt = nrow(alts) > 0, used = nrow(ring) > 0)
+  kinds_have = unname(kinds[have])
+  shape_vals = c(16, 1, 1)[have]
+  shape_size = c(3, 1.6, 4.6)[have]
+  rng = range(d$ploidy)
+  xlim = c(max(0, min(1, floor(2 * rng[1] - 1) / 2)), max(5, ceiling(2 * rng[2] + 1) / 2))
+
+  p = ggplot2::ggplot(mapping = ggplot2::aes(x = ploidy, y = purity))
+  if (nrow(alts) > 0)
+    p = p + ggplot2::geom_point(data = alts, ggplot2::aes(colour = caller, shape = kinds[["alt"]]),
+                                size = 1.6, stroke = 0.7)
+  if (nrow(tops) > 0)
+    p = p + ggplot2::geom_point(data = tops, colour = "white", size = 4, show.legend = FALSE) +
+      ggplot2::geom_point(data = tops, ggplot2::aes(colour = caller, shape = kinds[["top"]]), size = 3)
+  if (nrow(ring) > 0)
+    p = p + ggplot2::geom_point(data = ring, ggplot2::aes(shape = kinds[["used"]]),
+                                colour = "#1f2328", size = 4.6, stroke = 0.8)
+  p +
+    ggplot2::scale_colour_manual(values = cols, breaks = names(cols), name = NULL) +
+    ggplot2::scale_shape_manual(values = setNames(shape_vals, kinds_have), breaks = kinds_have, name = NULL) +
+    ggplot2::guides(
+      colour = ggplot2::guide_legend(order = 1, override.aes = list(shape = 16, size = 3)),
+      shape  = ggplot2::guide_legend(order = 2, override.aes = list(size = shape_size, colour = "#5b6770"))) +
+    ggplot2::scale_x_continuous(limits = xlim, breaks = seq(ceiling(xlim[1]), floor(xlim[2]), by = 1)) +
+    ggplot2::scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25),
+                                expand = ggplot2::expansion(add = 0.04)) +
+    ggplot2::labs(x = "Ploidy", y = "Purity") +
+    ggplot2::theme_classic(base_size = 10) +
+    ggplot2::theme(legend.title = ggplot2::element_text(size = 8),
+                   legend.text = ggplot2::element_text(size = 8),
+                   legend.key.height = grid::unit(12, "pt"),
+                   legend.spacing.y = grid::unit(2, "pt"),
+                   panel.grid.major = ggplot2::element_line(colour = "#e6e2d8", linewidth = 0.25))
+}
+
+# The SAVANA tab's state: "profile" (segments to draw), "no_segments" (a SAVANA purity/ploidy fit
+# but no segments file) or "not_run" (neither)
+savana_cn_status = function(cna) {
+  if (!is.null(cna) && !is.null(cna$savana_segments) && nrow(cna$savana_segments) > 0) return("profile")
+  pbs = if (!is.null(cna)) cna$purity_by_source
+  if (!is.null(pbs) && "savana" %in% pbs$source) "no_segments" else "not_run"
+}
+
+# The SAVANA tab's notice for a status other than "profile" (NULL for that one). The
+# "no_segments" wording also has to hold for a pipeline that does not stage the segments file
+savana_cn_notice = function(status, sample_id) {
+  switch(status,
+    not_run = "SAVANA copy number was not run for this sample.",
+    no_segments = paste0("SAVANA's purity/ploidy fit was found, but not its copy-number segments (",
+                         "variants/savana/", sample_id, "_segmented_absolute_copy_number.tsv), ",
+                         "so no SAVANA profile can be drawn."),
+    NULL)
 }
 
 register_section(list(

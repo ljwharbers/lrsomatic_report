@@ -1,0 +1,6 @@
+chromosome	start	end	segment_id	bin_count	sum_of_bin_lengths	weight	copyNumber	minorAlleleCopyNumber	meanBAF	no_hetSNPs
+chr1	10001	1000000	chr1_seg1	90	900000	90.0	2.0412	0.9875	0.5123	210
+chr1	1000001	1300000	chr1_seg2	30	300000	30.0	8.3021	1.1834	0.8411	64
+chr1	1300001	5000000	chr1_seg3	370	3700000	370.0	1.0233			0
+chr2	10001	5000000	chr2_seg1	499	4990000	499.0	3.1176	0.0412	0.9702	388
+chrX	10001	5000000	chrX_seg1	499	4990000	499.0	1.9604			0

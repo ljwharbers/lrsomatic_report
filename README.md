@@ -32,9 +32,10 @@ In page order:
   translocation links, and the tier 1–2 key-finding genes of the
   ticked gene list(s) labelled around the outside. Click a chromosome (or drag along it) to
   open it below as linear tracks (see [Genome circos zoom](#genome-circos-zoom)).
-- **Copy number profile** — ASCAT plots; a static haplotype-resolved **Wakhan** profile of the
-  rank-1 solution with the solutions table; and **gene-level copy number** for every gene of the
-  embedded gene lists (see [Copy-number calls](#copy-number-calls)).
+- **Copy number profile** — a **purity × ploidy** plot of every caller's solutions; ASCAT plots;
+  a static haplotype-resolved **Wakhan** profile of the rank-1 solution with the solutions table;
+  a **SAVANA** total and minor-allele profile, for comparison only; and **gene-level copy number**
+  for every gene of the embedded gene lists (see [Copy-number calls](#copy-number-calls)).
 - **Genome instability** — chromothripsis (ShatterSeek, per SV/CN caller combination) and
   ecDNA / focal amplicons (CoRAL, AmpliconClassifier). A negative result is one line: no
   chromothripsis in any combination is a single sentence naming them all, and calls are one
@@ -302,6 +303,21 @@ campaign: callers on the same sample routinely differ by 0.07–0.18, and the fi
 were the samples whose solutions genuinely conflict (e.g. CLL4: Wakhan 0.50 tetraploid vs ASCAT
 0.82 diploid).
 
+**Purity × ploidy plot.** Above the copy-number tabs, every caller's solutions are drawn as purity
+against ploidy: each caller's top solution — the same one the warning above and the "Purity /
+ploidy" line of the gene-level section compare — as a large filled point, Wakhan's other ranked
+solutions (`solutions_ranks.tsv`) and SAVANA's (`*_ranked_solutions.tsv`) as small hollow points
+in the caller's colour, and the solution whose purity and ploidy the copy-number calls use ringed.
+A solution without both a purity and a ploidy is left out; with none left there is no plot.
+
+**SAVANA's copy number is shown, never used.** The **SAVANA** tab draws SAVANA's
+`*_segmented_absolute_copy_number.tsv` — fractional total and minor-allele copy number per segment,
+as two tracks, so a segment SAVANA gave no minor-allele estimate still shows its total (the caption
+counts them) — at its rank-1 purity and ploidy, on the same capped, focal-widened axis as the
+Wakhan profile. Those segments do not enter the gene-level calls, the genome-level WGD / LOH, the
+circos, the HMF calls or the key findings; SAVANA's purity and ploidy only take part in the
+comparison above. With a SAVANA purity fit but no segments file the tab says so and names the file.
+
 Calls follow the COSMIC Cancer Gene Census CNA definition, on the total copy number of the
 segments overlapping each gene:
 
@@ -470,7 +486,8 @@ one of them. Slim mode embeds:
 - small-variant rows that are VEP impact HIGH or MODERATE, ClinVar pathogenic / likely
   pathogenic, or in an embedded gene list's small-variant genes — the table says how many of
   the total are shown, and the full table is always in `<sample-id>_small_variants.tsv.gz`;
-- the rank-1 Wakhan profile only;
+- the rank-1 Wakhan profile only (the SAVANA profile and the purity × ploidy plot are one small
+  SVG each, about 60 kB and 7 kB on CCS15-ONT, and always embedded);
 - no genome-wide ReConPlot figure (at page width it is unreadable), and per-chromosome
   figures only for chromosomes with a high-impact call: a ShatterSeek chromothripsis call or
   an SV with a Padfoot cancer-gene rating, `HIGH_ONCO` or `HIGH_TSG` (always shown), or a
@@ -524,6 +541,11 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
 > **Unreleased:**
+> - **SAVANA copy number and a purity × ploidy plot.** The copy-number section gains a **SAVANA**
+>   tab (its fractional total and minor-allele profile, for comparison only — the calls still come
+>   from Wakhan, else ASCAT) and, above the tabs, a plot of every caller's top and lower-ranked
+>   purity/ploidy solutions. Pipeline reports show the tab only once the pipeline stages SAVANA's
+>   segments and ranked solutions under `variants/savana/`. See [Copy-number calls](#copy-number-calls).
 > - **Wakhan copy number needs coverage support** (#39). A Wakhan segment with no reads on either
 >   haplotype is no data everywhere — before, only over a reference gap band, and only in the
 >   `bed_output/` HP-pair layout: from `integer_profile.bed` it was always read as CN 0, which called
@@ -1258,7 +1280,7 @@ as part of the pattern. When several files match, one named for the sample is pr
 | Small variants | `*_SOMATIC_VEP.vcf.gz` (variant set and annotation); VAF / depth / genotype / phase set from `variants/phased/somatic_smallvariants.vcf.gz`, else `variants/clairs{,to}/somatic.vcf.gz`, else any non-germline VCF in those directories; ClairS-TO germline tagging status from `variants/clairsto/<id>.verdict_status.tsv` (`status`, `purity`, `ploidy`, `purity_source`, `message`; status `applied`, `skipped` or `not_run`) |
 | Structural variants | Severus: `severus_somatic.vcf.gz`, `*_SV_VEP.vcf.gz` (fallback `SV_filtered_with_gene_annotations.tsv`). SAVANA: `*.pon_filtered.classified.somatic.vcf[.gz]`, else `*.classified.somatic.vcf[.gz]`; `*_VEP_SAVANA.vcf.gz`. Padfoot: `padfoot/<combination>/annotated_svs.tsv` (`severus_wakhan` for Severus, `savana` for SAVANA) |
 | ReConPlot | `reconplot/<combination>/genome_wide/*_genome_wide.png`, `reconplot/<combination>/per_chromosome/*_chr*.png`, `reconplot/<combination>/focus/*.png` |
-| Copy number | ASCAT: `*.segments_raw.txt`, `*.purityploidy.txt`, `*.metrics.txt` (beside them), `*.tumour.{ASCATprofile,ASPCF,sunrise}.png` and diagnostic PNGs. Wakhan: `wakhan/solutions_ranks.tsv`, `wakhan/solution_rank_<N>/integer_profile.bed` and `…/genes/genes_copynumber_states.bed` (also `solution_<N>/` and the `repository_name` directory). SAVANA: `*_fitted_purity_ploidy.tsv` |
+| Copy number | ASCAT: `*.segments_raw.txt`, `*.purityploidy.txt`, `*.metrics.txt` (beside them), `*.tumour.{ASCATprofile,ASPCF,sunrise}.png` and diagnostic PNGs. Wakhan: `wakhan/solutions_ranks.tsv`, `wakhan/solution_rank_<N>/integer_profile.bed` and `…/genes/genes_copynumber_states.bed` (also `solution_<N>/` and the `repository_name` directory). SAVANA: `*_fitted_purity_ploidy.tsv` (else rank 1 of `*_ranked_solutions.tsv`), `*_ranked_solutions.tsv` (lower-ranked solutions), `*_segmented_absolute_copy_number.tsv` (display only) |
 | Genome instability | `shatterseek/<combination>/*.shatterseek.tsv`; `ecdna/coral/*_CNV_SEEDS.bed`, `ecdna/coral/{cycles,reconstruct}/*_amplicon_summary.txt`, `ecdna/coral/plots/*_amplicon<N>_{graph,cycles}.png`, `ecdna/amplicon_classifier/*_amplicon_classification_profiles.tsv`, `*_gene_list.tsv`, `*_result_table.tsv` |
 | Mutational signatures | `signatures/**/COSMIC_v<ver>/{SBS96,DBS78,ID83}/Assignment_Solution/**/Assignment_Solution_Activities.txt` and `Assignment_Solution_Samples_Stats.txt`; matrices `*.SBS96.all`, `*.DBS78.all`, `*.ID83.all` |
 | QC (tumour) | mosdepth `*.mosdepth.summary.txt` (or `*.summary.txt` under `qc/` or `mosdepth/`) and `*.global.dist.txt`; cramino `*_cramino.txt` (the aligned-BAM one); samtools `*.flagstat`, `*.stats`; `qc/whatshap_stats/*_whatshap_stats.tsv` |
