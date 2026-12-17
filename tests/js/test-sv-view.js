@@ -202,21 +202,28 @@ test("SV rows: a click or key on the row opens nothing, the view button (svViewO
   global.document = {
     readyState: "complete",
     getElementById: function () { return null; },
-    addEventListener: function (ev, fn) { docH[ev] = fn; }
+    addEventListener: function (ev, fn) { (docH[ev] = docH[ev] || []).push(fn); }
   };
+  function cell(tr) {
+    return { closest: function (sel) { return sel === "#sv-table tbody tr" ? tr : sel === "#sv-table tbody" ? {} : null; },
+             matches: function () { return false; } };
+  }
   try {
     delete require.cache[require.resolve(mod)];
     require(mod);
     drawH({ target: tableNode });
     // sv_view.js leaves the rows' focusability to the breakend circos (_sv.qmd)
     assert.deepStrictEqual(rows.map(function (tr) { return tr.tabIndex; }), [-1, -1]);
-    // No row click handler; a keydown handler, if any, is not for the rows
-    assert.strictEqual(docH.click, undefined);
-    if (docH.keydown) {
-      lookups = [];
-      docH.keydown({ key: "Enter", target: rows[0], preventDefault: function () {} });
-      assert.deepStrictEqual(lookups, []);
-    }
+    // Every listener is run, so a row handler cannot hide behind a later one for the same event
+    lookups = [];
+    (docH.click || []).forEach(function (fn) {
+      [rows[0], cell(rows[0])].forEach(function (t) { fn({ target: t, preventDefault: function () {} }); });
+    });
+    assert.deepStrictEqual(lookups, [], "a row click opened a view");
+    (docH.keydown || []).forEach(function (fn) {
+      ["Enter", " "].forEach(function (k) { fn({ key: k, target: rows[0], preventDefault: function () {} }); });
+    });
+    assert.deepStrictEqual(lookups, [], "Enter/Space on a row reached api.row()");
     assert.strictEqual(typeof window.svViewOpenRow, "function");
     lookups = [];
     window.svViewOpenRow(rows[1]);

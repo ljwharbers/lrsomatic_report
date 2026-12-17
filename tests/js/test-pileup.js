@@ -465,6 +465,75 @@ check("view: drawn", pu.viewAvailability({ status: 1, blob: 1 }).ok, true);
 check("view: reasons differ", new Set([null, { status: 0 }, { status: 1, blob: 0 }, { status: 1, blob: 1 }]
       .map((e) => pu.viewAvailability(e).why)).size, 4);
 
+// Button-only rows, on a stub document/jQuery that keeps every listener so a row handler cannot hide behind a later one
+(function () {
+  const mod = path.join(__dirname, "..", "..", "assets", "js", "pileup.js");
+  const docH = {}, focused = [];
+  let lookups = [], drawH = null;
+  function node(tag) {
+    return { tagName: String(tag).toUpperCase(), hidden: false, style: {}, textContent: "",
+             classList: { add() {}, toggle() {} }, appendChild(c) { c.parentNode = this; return c; },
+             setAttribute() {}, addEventListener() {}, contains() { return false; } };
+  }
+  const tableNode = {}, body = { tagName: "BODY" };
+  const panel = Object.assign(node("section"), { hidden: true, getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }) });
+  const data = [["BRAF", "chr7", 140753336, "A", "T"], ["TP53", "chr17", 7674220, "C", "T"]];
+  const rows = data.map((d) => {
+    const tr = { d, classList: { toggle() {} }, focus() { focused.push(tr); },
+                 matches: (sel) => sel === "#snv-table tbody tr",
+                 closest: (sel) => (sel === "#snv-table tbody tr" ? tr : sel === "#snv-table tbody" ? {} : sel === "table" ? tableNode : null) };
+    tr.btn = { tagName: "BUTTON", focus() { focused.push(tr.btn); },
+               closest: (sel) => (sel === "a, button, input, select, textarea, label" ? tr.btn : tr.closest(sel)) };
+    tr.querySelector = (sel) => (sel === ".row-btn--reads" ? tr.btn : null);
+    return tr;
+  });
+  const cellOf = (tr) => ({ tagName: "TD", closest: (sel) => (sel === "a, button, input, select, textarea, label" ? null : tr.closest(sel)) });
+  const api = {
+    table: () => ({ body: () => ({ rows }) }),
+    row: (tr) => { lookups.push(tr); return { data: () => tr.d }; },
+    rows: () => ({ invalidate() {}, data: () => ({ each(fn) { data.forEach(fn); } }) }),
+    draw() {}
+  };
+  const $ = (n) => (n === tableNode ? { DataTable: () => api } : { on(ev, fn) { if (ev === "draw.dt") drawH = fn; } });
+  $.fn = { dataTable: { isDataTable: (n) => n === tableNode } };
+  const keys = {};
+  data.forEach((d) => { keys[pu.rowKey(d, { chrom: 1, pos: 2, ref: 3, alt: 4 })] = [0]; });
+  global.window = { PILEUP_META: { fields: ["status"] }, PILEUP_INDEX: keys, SNV_COLS: { symbol: 0, chrom: 1, pos: 2, ref: 3, alt: 4 },
+                    jQuery: $, snvTableElem: tableNode, innerHeight: 1000, addEventListener() {} };
+  global.document = {
+    body, activeElement: body,
+    getElementById: (id) => (id === "pileup-panel" ? panel : null),
+    createElement: node, createElementNS: (ns, tag) => node(tag), createTextNode: (t) => ({ textContent: t }),
+    addEventListener(ev, fn) { (docH[ev] = docH[ev] || []).push(fn); }
+  };
+  const who = (x) => (x === rows[1].btn ? "button" : x === rows[1] ? "row" : "other");
+  const fire = (ev, e) => (docH[ev] || []).forEach((fn) => fn(Object.assign({ preventDefault() {} }, e)));
+  try {
+    delete require.cache[require.resolve(mod)];
+    require(mod);
+    drawH({ target: { closest: (sel) => (sel === "#snv-table" ? {} : null) } });
+    check("dom: paintRows leaves tr.tabIndex alone", rows.map((tr) => tr.tabIndex), [undefined, undefined]);
+    lookups = [];
+    rows.forEach((tr) => [tr, cellOf(tr)].forEach((t) => fire("click", { target: t })));
+    check("dom: a row click opens nothing", [panel.hidden, lookups.length], [true, 0]);
+    lookups = [];
+    rows.forEach((tr) => ["Enter", " "].forEach((k) => fire("keydown", { key: k, target: tr })));
+    check("dom: Enter/Space on a row opens nothing", [panel.hidden, lookups.length], [true, 0]);
+    window.pileupOpenRow(rows[1]);
+    check("dom: the read-view button opens the view", panel.hidden, false);
+    focused.length = 0;
+    fire("keydown", { key: "Escape", target: rows[1].btn });
+    check("dom: Escape closes and focuses the open row's button", [panel.hidden, focused.map(who)], [true, ["button"]]);
+  } catch (e) {
+    failed++;
+    console.error("FAIL dom: " + (e && e.stack || e));
+  } finally {
+    delete global.window;
+    delete global.document;
+    delete require.cache[require.resolve(mod)];
+  }
+})();
+
 Promise.all(pending).catch((e) => { failed++; console.error("FAIL " + e); }).then(() => {
   if (failed) { console.error(failed + " check(s) failed"); process.exit(1); }
   console.log("test-pileup: all checks passed (" + pending.length + " async)");
