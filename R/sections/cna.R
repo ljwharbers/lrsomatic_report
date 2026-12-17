@@ -87,6 +87,8 @@ CNA_MAX_PLAUSIBLE_CN = 100
 CNA_PROFILE_YCAP     = 6      # profile y axis is capped here; segments above get a marker
 CNA_SAVANA_COINCIDE  = 0.05   # SAVANA profile: total and minor this close are each nudged CNA_SAVANA_NUDGE apart
 CNA_SAVANA_NUDGE     = 0.07
+CNA_SAVANA_MERGE_GAP = 1e6    # rounded SAVANA profile: equal neighbours at most this far apart are merged
+CNA_SAVANA_OFF_INTEGER = 0.25 # caption: share of the genome whose SAVANA total is further than this from an integer
 CNA_PROFILE_MIN_FRAC = 0.001  # profile only: segments narrower than this genome fraction are
                               # drawn widened (centred) so focal events stay visible
 CNA_CALL_LEVELS      = c("amplification", "homozygous deletion", "deep deletion", "loss", "gain",
@@ -630,12 +632,14 @@ cna_genome_axis = function(chromosomes, chrom_lens) {
        mids = off + lens / 2)
 }
 
-# In place: focal segments widened to CNA_PROFILE_MIN_FRAC, widest first so focal ones draw on top
-cna_place_segments = function(long, ax) {
+# In place: focal segments widened to CNA_PROFILE_MIN_FRAC, widest first so focal ones draw on top.
+# `widen` (recycled over the rows of `long`) limits which short rows are widened
+cna_place_segments = function(long, ax, widen = TRUE) {
   long[, `:=`(x = start + ax$off[chrom], xend = end + ax$off[chrom])]
   min_w = CNA_PROFILE_MIN_FRAC * ax$total
   long[, w := xend - x]
-  long[w < min_w, `:=`(x = (x + xend) / 2 - min_w / 2, xend = (x + xend) / 2 + min_w / 2)]
+  sel = long$w < min_w & rep_len(as.logical(widen), nrow(long))
+  long[sel, `:=`(x = (x + xend) / 2 - min_w / 2, xend = (x + xend) / 2 + min_w / 2)]
   long[, `:=`(x = pmax(x, 0), xend = pmin(xend, ax$total))]
   setorder(long, -w)
   long[]
@@ -756,6 +760,119 @@ cna_count_no_minor = function(segments, chromosomes, chrom_lens) {
   if (is.null(segments) || nrow(segments) == 0) return(0L)
   drawn = intersect(chromosomes, names(chrom_lens))
   as.integer(sum(segments$chrom %in% drawn & !is.na(segments$total) & is.na(segments$minor)))
+}
+
+# SAVANA's fractional segments rounded to integer states and merged, for display only.
+# Rows without a total are dropped. A run of equal rounded total on one chromosome, with gaps of
+# at most `max_gap`, splits only where two known minors differ; an NA minor joins the sub-run
+# before it (the one after it if none precedes) and takes its minor
+cna_savana_rounded = function(segments, max_gap = CNA_SAVANA_MERGE_GAP) {
+  empty = data.table(chrom = character(), start = numeric(), end = numeric(), total = numeric(),
+                     minor = numeric(), n_merged = integer())
+  if (is.null(segments) || nrow(segments) == 0) return(empty)
+  s = as.data.table(segments)
+  s = s[!is.na(total), .(chrom = as.character(chrom), start = as.numeric(start), end = as.numeric(end),
+                         total = pmax(round(as.numeric(total)), 0),
+                         minor = if ("minor" %in% names(s)) round(as.numeric(minor)) else NA_real_)]
+  if (nrow(s) == 0) return(empty)
+  s[, minor := pmin(pmax(minor, 0), floor(total / 2))]
+  s[, ci := match(chrom, unique(chrom))]
+  setorder(s, ci, start)
+  n = nrow(s)
+  brk = c(TRUE, s$chrom[-1] != s$chrom[-n] | s$total[-1] != s$total[-n] |
+                s$start[-1] - s$end[-n] - 1 > max_gap)
+  s[, run := cumsum(brk)]
+  s[, known := nafill(minor, "locf"), by = run]
+  s[, sub := 1L + cumsum(!is.na(minor) & !is.na(shift(known)) & minor != shift(known)), by = run]
+  out = s[, .(chrom = chrom[1], start = min(start), end = max(end), total = total[1],
+              minor = if (all(is.na(minor))) NA_real_ else minor[!is.na(minor)][1],
+              n_merged = .N), by = .(run, sub)]
+  out[, c("run", "sub") := NULL]
+  out[]
+}
+
+# Length-weighted share of the drawn, covered genome whose fractional total is more than `tol`
+# from an integer; NA when no segment with a total lies on a drawn chromosome
+cna_off_integer_share = function(segments, chromosomes, chrom_lens, tol = CNA_SAVANA_OFF_INTEGER) {
+  if (is.null(segments) || nrow(segments) == 0) return(NA_real_)
+  drawn = intersect(chromosomes, names(chrom_lens))
+  ok = segments$chrom %in% drawn & !is.na(segments$total)
+  len = pmax(0, as.numeric(segments$end[ok]) - as.numeric(segments$start[ok]) + 1)
+  if (sum(len) <= 0) return(NA_real_)
+  tot = as.numeric(segments$total[ok])
+  sum(len[abs(tot - round(tot)) > tol]) / sum(len)
+}
+
+# The SAVANA caption's numbers, all on the drawn chromosomes: segments in and out of
+# cna_savana_rounded(), the rounded table itself, the off-integer share and the no-minor count
+cna_savana_profile_summary = function(segments, chromosomes, chrom_lens) {
+  drawn = intersect(chromosomes, names(chrom_lens))
+  s = if (is.null(segments)) NULL else as.data.table(segments)[chrom %in% drawn & !is.na(total)]
+  r = cna_savana_rounded(s)
+  list(rounded = r, n_in = if (is.null(s)) 0L else nrow(s), n_out = nrow(r),
+       off_integer = cna_off_integer_share(s, chromosomes, chrom_lens),
+       n_no_minor = cna_count_no_minor(segments, chromosomes, chrom_lens))
+}
+
+# Integer total and minor of cna_savana_rounded(), dodged like cna_profile_plot(). Only focal
+# events worth seeing are widened: total 0 or at least CNA_AMP_CN_LOW; other short segments keep their width
+cna_rounded_profile_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PROFILE_YCAP) {
+  if (is.null(segments) || nrow(segments) == 0) return(NULL)
+  ax = cna_genome_axis(chromosomes, chrom_lens)
+  if (is.null(ax)) return(NULL)
+  s = as.data.table(segments)[chrom %in% ax$chroms & !is.na(total)]
+  if (nrow(s) == 0) return(NULL)
+
+  tracks = c(total = "total", minor = "minor allele")
+  dodge = 0.09
+  s[, focal := total == 0 | total >= CNA_AMP_CN_LOW]
+  long = rbindlist(list(
+    s[, .(chrom, start, end, cn = as.numeric(total), focal, track = tracks[["total"]], dy = dodge)],
+    s[, .(chrom, start, end, cn = as.numeric(minor), focal, track = tracks[["minor"]], dy = -dodge)]
+  ))[!is.na(cn)]
+  long[, track := factor(track, levels = unname(tracks))]
+  cna_place_segments(long, ax, widen = long$focal)
+  long[, y := pmin(cn, cap) + dy]
+  above = long[cn > cap]
+  above[, `:=`(xm = (x + xend) / 2, label = as.character(round(cn)))]
+  setorder(above, -cn)
+  fr = cna_profile_frame(ax, cap)
+
+  p = ggplot2::ggplot() +
+    fr$bands +
+    ggplot2::geom_segment(data = long, ggplot2::aes(x = x, xend = xend, y = y, yend = y, colour = track),
+                          linewidth = 1.3, lineend = "butt") +
+    ggplot2::scale_colour_manual(values = setNames(c("#b3402f", "#0d5c75"), unname(tracks)),
+                                 breaks = intersect(unname(tracks), as.character(long$track)), name = NULL) +
+    fr$scales
+  if (nrow(above) > 0) {
+    p = p +
+      ggplot2::geom_point(data = above, ggplot2::aes(x = xm, y = cap + 0.38, colour = track),
+                          shape = 17, size = 1.6, show.legend = FALSE) +
+      ggplot2::geom_text(data = above, ggplot2::aes(x = xm, y = cap + 0.68, label = label, colour = track),
+                         size = 2.3, check_overlap = TRUE, show.legend = FALSE)
+  }
+  p
+}
+
+# One row per caller's top solution (purity_by_source order) for the Purity & Ploidy tab, `role`
+# worded like the purity x ploidy caption: used for the calls, reported with nothing to call, or neither
+cna_purity_table = function(cna) {
+  empty = data.table(caller = character(), rank = integer(), purity = numeric(), ploidy = numeric(),
+                     role = character())
+  pbs = if (!is.null(cna)) cna$purity_by_source
+  if (is.null(pbs) || nrow(pbs) == 0) return(empty)
+  src = as.character(pbs$source)
+  sbs = cna$solutions_by_source
+  tops = if (!is.null(sbs) && nrow(sbs) > 0) sbs[top %in% TRUE] else NULL
+  rank = if (!is.null(tops)) as.integer(tops$rank[match(src, tops$source)]) else rep(NA_integer_, length(src))
+  used = purity_used_source(cna)
+  has_calls = !is.null(cna$source) && length(cna$source) == 1 && !is.na(cna$source)
+  is_used = !is.na(used) & src == used
+  role = ifelse(!is_used, "comparison only",
+                if (has_calls) "used for the copy-number calls" else "reported (no segments, nothing called)")
+  data.table(caller = ifelse(src %in% names(PURITY_SOURCE_LABELS), PURITY_SOURCE_LABELS[src], src),
+             rank = rank, purity = as.numeric(pbs$purity), ploidy = as.numeric(pbs$ploidy), role = role)
 }
 
 PURITY_SOURCE_COLOURS = c(wakhan = "#0d5c75", ascat = "#b3402f", savana = "#9a7b1c")

@@ -1077,3 +1077,154 @@ test_that("a SAVANA fit without a usable rank is rank 1, so its top is never rep
   expect_equal(parse_savana_solutions(f)$rank, 1:2)
   unlink(dirname(f), recursive = TRUE)
 })
+
+# ---------------------------------------------------------------------------
+# SAVANA rounded profile (display only) and the Purity & Ploidy tab
+# ---------------------------------------------------------------------------
+
+sv_seg = function(chrom, start, end, total, minor = NA_real_)
+  data.table(chrom = chrom, start = as.numeric(start), end = as.numeric(end),
+             total = as.numeric(total), minor = as.numeric(minor))
+
+test_that("cna_savana_rounded(): rounds, floors the total at 0 and clamps the minor to half the total", {
+  s = sv_seg("chr1", c(1, 3e6, 6e6, 9e6), c(1e6, 4e6, 7e6, 10e6), c(2.2, 1.4, -0.3, 4.4), c(0.8, 0.6, NA, 2.6))
+  r = cna_savana_rounded(s)
+  expect_equal(r$total, c(2, 1, 0, 4))
+  expect_equal(r$minor, c(1, 0, NA, 2))   # 1.4 / 0.6 -> 1 / 0; 4.4 / 2.6 -> 4 / 2
+  expect_true(all(r$minor <= r$total - r$minor, na.rm = TRUE))
+  expect_equal(r$n_merged, rep(1L, 4))
+  expect_named(r, c("chrom", "start", "end", "total", "minor", "n_merged"))
+})
+
+test_that("cna_savana_rounded(): equal neighbours merge, chromosomes keep their input order", {
+  s = sv_seg(c("chr2", "chr2", "chr2", "chr10", "chr10"),
+             c(2.5e6, 1, 1e6 + 1, 1, 1e6 + 1), c(3e6, 1e6, 2e6, 1e6, 2e6),
+             c(2.3, 2.1, 1.8, 2, 2), c(1, 0.9, 1.2, 1, 1))
+  r = cna_savana_rounded(s)
+  expect_equal(r$chrom, c("chr2", "chr10"))   # not sorted chr10 before chr2
+  expect_equal(r$start, c(1, 1))
+  expect_equal(r$end, c(3e6, 2e6))
+  expect_equal(r$total, c(2, 2))
+  expect_equal(r$minor, c(1, 1))
+  expect_equal(r$n_merged, c(3L, 2L))
+  expect_equal(sum(r$n_merged), nrow(s))
+})
+
+test_that("cna_savana_rounded(): no merge across chromosomes, a wide gap, a total change or two known minors", {
+  expect_equal(nrow(cna_savana_rounded(sv_seg(c("chr1", "chr2"), 1, 1e6, 2, 1))), 2)
+  # Gap = next start - previous end - 1: exactly max_gap merges, one more base does not
+  expect_equal(nrow(cna_savana_rounded(sv_seg("chr1", c(1, 2e6 + 1), c(1e6, 3e6), 2, 1))), 1)
+  expect_equal(nrow(cna_savana_rounded(sv_seg("chr1", c(1, 2e6 + 2), c(1e6, 3e6), 2, 1))), 2)
+  expect_equal(nrow(cna_savana_rounded(sv_seg("chr1", c(1, 2e6 + 2), c(1e6, 3e6), 2, 1), max_gap = 2e6)), 1)
+  expect_equal(nrow(cna_savana_rounded(sv_seg("chr1", c(1, 1e6 + 1), c(1e6, 2e6), c(2, 3), 1))), 2)
+  r = cna_savana_rounded(sv_seg("chr1", c(1, 1e6 + 1), c(1e6, 2e6), 4, c(2, 1)))
+  expect_equal(r$minor, c(2, 1))
+})
+
+test_that("cna_savana_rounded(): an NA minor joins the sub-run before it, else the one after; all-NA stays NA", {
+  st = (0:3) * 1e6 + 1; en = (1:4) * 1e6
+  # Known, NA, NA, same known: one segment
+  r = cna_savana_rounded(sv_seg("chr1", st, en, 2, c(1, NA, NA, 1)))
+  expect_equal(r[, .(start, end, minor, n_merged)], data.table(start = 1, end = 4e6, minor = 1, n_merged = 4L))
+  # Leading NAs take the following minor
+  r = cna_savana_rounded(sv_seg("chr1", st, en, 2, c(NA, NA, 1, 1)))
+  expect_equal(r$minor, 1); expect_equal(r$n_merged, 4L)
+  # Between two different known minors an NA stays with the preceding one
+  r = cna_savana_rounded(sv_seg("chr1", st[1:3], en[1:3], 2, c(1, NA, 0)))
+  expect_equal(r[, .(start, end, minor, n_merged)],
+               data.table(start = c(1, 2e6 + 1), end = c(2e6, 3e6), minor = c(1, 0), n_merged = c(2L, 1L)))
+  # The same rows in reverse file order give the same answer
+  rr = cna_savana_rounded(sv_seg("chr1", st[3:1], en[3:1], 2, c(0, NA, 1)))
+  expect_equal(rr, r)
+  # A run without any known minor stays NA
+  r = cna_savana_rounded(sv_seg("chr1", st[1:2], en[1:2], 3, NA))
+  expect_equal(nrow(r), 1); expect_true(is.na(r$minor))
+})
+
+test_that("cna_savana_rounded(): leaves its input alone, drops rows without a total, copes with nothing", {
+  s = sv_seg(c("chr1", "chr1", "chr1"), c(2e6, 1, 5e6), c(3e6, 1e6, 6e6), c(2.4, 2.2, NA), c(1.2, NA, 1))
+  before = copy(s)
+  r = cna_savana_rounded(s)
+  expect_identical(s, before)
+  expect_equal(nrow(r), 1)
+  expect_equal(sum(r$n_merged), 2L)
+  for (x in list(NULL, s[0], sv_seg("chr1", 1, 2, NA))) {
+    e = cna_savana_rounded(x)
+    expect_equal(nrow(e), 0)
+    expect_named(e, c("chrom", "start", "end", "total", "minor", "n_merged"))
+  }
+  # A table without a minor column reads as all-NA minors
+  expect_true(is.na(cna_savana_rounded(s[, .(chrom, start, end, total)])$minor[1]))
+})
+
+test_that("off-integer share is length-weighted over the drawn chromosomes", {
+  s = sv_seg(c("chr1", "chr1", "chr2", "chrY", "chr2"), c(1, 101, 1, 1, 201), c(100, 400, 100, 1000, 300),
+             c(2.1, 2.6, 3.4, 2.5, NA))
+  lens = c(chr1 = 1e6, chr2 = 1e6, chrY = 1e6)
+  # chr1 2.6 (300 bp) and chr2 3.4 (100 bp) are off; chr1 2.1 (100 bp) is not; chrY is not drawn
+  expect_equal(cna_off_integer_share(s, c("chr1", "chr2"), lens), 400 / 500)
+  expect_equal(cna_off_integer_share(s, c("chr1", "chr2", "chrY"), lens), 1400 / 1500)
+  expect_equal(cna_off_integer_share(s, "chr1", lens, tol = 0.05), 1)
+  expect_true(is.na(cna_off_integer_share(NULL, "chr1", lens)))
+  expect_true(is.na(cna_off_integer_share(s, "chr3", lens)))
+})
+
+test_that("the SAVANA caption counts segments in and out on the drawn chromosomes only", {
+  s = sv_seg(c("chr1", "chr1", "chr1", "chrY", "chrY"), c(1, 1e6 + 1, 2e6 + 1, 1, 1e6 + 1),
+             c(1e6, 2e6, 3e6, 1e6, 2e6), c(2.1, 1.9, 3.4, 1, NA), c(1, NA, 1, NA, NA))
+  lens = setNames(rep(5e6, 24), c(paste0("chr", 1:22), "chrX", "chrY"))
+  f = cna_savana_profile_summary(s, chromosomes_for_sex("female"), lens)
+  expect_equal(c(f$n_in, f$n_out, f$n_no_minor), c(3L, 2L, 1L))
+  m = cna_savana_profile_summary(s, chromosomes_for_sex("male"), lens)
+  expect_equal(c(m$n_in, m$n_out, m$n_no_minor), c(4L, 3L, 2L))
+  expect_equal(f$off_integer, 1e6 / 3e6, tolerance = 1e-6)
+  n = cna_savana_profile_summary(NULL, chromosomes_for_sex("female"), lens)
+  expect_equal(c(n$n_in, n$n_out), c(0L, 0L))
+})
+
+test_that("the rounded SAVANA plot widens only total-0 and high-total focal segments", {
+  s = sv_seg("chr1", c(1, 4e6, 5e6, 6e6, 7e6), c(3e6, 4e6 + 999, 5e6 + 999, 6e6 + 999, 10e6),
+             c(2, 0, 7, 2, 3), c(1, 0, 2, 0, 1))
+  p = cna_rounded_profile_plot(s, "chr1", c(chr1 = 1e7))
+  expect_s3_class(p, "ggplot")
+  b = ggplot2::ggplot_build(p)
+  expect_length(b$data, 4)   # bands, segments, cap markers, their labels
+  seg = as.data.table(b$data[[2]])[, .(x, xend, y)]
+  half = CNA_PROFILE_MIN_FRAC * 1e7 / 2
+  at = function(c0) seg[abs((x + xend) / 2 - c0) < 1]
+  # total 0 (both tracks, dodged about 0) and total 7 (capped at 6) are widened about their centres
+  hd = at(4e6 + 499.5); amp = at(5e6 + 499.5); mid = at(6e6 + 499.5)
+  expect_equal(sort(hd$y), c(-0.09, 0.09))
+  expect_equal(hd$x, rep(4e6 + 499.5 - half, 2)); expect_equal(hd$xend, rep(4e6 + 499.5 + half, 2))
+  expect_equal(sort(amp$y), c(1.91, 6.09))
+  expect_equal(amp$x, rep(5e6 + 499.5 - half, 2)); expect_equal(amp$xend, rep(5e6 + 499.5 + half, 2))
+  # a short total-2 segment keeps its true width, its minor-0 track included
+  expect_equal(sort(mid$y), c(-0.09, 2.09))
+  expect_equal(mid$x, rep(6e6, 2)); expect_equal(mid$xend, rep(6e6 + 999, 2))
+  expect_equal(b$data[[4]]$label, "7")
+  # No minor at all: no minor legend key
+  key = function(p) ggplot2::get_guide_data(p, "colour")$.label
+  expect_equal(key(cna_rounded_profile_plot(s[, minor := NA], "chr1", c(chr1 = 1e7))), "total")
+  expect_null(cna_rounded_profile_plot(NULL, "chr1", c(chr1 = 1e7)))
+  expect_null(cna_rounded_profile_plot(s[0], "chr1", c(chr1 = 1e7)))
+  expect_null(cna_rounded_profile_plot(s, "chr2", c(chr2 = 1e7)))
+})
+
+test_that("the Purity & Ploidy table lists each caller's top solution and which one the calls use", {
+  x = cna_parse(cna_locate(make_sample_dir("staged"), "S1"), list(), cna_ctx())
+  t = cna_purity_table(x)
+  expect_equal(t$caller, c("Wakhan", "ASCAT", "SAVANA"))
+  expect_equal(t$purity, c(0.57, 0.81, 0.47))
+  expect_equal(t$rank, c(1L, 1L, 1L))
+  expect_equal(t$role, c("used for the copy-number calls", "comparison only", "comparison only"))
+  # No segments: the used row is reported, nothing is called
+  y = cna_parse(cna_locate(make_sample_dir("staged", wakhan = FALSE, ascat = FALSE, savana_files = "fitted"), "S1"),
+                list(), cna_ctx())
+  expect_equal(cna_purity_table(y)$role, "reported (no segments, nothing called)")
+  # Segments without a solution of their own: no caller's purity is used
+  z = list(source = "wakhan", purity_by_source = data.table(source = "ascat", purity = 0.8, ploidy = 2, used = FALSE),
+           solutions_by_source = data.table(source = "ascat", rank = 1L, purity = 0.8, ploidy = 2, top = TRUE))
+  expect_equal(cna_purity_table(z)$role, "comparison only")
+  expect_equal(nrow(cna_purity_table(NULL)), 0)
+  expect_named(cna_purity_table(NULL), c("caller", "rank", "purity", "ploidy", "role"))
+})
