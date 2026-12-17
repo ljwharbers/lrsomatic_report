@@ -1215,7 +1215,7 @@ test_that("the Purity & Ploidy table lists each caller's top solution and which 
   t = cna_purity_table(x)
   expect_equal(t$caller, c("Wakhan", "ASCAT", "SAVANA"))
   expect_equal(t$purity, c(0.57, 0.81, 0.47))
-  expect_equal(t$rank, c(1L, 1L, 1L))
+  expect_equal(t$rank, c(1L, NA, 1L))   # ASCAT writes one fit and no rank
   expect_equal(t$role, c("used for the copy-number calls", "comparison only", "comparison only"))
   # No segments: the used row is reported, nothing is called
   y = cna_parse(cna_locate(make_sample_dir("staged", wakhan = FALSE, ascat = FALSE, savana_files = "fitted"), "S1"),

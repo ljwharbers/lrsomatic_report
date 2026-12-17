@@ -329,7 +329,8 @@ SAVANA wrote:
 - neighbouring segments on one chromosome are merged when their rounded totals are equal, they are
   at most **1 Mb** apart, and their minors agree — a segment without a minor joins the run before
   it (or the one after, at the start of a run) and takes its minor;
-- the two tracks are total and minor allele, 0.09 apart like the Wakhan profile's;
+- the two tracks are total and minor allele, each drawn 0.09 above or below its value (like the
+  Wakhan profile's) so equal values stay apart;
 - only focal events are widened to the visible minimum (0.1 % of the genome drawn): a rounded
   total of **0**, or of **5** or more (the amplification threshold). Other short segments are
   drawn at their true width, so leftover fragments at ordinary copy numbers do not dominate.
@@ -521,7 +522,7 @@ one of them. Slim mode embeds:
   pathogenic, or in an embedded gene list's small-variant genes — the table says how many of
   the total are shown, and the full table is always in `<sample-id>_small_variants.tsv.gz`;
 - the rank-1 Wakhan profile only, and SAVANA's rounded profile but not its unrounded segments (the
-  rounded SAVANA profile and the purity × ploidy plot are one small SVG each, about 63 kB and
+  rounded SAVANA profile and the purity × ploidy plot are one small SVG each, about 47 kB and
   7 kB on CCS15-ONT, and always embedded);
 - no genome-wide ReConPlot figure (at page width it is unreadable), and per-chromosome
   figures only for chromosomes with a high-impact call: a ShatterSeek chromothripsis call or

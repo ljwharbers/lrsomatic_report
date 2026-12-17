@@ -632,8 +632,7 @@ cna_genome_axis = function(chromosomes, chrom_lens) {
        mids = off + lens / 2)
 }
 
-# In place: focal segments widened to CNA_PROFILE_MIN_FRAC, widest first so focal ones draw on top.
-# `widen` (recycled over the rows of `long`) limits which short rows are widened
+# In place: short rows (only those `widen` marks) widened to CNA_PROFILE_MIN_FRAC, widest first so focal ones draw on top
 cna_place_segments = function(long, ax, widen = TRUE) {
   long[, `:=`(x = start + ax$off[chrom], xend = end + ax$off[chrom])]
   min_w = CNA_PROFILE_MIN_FRAC * ax$total
@@ -762,10 +761,7 @@ cna_count_no_minor = function(segments, chromosomes, chrom_lens) {
   as.integer(sum(segments$chrom %in% drawn & !is.na(segments$total) & is.na(segments$minor)))
 }
 
-# SAVANA's fractional segments rounded to integer states and merged, for display only.
-# Rows without a total are dropped. A run of equal rounded total on one chromosome, with gaps of
-# at most `max_gap`, splits only where two known minors differ; an NA minor joins the sub-run
-# before it (the one after it if none precedes) and takes its minor
+# Display only; within a run of equal total an NA minor joins the preceding known-minor sub-run, else the following one
 cna_savana_rounded = function(segments, max_gap = CNA_SAVANA_MERGE_GAP) {
   empty = data.table(chrom = character(), start = numeric(), end = numeric(), total = numeric(),
                      minor = numeric(), n_merged = integer())
@@ -791,8 +787,7 @@ cna_savana_rounded = function(segments, max_gap = CNA_SAVANA_MERGE_GAP) {
   out[]
 }
 
-# Length-weighted share of the drawn, covered genome whose fractional total is more than `tol`
-# from an integer; NA when no segment with a total lies on a drawn chromosome
+# Length-weighted share of the drawn, covered genome whose total is more than `tol` from an integer
 cna_off_integer_share = function(segments, chromosomes, chrom_lens, tol = CNA_SAVANA_OFF_INTEGER) {
   if (is.null(segments) || nrow(segments) == 0) return(NA_real_)
   drawn = intersect(chromosomes, names(chrom_lens))
@@ -803,8 +798,7 @@ cna_off_integer_share = function(segments, chromosomes, chrom_lens, tol = CNA_SA
   sum(len[abs(tot - round(tot)) > tol]) / sum(len)
 }
 
-# The SAVANA caption's numbers, all on the drawn chromosomes: segments in and out of
-# cna_savana_rounded(), the rounded table itself, the off-integer share and the no-minor count
+# The SAVANA caption's numbers, all on the drawn chromosomes, so N and M count the same segments
 cna_savana_profile_summary = function(segments, chromosomes, chrom_lens) {
   drawn = intersect(chromosomes, names(chrom_lens))
   s = if (is.null(segments)) NULL else as.data.table(segments)[chrom %in% drawn & !is.na(total)]
@@ -814,8 +808,7 @@ cna_savana_profile_summary = function(segments, chromosomes, chrom_lens) {
        n_no_minor = cna_count_no_minor(segments, chromosomes, chrom_lens))
 }
 
-# Integer total and minor of cna_savana_rounded(), dodged like cna_profile_plot(). Only focal
-# events worth seeing are widened: total 0 or at least CNA_AMP_CN_LOW; other short segments keep their width
+# Widened per segment, not per track, or a short total-2 segment's minor 0 would be widened
 cna_rounded_profile_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PROFILE_YCAP) {
   if (is.null(segments) || nrow(segments) == 0) return(NULL)
   ax = cna_genome_axis(chromosomes, chrom_lens)
@@ -855,8 +848,7 @@ cna_rounded_profile_plot = function(segments, chromosomes, chrom_lens, cap = CNA
   p
 }
 
-# One row per caller's top solution (purity_by_source order) for the Purity & Ploidy tab, `role`
-# worded like the purity x ploidy caption: used for the calls, reported with nothing to call, or neither
+# `role` follows purity_used_source() and cna$source, as the scatter caption does, not pbs$used alone
 cna_purity_table = function(cna) {
   empty = data.table(caller = character(), rank = integer(), purity = numeric(), ploidy = numeric(),
                      role = character())
@@ -866,6 +858,7 @@ cna_purity_table = function(cna) {
   sbs = cna$solutions_by_source
   tops = if (!is.null(sbs) && nrow(sbs) > 0) sbs[top %in% TRUE] else NULL
   rank = if (!is.null(tops)) as.integer(tops$rank[match(src, tops$source)]) else rep(NA_integer_, length(src))
+  rank[src == "ascat"] = NA_integer_   # one fit, no rank of ASCAT's own
   used = purity_used_source(cna)
   has_calls = !is.null(cna$source) && length(cna$source) == 1 && !is.na(cna$source)
   is_used = !is.na(used) & src == used
