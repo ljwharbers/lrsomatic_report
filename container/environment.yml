@@ -16,6 +16,8 @@ channels:
 dependencies:
   - conda-forge::r-base=4.4.*
   - conda-forge::quarto=1.5.*
+  # Quarto 1.5's theme SCSS calls color.red(), which dart-sass 2 removed
+  - conda-forge::dart-sass=1.*
   - conda-forge::r-base64enc
   - conda-forge::r-circlize
   - conda-forge::r-data.table
