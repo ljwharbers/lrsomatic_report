@@ -243,13 +243,39 @@ parse_wakhan_genes = function(path, max_cn = 100) {
   list(genes = out, n_dropped = sum(bad))
 }
 
-# SAVANA <id>_fitted_purity_ploidy.tsv (purity ploidy distance rank) -> the rank-1 fit, or NULL
+# SAVANA _fitted_purity_ploidy.tsv / _ranked_solutions.tsv -> data.table(purity, ploidy, rank) by rank, or NULL
+parse_savana_solutions = function(path) {
+  dt = .read_ascat_table(path, c("purity", "ploidy"))
+  if (is.null(dt) || nrow(dt) == 0) return(NULL)
+  num = function(x) suppressWarnings(as.numeric(x))
+  rank = if ("rank" %in% names(dt)) as.integer(num(dt$rank)) else rep(NA_integer_, nrow(dt))
+  if (all(is.na(rank))) rank = seq_len(nrow(dt))
+  out = data.table(purity = num(dt$purity), ploidy = num(dt$ploidy), rank = rank)
+  setorder(out, rank, na.last = TRUE)
+  out[]
+}
+
+# Rank 1 of parse_savana_solutions() as list(purity, ploidy), or NULL
 parse_savana_purity = function(path) {
-  if (is.null(path) || !file.exists(path)) return(NULL)
-  dt = tryCatch(fread(path, sep = "\t", header = TRUE), error = function(e) NULL)
-  if (is.null(dt) || nrow(dt) == 0 || !all(c("purity", "ploidy") %in% names(dt))) return(NULL)
-  if ("rank" %in% names(dt)) setorder(dt, rank)
-  list(purity = as.numeric(dt$purity[1]), ploidy = as.numeric(dt$ploidy[1]))
+  s = parse_savana_solutions(path)
+  if (is.null(s)) return(NULL)
+  list(purity = s$purity[1], ploidy = s$ploidy[1])
+}
+
+# SAVANA _segmented_absolute_copy_number.tsv -> data.table(chrom, start, end, total, minor); the 8-column form has no minor
+parse_savana_segments = function(path) {
+  dt = .read_ascat_table(path, lower = FALSE)
+  if (is.null(dt)) return(NULL)
+  cc = resolve_columns(dt, list(chrom = c("chromosome", "chrom", "chr"), start = "start", end = "end",
+                                total = "copyNumber", minor = "minorAlleleCopyNumber"))
+  if (anyNA(cc[c("chrom", "start", "end", "total")])) {
+    message("Ignoring ", path, ": no chromosome/start/end/copyNumber columns")
+    return(NULL)
+  }
+  if (nrow(dt) == 0) return(NULL)
+  num = function(k) if (!is.na(k)) suppressWarnings(as.numeric(dt[[k]])) else rep(NA_real_, nrow(dt))
+  data.table(chrom = ensure_chr_prefix(dt[[cc[["chrom"]]]]), start = num(cc[["start"]]),
+             end = num(cc[["end"]]), total = num(cc[["total"]]), minor = num(cc[["minor"]]))
 }
 
 # A file inside one ranked Wakhan solution. Literal file.path() lookups, never a listing:
