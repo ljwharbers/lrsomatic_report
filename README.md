@@ -308,15 +308,23 @@ against ploidy: each caller's top solution — the same one the warning above an
 ploidy" line of the gene-level section compare — as a large filled point, Wakhan's other ranked
 solutions (`solutions_ranks.tsv`) and SAVANA's (`*_ranked_solutions.tsv`) as small hollow points
 in the caller's colour, and the solution whose purity and ploidy the copy-number calls use ringed.
+Wakhan's top solution is the rank its copy-number profile came from — normally 1, but rank 1 is
+then one of the hollow points when its profile could not be read — hence "other ranked solutions",
+not "lower-ranked".
 A solution without both a purity and a ploidy is left out; with none left there is no plot.
 
 **SAVANA's copy number is shown, never used.** The **SAVANA** tab draws SAVANA's
 `*_segmented_absolute_copy_number.tsv` — fractional total and minor-allele copy number per segment,
 as two tracks, so a segment SAVANA gave no minor-allele estimate still shows its total (the caption
-counts them) — at its rank-1 purity and ploidy, on the same capped, focal-widened axis as the
-Wakhan profile. Those segments do not enter the gene-level calls, the genome-level WGD / LOH, the
+counts them, on the chromosomes drawn) — at its rank-1 purity and ploidy, on the same capped,
+focal-widened axis as the Wakhan profile. Where total and minor coincide (both 0 in a homozygous
+deletion) the two lines are nudged 0.07 apart so neither hides the other; a value above the cap is
+marked with one decimal below 10 and as an integer from 10 up. Those segments do not enter the gene-level calls, the genome-level WGD / LOH, the
 circos, the HMF calls or the key findings; SAVANA's purity and ploidy only take part in the
 comparison above. With a SAVANA purity fit but no segments file the tab says so and names the file.
+SAVANA writes none of its copy-number files when it finds no fit — only `No_fit_found_PARAMS.tsv`,
+which the tab reports when it is in `variants/savana/`; without any SAVANA file the tab says that no
+SAVANA copy-number output was found (not run, or no fit), since the two cannot be told apart.
 
 Calls follow the COSMIC Cancer Gene Census CNA definition, on the total copy number of the
 segments overlapping each gene:
@@ -543,7 +551,7 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 > **Unreleased:**
 > - **SAVANA copy number and a purity × ploidy plot.** The copy-number section gains a **SAVANA**
 >   tab (its fractional total and minor-allele profile, for comparison only — the calls still come
->   from Wakhan, else ASCAT) and, above the tabs, a plot of every caller's top and lower-ranked
+>   from Wakhan, else ASCAT) and, above the tabs, a plot of every caller's top and other ranked
 >   purity/ploidy solutions. Pipeline reports show the tab only once the pipeline stages SAVANA's
 >   segments and ranked solutions under `variants/savana/`. See [Copy-number calls](#copy-number-calls).
 > - **Wakhan copy number needs coverage support** (#39). A Wakhan segment with no reads on either

@@ -248,8 +248,9 @@ parse_savana_solutions = function(path) {
   dt = .read_ascat_table(path, c("purity", "ploidy"))
   if (is.null(dt) || nrow(dt) == 0) return(NULL)
   num = function(x) suppressWarnings(as.numeric(x))
-  out = data.table(purity = num(dt$purity), ploidy = num(dt$ploidy),
-                   rank = if ("rank" %in% names(dt)) as.integer(num(dt$rank)) else seq_len(nrow(dt)))
+  rank = if ("rank" %in% names(dt)) as.integer(num(dt$rank)) else rep(NA_integer_, nrow(dt))
+  if (all(is.na(rank))) rank = seq_len(nrow(dt))
+  out = data.table(purity = num(dt$purity), ploidy = num(dt$ploidy), rank = rank)
   setorder(out, rank, na.last = TRUE)
   out[]
 }

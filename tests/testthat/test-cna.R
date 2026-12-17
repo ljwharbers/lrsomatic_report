@@ -936,7 +936,7 @@ test_that("a sample with only SAVANA segments parses, and the overview copes", {
   expect_equal(o$biomarkers$purity$status, "not_run")
 })
 
-test_that("the SAVANA tab says profile, fit-without-segments or not run", {
+test_that("the SAVANA tab says profile, fit-without-segments, no fit or no output", {
   x = cna_parse(cna_locate(make_sample_dir("staged"), "S1"), list(), cna_ctx())
   expect_equal(savana_cn_status(x), "profile")
   expect_null(savana_cn_notice("profile", "S1"))
@@ -946,9 +946,18 @@ test_that("the SAVANA tab says profile, fit-without-segments or not run", {
   expect_match(savana_cn_notice("no_segments", "S1"),
                "variants/savana/S1_segmented_absolute_copy_number\\.tsv", fixed = FALSE)
   z = cna_parse(cna_locate(make_sample_dir("staged", savana = FALSE), "S1"), list(), cna_ctx())
-  expect_equal(savana_cn_status(z), "not_run")
-  expect_equal(savana_cn_status(NULL), "not_run")
-  expect_equal(savana_cn_notice("not_run", "S1"), "SAVANA copy number was not run for this sample.")
+  expect_equal(savana_cn_status(z), "absent")
+  expect_equal(savana_cn_status(NULL), "absent")
+  expect_match(savana_cn_notice("absent", "S1"), "^No SAVANA copy-number output was found .*not run, or no purity/ploidy fit")
+  # SAVANA's no-fit marker (published layout): the only SAVANA CN file, and enough to say so
+  d = make_sample_dir("copy", wakhan = FALSE, ascat = FALSE, savana = FALSE)
+  dir.create(file.path(d, "variants", "savana"), recursive = TRUE)
+  writeLines("purity\tploidy", file.path(d, "variants", "savana", "No_fit_found_PARAMS.tsv"))
+  nf = cna_parse(cna_locate(d, "S1"), list(), cna_ctx())
+  expect_true(nf$savana_no_fit)
+  expect_equal(savana_cn_status(nf), "no_fit")
+  expect_match(savana_cn_notice("no_fit", "S1"), "found no purity/ploidy fit")
+  expect_false(z$savana_no_fit)
 })
 
 test_that("the SAVANA profile plot builds, keeps NA-minor segments, and is NULL with nothing to draw", {
@@ -962,7 +971,7 @@ test_that("the SAVANA profile plot builds, keeps NA-minor segments, and is NULL 
   # Five totals (two of them without a minor) and three minors
   expect_equal(nrow(seg), 8)
   expect_equal(max(seg$y), CNA_PROFILE_YCAP)
-  expect_equal(b$data[[4]]$label, "8")
+  expect_equal(b$data[[4]]$label, "8.3")
   expect_s3_class(cna_total_minor_plot(parse_savana_segments(cna_fx_path("savana_segments_8col.tsv")), ch, cl),
                   "ggplot")
   expect_null(cna_total_minor_plot(NULL, ch, cl))
@@ -985,4 +994,86 @@ test_that("the purity x ploidy plot builds, drops incomplete rows and is NULL wh
   expect_null(purity_ploidy_plot(na))
   expect_null(purity_ploidy_plot(na[0]))
   expect_null(purity_ploidy_plot(NULL))
+})
+
+test_that("SAVANA segments never change the copy-number calls (display only)", {
+  with_sv = cna_parse(cna_locate(make_sample_dir("staged"), "S1"), list(), cna_ctx(panels = list(
+    lym = fake_panel("FOCAL", "chr1", 1200000, 1300000, "FOCAL"))))
+  without = cna_parse(cna_locate(make_sample_dir("staged", savana_files = "fitted"), "S1"), list(),
+                      cna_ctx(panels = list(lym = fake_panel("FOCAL", "chr1", 1200000, 1300000, "FOCAL"))))
+  expect_equal(nrow(with_sv$savana_segments), 5)
+  expect_equal(nrow(without$savana_segments), 0)
+  for (k in c("genes", "genome", "segments", "purity", "ploidy", "purity_by_source", "source"))
+    expect_identical(with_sv[[k]], without[[k]], info = k)
+})
+
+test_that("the ring sits on the used source's top solution", {
+  x = cna_parse(cna_locate(make_sample_dir("staged"), "S1"), list(), cna_ctx())
+  for (u in c("wakhan", "ascat", "savana")) {
+    b = ggplot2::ggplot_build(purity_ploidy_plot(x$solutions_by_source, u))
+    ring = b$data[[length(b$data)]]
+    want = x$purity_by_source[source == u]
+    expect_equal(nrow(ring), 1)
+    expect_equal(ring$x, want$ploidy, info = u)
+    expect_equal(ring$y, want$purity, info = u)
+  }
+  # The legend names alternatives as other ranked solutions, not lower-ranked ones
+  expect_true("other ranked solutions" %in% ggplot2::get_guide_data(
+    purity_ploidy_plot(x$solutions_by_source, "wakhan"), "shape")$.label)
+})
+
+test_that("cna_profile_plot() keeps its geometry: widening, dodge, cap and marker", {
+  segs = seg_dt(c("chr1", "chr2"), c(0, 1000000), c(4999999, 1004999), c(2, 9), c(1, 0))
+  p = cna_profile_plot(segs, c("chr1", "chr2"), c(chr1 = 5e6, chr2 = 5e6))
+  b = ggplot2::ggplot_build(p)
+  expect_length(b$data, 4)   # bands, segments, cap markers, their labels
+  seg = as.data.table(b$data[[2]])[, .(x, xend, y)]
+  # chr2's 5 kb segment is widened to 0.1% of the 10 Mb genome about its centre; 9 is drawn at the cap
+  expect_equal(seg$x, c(0, 0, 6002499.5 - 5000, 6002499.5 - 5000))
+  expect_equal(seg$xend, c(4999999, 4999999, 6002499.5 + 5000, 6002499.5 + 5000))
+  expect_equal(seg$y, c(2.09, 0.91, 6.09, -0.09))
+  expect_equal(b$data[[3]]$x, 6002499.5)
+  expect_equal(b$data[[4]]$label, 9)
+})
+
+test_that("SAVANA: coinciding total and minor are both visible", {
+  s = data.table(chrom = "chr1", start = c(1, 2000001), end = c(2000000, 5000000),
+                 total = c(0, 3), minor = c(0, 1))
+  b = ggplot2::ggplot_build(cna_total_minor_plot(s, "chr1", c(chr1 = 5e6)))
+  seg = as.data.table(b$data[[2]])
+  hd = seg[x == 1]
+  expect_equal(nrow(hd), 2)
+  expect_gt(abs(diff(hd$y)), 0.1)
+  expect_equal(sort(seg[x > 1]$y), c(1, 3))   # apart already: not nudged
+})
+
+test_that("SAVANA: cap labels, the no-minor count and the minor legend key", {
+  expect_equal(cna_cap_label(c(6.04, 6.2, 9.94, 9.96, 12.4, 50.9)), c("6.0", "6.2", "9.9", "10", "12", "51"))
+  s = data.table(chrom = c("chr1", "chrX", "chrY", "chrY"), start = 1, end = 1e6,
+                 total = c(2, 1, 1, NA), minor = c(1, NA, NA, NA))
+  lens = setNames(rep(5e6, 24), c(paste0("chr", 1:22), "chrX", "chrY"))
+  expect_equal(cna_count_no_minor(s, chromosomes_for_sex("female"), lens), 1L)
+  expect_equal(cna_count_no_minor(s, chromosomes_for_sex("male"), lens), 2L)
+  expect_equal(cna_count_no_minor(NULL, "chr1", lens), 0L)
+  key = function(p) ggplot2::get_guide_data(p, "colour")$.label
+  ch = chromosomes_for_sex("female")
+  expect_equal(key(cna_total_minor_plot(parse_savana_segments(cna_fx_path("savana_segments_8col.tsv")), ch, lens)),
+               "total")
+  expect_equal(key(cna_total_minor_plot(parse_savana_segments(cna_fx_path("S1_segmented_absolute_copy_number.tsv")),
+                                        ch, lens)), c("total", "minor allele"))
+})
+
+test_that("a SAVANA fit without a usable rank is rank 1, so its top is never repeated", {
+  d = make_sample_dir("staged", wakhan = FALSE, ascat = FALSE, savana_files = "ranked")
+  writeLines(c("purity\tploidy\tdistance\trank", "0.47\t2.03\t0.146\tNA"),
+             file.path(d, "variants", "savana", "S1_fitted_purity_ploidy.tsv"))
+  expect_equal(parse_savana_solutions(file.path(d, "variants", "savana", "S1_fitted_purity_ploidy.tsv"))$rank, 1L)
+  x = cna_parse(cna_locate(d, "S1"), list(), cna_ctx())
+  sbs = x$solutions_by_source
+  expect_equal(sbs[top == TRUE]$rank, 1L)
+  expect_equal(sbs[top == FALSE]$rank, 2:3)
+  f = file.path(tempfile("svrank"), "fit.tsv"); dir.create(dirname(f))
+  writeLines(c("purity\tploidy\trank", "0.5\t2\tx", "0.6\t3\ty"), f)
+  expect_equal(parse_savana_solutions(f)$rank, 1:2)
+  unlink(dirname(f), recursive = TRUE)
 })

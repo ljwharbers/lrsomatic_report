@@ -39,8 +39,9 @@ if (!is.null(cn_pp_plot)) {
                    alt = "Purity against ploidy of each copy-number caller's solutions",
                    class = "cna-profile__img"),
     tags$figcaption(class = "report-figure__caption",
-      paste0("Purity × ploidy of each caller's top solution (filled) and its lower-ranked solutions ",
-             "(hollow: Wakhan's solutions_ranks.tsv, SAVANA's ranked solutions). ", used_txt)))
+      paste0("Purity × ploidy of each caller's top solution (filled) and its other ranked solutions ",
+             "(hollow: Wakhan's solutions_ranks.tsv, SAVANA's ranked solutions); Wakhan's top is the rank ",
+             "its copy-number profile came from, normally 1. ", used_txt)))
 }
 ```
 
@@ -205,9 +206,9 @@ savana_fig = if (savana_status == "profile")
 if (!is.null(savana_fig)) {
   savana_fmt = function(x) if (is.na(x)) "NA" else trimws(formatC(x, format = "fg", digits = 3))
   sv_top = cna$solutions_by_source[source == "savana" & top %in% TRUE]
-  sv_pp = if (nrow(sv_top) > 0) paste0("Rank ", sv_top$rank[1], " solution (purity ", savana_fmt(sv_top$purity[1]), ", ploidy ",
+  sv_pp = if (nrow(sv_top) > 0) paste0(if (is.na(sv_top$rank[1])) "Top" else paste("Rank", sv_top$rank[1]), " solution (purity ", savana_fmt(sv_top$purity[1]), ", ploidy ",
                                        savana_fmt(sv_top$ploidy[1]), "): ") else "No SAVANA purity/ploidy fit was found. "
-  n_nominor = sum(is.na(cna$savana_segments$minor) & !is.na(cna$savana_segments$total))
+  n_nominor = cna_count_no_minor(cna$savana_segments, chromosomes, chrom_lens)
   min_w = round(CNA_PROFILE_MIN_FRAC * sum(as.numeric(chrom_lens[chromosomes]), na.rm = TRUE), -5)
   tags$figure(
     class = "report-figure cna-profile cna-profile--savana",
@@ -219,7 +220,7 @@ if (!is.null(savana_fig)) {
              if (n_nominor > 0) paste0("; ", fmt_int(n_nominor), " segment", if (n_nominor == 1) " has" else "s have",
                                       " no minor-allele estimate and show", if (n_nominor == 1) "s" else "",
                                       " the total only") else "",
-             ". Segments above ", CNA_PROFILE_YCAP, " are drawn at the cap and marked with their rounded value ",
+             ". Segments above ", CNA_PROFILE_YCAP, " are drawn at the cap and marked with their value ",
              "(the highest where marks crowd); segments shorter than ", fmt_bp(min_w),
              " are widened so they stay visible. Shown for comparison only: the copy-number calls, ",
              "the circos and the key findings do not use SAVANA's segments.")))

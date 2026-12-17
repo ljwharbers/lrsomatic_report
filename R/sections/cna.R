@@ -48,8 +48,9 @@
 #                        # the purity x ploidy plot: top = TRUE rows are purity_by_source's, one
 #                        # per caller; the rest are Wakhan's other solutions_ranks.tsv rows and
 #                        # SAVANA's other ranked_solutions.tsv rows
+#     savana_no_fit    = logical(1)        # variants/savana/No_fit_found_PARAMS.tsv present
 #   )
-#   NULL only when, in addition, no SAVANA segments were found.
+#   NULL only when, in addition, no SAVANA segments or no-fit file were found.
 #
 # Wakhan segments come from the rank's integer_profile.bed, or — Wakhan builds that write
 # none — from bed_output/*_copynumbers_segments_HP_{1,2}.bed (parse_wakhan_hp_segments()).
@@ -84,6 +85,8 @@ CNA_AMP_CN_HIGH      = 9
 CNA_LOSS_OFFSET      = 2.7
 CNA_MAX_PLAUSIBLE_CN = 100
 CNA_PROFILE_YCAP     = 6      # profile y axis is capped here; segments above get a marker
+CNA_SAVANA_COINCIDE  = 0.05   # SAVANA profile: total and minor this close are each nudged CNA_SAVANA_NUDGE apart
+CNA_SAVANA_NUDGE     = 0.07
 CNA_PROFILE_MIN_FRAC = 0.001  # profile only: segments narrower than this genome fraction are
                               # drawn widened (centred) so focal events stay visible
 CNA_CALL_LEVELS      = c("amplification", "homozygous deletion", "deep deletion", "loss", "gain",
@@ -434,6 +437,8 @@ cna_locate = function(sample_dir, sample_id) {
        savana_purity = pick("_fitted_purity_ploidy\\.tsv$"),
        savana_ranked = pick("_ranked_solutions\\.tsv$"),
        savana_segments = pick("_segmented_absolute_copy_number\\.tsv$"),
+       savana_no_fit = { f = file.path(sample_dir, "variants", "savana", "No_fit_found_PARAMS.tsv")
+                         if (file.exists(f)) f else NULL },
        wakhan = list(dir = wdir, solutions = sol,
                      heatmap = if (length(heat) > 0) heat[1] else NA_character_,
                      profiles = profiles))
@@ -539,7 +544,8 @@ cna_parse = function(inputs, section_data, ctx) {
   segments = if (identical(source, "wakhan")) top$segments else
              if (identical(source, "ascat")) ascat_seg else NULL
 
-  if (is.na(source) && nrow(pbs) == 0 && is.null(solutions) && is.null(savana_seg)) return(NULL)
+  if (is.na(source) && nrow(pbs) == 0 && is.null(solutions) && is.null(savana_seg) &&
+      is.null(inputs$savana_no_fit)) return(NULL)
 
   # Purity/ploidy of `source`; with no segments, the first source in precedence order
   pp_src = if (!is.na(source)) source else if (nrow(pbs) > 0) pbs$source[1] else NA_character_
@@ -588,7 +594,8 @@ cna_parse = function(inputs, section_data, ctx) {
     ascat_ploidy = if (!is.null(ascat_pp)) ascat_pp$ploidy else NA_real_,
     savana_segments = if (!is.null(savana_seg)) savana_seg else
       data.table(chrom = character(), start = numeric(), end = numeric(), total = numeric(), minor = numeric()),
-    solutions_by_source = sbs
+    solutions_by_source = sbs,
+    savana_no_fit = !is.null(inputs$savana_no_fit)
   )
 }
 
@@ -707,15 +714,17 @@ cna_total_minor_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PRO
   if (nrow(s) == 0) return(NULL)
 
   tracks = c(total = "total", minor = "minor allele")
+  # Nudged apart only where total and minor coincide (e.g. both 0), or one line hides the other
+  dy = ifelse(!is.na(s$minor) & abs(pmin(s$total, cap) - pmin(s$minor, cap)) < CNA_SAVANA_COINCIDE, CNA_SAVANA_NUDGE, 0)
   long = rbindlist(list(
-    s[, .(chrom, start, end, cn = as.numeric(total), track = tracks[["total"]])],
-    s[, .(chrom, start, end, cn = as.numeric(minor), track = tracks[["minor"]])]
+    s[, .(chrom, start, end, cn = as.numeric(total), track = tracks[["total"]], dy = dy)],
+    s[, .(chrom, start, end, cn = as.numeric(minor), track = tracks[["minor"]], dy = -dy)]
   ))[!is.na(cn)]
   long[, track := factor(track, levels = unname(tracks))]
   cna_place_segments(long, ax)
-  long[, y := pmin(pmax(cn, 0), cap)]
+  long[, y := pmin(pmax(cn, 0), cap) + dy]
   above = long[cn > cap]
-  above[, `:=`(xm = (x + xend) / 2, label = as.character(round(cn)))]
+  above[, `:=`(xm = (x + xend) / 2, label = cna_cap_label(cn))]
   setorder(above, -cn)
   fr = cna_profile_frame(ax, cap)
 
@@ -724,7 +733,7 @@ cna_total_minor_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PRO
     ggplot2::geom_segment(data = long, ggplot2::aes(x = x, xend = xend, y = y, yend = y, colour = track),
                           linewidth = 1.3, lineend = "butt") +
     ggplot2::scale_colour_manual(values = setNames(c("#b3402f", "#0d5c75"), unname(tracks)),
-                                 name = NULL, drop = FALSE) +
+                                 breaks = intersect(unname(tracks), as.character(long$track)), name = NULL) +
     fr$scales
   if (nrow(above) > 0) {
     p = p +
@@ -734,6 +743,19 @@ cna_total_minor_plot = function(segments, chromosomes, chrom_lens, cap = CNA_PRO
                          size = 2.3, check_overlap = TRUE, show.legend = FALSE)
   }
   p
+}
+
+# One decimal below 10, so 6.2 above a "6+" axis does not read as 6
+cna_cap_label = function(cn) {
+  r1 = round(cn, 1)
+  ifelse(r1 < 10, formatC(r1, format = "f", digits = 1), as.character(round(cn)))
+}
+
+# SAVANA minor-allele gaps on the drawn chromosomes only (a female render drops chrY)
+cna_count_no_minor = function(segments, chromosomes, chrom_lens) {
+  if (is.null(segments) || nrow(segments) == 0) return(0L)
+  drawn = intersect(chromosomes, names(chrom_lens))
+  as.integer(sum(segments$chrom %in% drawn & !is.na(segments$total) & is.na(segments$minor)))
 }
 
 PURITY_SOURCE_COLOURS = c(wakhan = "#0d5c75", ascat = "#b3402f", savana = "#9a7b1c")
@@ -757,7 +779,7 @@ purity_ploidy_plot = function(solutions_by_source, used = NA_character_) {
   # The used source drawn last, so where two top solutions coincide the ringed point is the visible one
   tops = tops[order(source %in% ring$source)]
 
-  kinds = c(top = "top solution", alt = "lower-ranked", used = "used for CN calls")
+  kinds = c(top = "top solution", alt = "other ranked solutions", used = "used for CN calls")
   have = c(top = nrow(tops) > 0, alt = nrow(alts) > 0, used = nrow(ring) > 0)
   kinds_have = unname(kinds[have])
   shape_vals = c(16, 1, 1)[have]
@@ -796,13 +818,16 @@ purity_ploidy_plot = function(solutions_by_source, used = NA_character_) {
 savana_cn_status = function(cna) {
   if (!is.null(cna) && !is.null(cna$savana_segments) && nrow(cna$savana_segments) > 0) return("profile")
   pbs = if (!is.null(cna)) cna$purity_by_source
-  if (!is.null(pbs) && "savana" %in% pbs$source) "no_segments" else "not_run"
+  if (!is.null(pbs) && "savana" %in% pbs$source) return("no_segments")
+  if (!is.null(cna) && isTRUE(cna$savana_no_fit)) "no_fit" else "absent"
 }
 
 # "no_segments" must also read true for a pipeline that does not stage the segments file
 savana_cn_notice = function(status, sample_id) {
   switch(status,
-    not_run = "SAVANA copy number was not run for this sample.",
+    absent = "No SAVANA copy-number output was found for this sample (not run, or no purity/ploidy fit).",
+    no_fit = paste0("SAVANA found no purity/ploidy fit for this sample (variants/savana/No_fit_found_PARAMS.tsv), ",
+                    "so it wrote no copy-number profile."),
     no_segments = paste0("SAVANA's purity/ploidy fit was found, but not its copy-number segments (",
                          "variants/savana/", sample_id, "_segmented_absolute_copy_number.tsv), ",
                          "so no SAVANA profile can be drawn."),
