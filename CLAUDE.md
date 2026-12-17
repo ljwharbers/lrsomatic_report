@@ -314,7 +314,7 @@ packages: `container/check_deps.py` fails the container workflow when they drift
 pipeline's `LRSOMATICREPORT` module has no conda environment of its own any more — it runs the
 published image (`ghcr.io/ljwharbers/lrsomatic-report:<version>` or the `-sif` ORAS artefact)
 and refuses conda profiles — so a version bump here is a container-tag bump there. Do not add a
-dependency without adding it to both files; the only non-R ones are `samtools` (read views, bioconda channel in `environment.yml`) and `pngquant` (`--png-quantise`, conda-forge), and `jsonlite` in particular is
+dependency without adding it to both files; the only non-R ones are `samtools` (read views, bioconda channel in `environment.yml`), `pngquant` (`--png-quantise`, conda-forge) and `dart-sass` (a pin only: Quarto 1.5's theme SCSS does not compile under dart-sass 2), and `jsonlite` in particular is
 deliberately absent — JS payloads go through `js_vec`/`js_rows`/`js_num`/`js_quote`.
 
 ```r
