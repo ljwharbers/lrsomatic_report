@@ -16,10 +16,19 @@ embed_full     = identical(embed, "full")
 htmltools::tagList(purity_disagreement_notice(OVERVIEW$purity_check, OVERVIEW$verdict, OVERVIEW$tumour_only))
 ```
 
+```{r cn-outer-tabset-open, results='asis'}
+cat("::: {.panel-tabset}\n\n")
+cat("### Purity & Ploidy\n\n")
+```
+
 ```{r cn-purity-ploidy}
 cn_pp_used = if (!is.null(cna)) purity_used_source(cna) else NA_character_
 cn_pp_plot = if (!is.null(cna)) purity_ploidy_plot(cna$solutions_by_source, cn_pp_used) else NULL
-if (!is.null(cn_pp_plot)) {
+cn_pt = cna_purity_table(cna)
+if (is.null(cn_pp_plot)) {
+  section_notice(if (nrow(cn_pt) == 0) "No purity/ploidy estimate was found for this sample."
+                 else "No caller gave both a purity and a ploidy, so there is nothing to plot.")
+} else {
   cn_pp_lab = function(x) if (x %in% names(PURITY_SOURCE_LABELS)) PURITY_SOURCE_LABELS[[x]] else x
   sbs = cna$solutions_by_source
   ringed = !is.na(cn_pp_used) &&
@@ -45,9 +54,25 @@ if (!is.null(cn_pp_plot)) {
 }
 ```
 
-```{r cn-outer-tabset-open, results='asis'}
-cat("::: {.panel-tabset}\n\n")
-cat("### ASCAT\n\n")
+```{r cn-purity-table}
+# Each caller's top solution: purity_by_source, as the gene-level "Purity / ploidy" line prints it
+if (nrow(cn_pt) > 0) {
+  fix2 = function(x) ifelse(is.na(x), "NA", formatC(x, format = "f", digits = 2))
+  tags$table(class = "sig-table cna-purity-table", `data-quarto-disable-processing` = "true",
+    tags$thead(tags$tr(tags$th("Caller"), tags$th(class = "sig-num", "Solution"),
+                       tags$th(class = "sig-num", "Purity"), tags$th(class = "sig-num", "Ploidy"),
+                       tags$th("Copy-number calls"))),
+    tags$tbody(lapply(seq_len(nrow(cn_pt)), function(i) tags$tr(
+      tags$td(cn_pt$caller[i]),
+      tags$td(class = "sig-num", if (is.na(cn_pt$rank[i])) "–" else paste("rank", cn_pt$rank[i])),
+      tags$td(class = "sig-num", fix2(cn_pt$purity[i])),
+      tags$td(class = "sig-num", fix2(cn_pt$ploidy[i])),
+      tags$td(cn_pt$role[i])))))
+}
+```
+
+```{r cn-ascat-tab-header, results='asis'}
+cat("\n### ASCAT\n\n")
 ```
 
 ```{r ascat-unavailable}
@@ -201,34 +226,81 @@ cat("\n### SAVANA\n\n")
 ```{r savana-cn}
 # SAVANA's segments are display only: never the CN calls' source (R/sections/cna.R)
 savana_status = savana_cn_status(cna)
+savana_sum = if (savana_status == "profile")
+  cna_savana_profile_summary(cna$savana_segments, chromosomes, chrom_lens) else NULL
+savana_round_fig = if (!is.null(savana_sum))
+  cna_rounded_profile_plot(savana_sum$rounded, chromosomes, chrom_lens) else NULL
 savana_fig = if (savana_status == "profile")
   cna_total_minor_plot(cna$savana_segments, chromosomes, chrom_lens) else NULL
-if (!is.null(savana_fig)) {
-  savana_fmt = function(x) if (is.na(x)) "NA" else trimws(formatC(x, format = "fg", digits = 3))
-  sv_top = cna$solutions_by_source[source == "savana" & top %in% TRUE]
-  sv_pp = if (nrow(sv_top) > 0) paste0(if (is.na(sv_top$rank[1])) "Top" else paste("Rank", sv_top$rank[1]), " solution (purity ", savana_fmt(sv_top$purity[1]), ", ploidy ",
-                                       savana_fmt(sv_top$ploidy[1]), "): ") else "No SAVANA purity/ploidy fit was found. "
-  n_nominor = cna_count_no_minor(cna$savana_segments, chromosomes, chrom_lens)
-  min_w = round(CNA_PROFILE_MIN_FRAC * sum(as.numeric(chrom_lens[chromosomes]), na.rm = TRUE), -5)
+savana_fmt = function(x) if (is.na(x)) "NA" else trimws(formatC(x, format = "fg", digits = 3))
+sv_top = if (!is.null(cna)) cna$solutions_by_source[source == "savana" & top %in% TRUE] else NULL
+sv_pp = if (!is.null(sv_top) && nrow(sv_top) > 0) paste0(if (is.na(sv_top$rank[1])) "Top" else paste("Rank", sv_top$rank[1]), " solution (purity ", savana_fmt(sv_top$purity[1]), ", ploidy ",
+                                     savana_fmt(sv_top$ploidy[1]), "): ") else "No SAVANA purity/ploidy fit was found. "
+n_nominor = if (!is.null(savana_sum)) savana_sum$n_no_minor else 0L
+min_w = round(CNA_PROFILE_MIN_FRAC * sum(as.numeric(chrom_lens[chromosomes]), na.rm = TRUE), -5)
+if (!is.null(savana_round_fig)) {
+  off = savana_sum$off_integer
   tags$figure(
-    class = "report-figure cna-profile cna-profile--savana",
-    embed_svg_plot(savana_fig, width = 10, height = 3.1,
-                   alt = "SAVANA total and minor-allele copy-number profile",
+    class = "report-figure cna-profile cna-profile--savana cna-profile--savana-rounded",
+    embed_svg_plot(savana_round_fig, width = 10, height = 3.1,
+                   alt = "SAVANA copy-number profile, rounded to integers and merged by this report",
                    class = "cna-profile__img"),
     tags$figcaption(class = "report-figure__caption",
-      paste0(sv_pp, "SAVANA's fractional total and minor-allele copy number per segment",
-             if (n_nominor > 0) paste0("; ", fmt_int(n_nominor), " segment", if (n_nominor == 1) " has" else "s have",
-                                      " no minor-allele estimate and show", if (n_nominor == 1) "s" else "",
-                                      " the total only") else "",
-             ". Segments above ", CNA_PROFILE_YCAP, " are drawn at the cap and marked with their value ",
-             "(the highest where marks crowd); segments shorter than ", fmt_bp(min_w),
-             " are widened so they stay visible. Shown for comparison only: the copy-number calls, ",
+      paste0(sv_pp, "SAVANA reports fractional copy number per segment; this report, not SAVANA, ",
+             "rounds each segment's total and minor-allele copy number to the nearest integer (the minor ",
+             "at most half the total) and merges neighbours on one chromosome with the same rounded ",
+             "total and a compatible minor, up to ", fmt_bp(CNA_SAVANA_MERGE_GAP), " apart: ",
+             fmt_int(savana_sum$n_in), " SAVANA segment", if (savana_sum$n_in == 1) "" else "s", " → ",
+             fmt_int(savana_sum$n_out), " after rounding and merging. ",
+             if (!is.na(off)) paste0(formatC(100 * off, format = "f", digits = 1), "% of the genome drawn ",
+                                     "has a SAVANA total more than ", CNA_SAVANA_OFF_INTEGER,
+                                     " from an integer, where the rounding says least about the fit. ") else "",
+             if (n_nominor > 0) paste0(fmt_int(n_nominor), " SAVANA segment", if (n_nominor == 1) " has" else "s have",
+                                      " no minor-allele estimate; a merged segment without one shows the total only. ") else "",
+             "Segments above ", CNA_PROFILE_YCAP, " are drawn at the cap with their value marked ",
+             "(the highest where marks crowd). Only focal events are widened to ", fmt_bp(min_w),
+             " so they stay visible — total 0, or ", CNA_AMP_CN_LOW, " and above; other short segments ",
+             "are drawn at their true width. Shown for comparison only: the copy-number calls, ",
              "the circos and the key findings do not use SAVANA's segments.")))
 } else if (savana_status == "profile") {
   section_notice("SAVANA's copy-number segments were found, but none lies on a chromosome this report draws.")
 } else {
   section_notice(savana_cn_notice(savana_status, params$sample_id))
 }
+```
+
+<!-- SAVANA's unrounded segments only with --embed full; the slim report says so -->
+```{r savana-raw-open, results='asis', eval=!is.null(savana_round_fig) && !is.null(savana_fig) && embed_full}
+cat("::: {.callout-note collapse=\"true\" title=\"SAVANA's unrounded segments\"}\n\n")
+```
+
+```{r savana-raw, eval=!is.null(savana_round_fig) && !is.null(savana_fig) && embed_full}
+tags$figure(
+  class = "report-figure cna-profile cna-profile--savana",
+  embed_svg_plot(savana_fig, width = 10, height = 3.1,
+                 alt = "SAVANA total and minor-allele copy-number profile",
+                 class = "cna-profile__img"),
+  tags$figcaption(class = "report-figure__caption",
+    paste0(sv_pp, "SAVANA's fractional total and minor-allele copy number per segment",
+           if (n_nominor > 0) paste0("; ", fmt_int(n_nominor), " segment", if (n_nominor == 1) " has" else "s have",
+                                    " no minor-allele estimate and show", if (n_nominor == 1) "s" else "",
+                                    " the total only") else "",
+           ". Segments above ", CNA_PROFILE_YCAP, " are drawn at the cap and marked with their value ",
+           "(the highest where marks crowd); segments shorter than ", fmt_bp(min_w),
+           " are widened so they stay visible. Shown for comparison only: the copy-number calls, ",
+           "the circos and the key findings do not use SAVANA's segments.")))
+```
+
+```{r savana-raw-close, results='asis', eval=!is.null(savana_round_fig) && !is.null(savana_fig) && embed_full}
+cat("\n:::\n\n")
+```
+
+```{r savana-raw-slim, eval=!is.null(savana_round_fig) && !is.null(savana_fig) && !embed_full}
+tags$p(class = "table-footnote",
+       "SAVANA's unrounded segments, as SAVANA wrote them, are drawn only with ",
+       tags$code("--embed full", .noWS = "after"), "; the file is ",
+       tags$code(paste0("variants/savana/", params$sample_id, "_segmented_absolute_copy_number.tsv")),
+       " in the pipeline output.")
 ```
 
 ```{r cn-outer-tabset-close, results='asis'}

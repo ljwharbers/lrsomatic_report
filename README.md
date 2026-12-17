@@ -32,9 +32,10 @@ In page order:
   translocation links, and the tier 1–2 key-finding genes of the
   ticked gene list(s) labelled around the outside. Click a chromosome (or drag along it) to
   open it below as linear tracks (see [Genome circos zoom](#genome-circos-zoom)).
-- **Copy number profile** — a **purity × ploidy** plot of every caller's solutions; ASCAT plots;
-  a static haplotype-resolved **Wakhan** profile of the rank-1 solution with the solutions table;
-  a **SAVANA** total and minor-allele profile, for comparison only; and **gene-level copy number**
+- **Copy number profile** — four tabs: **Purity & Ploidy** (a plot of every caller's solutions and
+  a table of each caller's top one); ASCAT plots; a static haplotype-resolved **Wakhan** profile of
+  the rank-1 solution with the solutions table; a **SAVANA** profile rounded to integer copy number
+  and merged by this report, for comparison only; and **gene-level copy number**
   for every gene of the embedded gene lists (see [Copy-number calls](#copy-number-calls)).
 - **Genome instability** — chromothripsis (ShatterSeek, per SV/CN caller combination) and
   ecDNA / focal amplicons (CoRAL, AmpliconClassifier). A negative result is one line: no
@@ -303,7 +304,7 @@ campaign: callers on the same sample routinely differ by 0.07–0.18, and the fi
 were the samples whose solutions genuinely conflict (e.g. CLL4: Wakhan 0.50 tetraploid vs ASCAT
 0.82 diploid).
 
-**Purity × ploidy plot.** Above the copy-number tabs, every caller's solutions are drawn as purity
+**Purity × ploidy plot.** The first copy-number tab, **Purity & Ploidy**, draws every caller's solutions as purity
 against ploidy: each caller's top solution — the same one the warning above and the "Purity /
 ploidy" line of the gene-level section compare — as a large filled point, Wakhan's other ranked
 solutions (`solutions_ranks.tsv`) and SAVANA's (`*_ranked_solutions.tsv`) as small hollow points
@@ -311,15 +312,41 @@ in the caller's colour, and the solution whose purity and ploidy the copy-number
 Wakhan's top solution is the rank its copy-number profile came from — normally 1, but rank 1 is
 then one of the hollow points when its profile could not be read — hence "other ranked solutions",
 not "lower-ranked".
-A solution without both a purity and a ploidy is left out; with none left there is no plot.
+A solution without both a purity and a ploidy is left out; with none left the tab says so instead
+of drawing a plot. Under the plot a table lists each caller's top solution — caller, rank, purity
+and ploidy to two decimals, as the gene-level "Purity / ploidy" line prints them — and which one
+the copy-number calls use ("comparison only" for the others; with no segments at all nothing is
+called, and the reported purity's row says so). The purity-disagreement warning stays above the tabs.
 
-**SAVANA's copy number is shown, never used.** The **SAVANA** tab draws SAVANA's
-`*_segmented_absolute_copy_number.tsv` — fractional total and minor-allele copy number per segment,
-as two tracks, so a segment SAVANA gave no minor-allele estimate still shows its total (the caption
-counts them, on the chromosomes drawn) — at its rank-1 purity and ploidy, on the same capped,
-focal-widened axis as the Wakhan profile. Where total and minor coincide (both 0 in a homozygous
+**SAVANA's copy number is shown, never used.** SAVANA writes only fractional copy number per
+segment, and many short segments (hundreds below 1 Mb on a real sample), so the **SAVANA** tab
+draws a profile this report derives from its `*_segmented_absolute_copy_number.tsv`, not one
+SAVANA wrote:
+
+- each segment's total is rounded to the nearest integer (floored at 0), and its minor-allele copy
+  number too, clamped to at most half the total so the major allele is never below it; a segment
+  without a minor-allele estimate keeps none;
+- neighbouring segments on one chromosome are merged when their rounded totals are equal, they are
+  at most **1 Mb** apart, and their minors agree — a segment without a minor joins the run before
+  it (or the one after, at the start of a run) and takes its minor;
+- the two tracks are total and minor allele, each drawn 0.09 above or below its value (like the
+  Wakhan profile's) so equal values stay apart;
+- only focal events are widened to the visible minimum (0.1 % of the genome drawn): a rounded
+  total of **0**, or of **5** or more (the amplification threshold). Other short segments are
+  drawn at their true width, so leftover fragments at ordinary copy numbers do not dominate.
+
+The caption says the rounding and merging are the report's, gives SAVANA's rank-1 purity and
+ploidy, the number of SAVANA segments before and after (on the chromosomes drawn), the share of
+the genome drawn (length-weighted) whose SAVANA total is more than **0.25** from an integer — a
+high share means the integer states fit SAVANA's values poorly — the segments without a
+minor-allele estimate, and the cap. SAVANA's unrounded segments are drawn only with
+`--embed full`, in a collapsed "SAVANA's unrounded segments" box under the rounded profile: two
+tracks, total and minor, so a segment SAVANA gave no minor-allele estimate still shows its total,
+on the same capped, focal-widened axis as the Wakhan profile (every segment shorter than the
+minimum widened). Where total and minor coincide (both 0 in a homozygous
 deletion) the two lines are nudged 0.07 apart so neither hides the other; a value above the cap is
-marked with one decimal below 10 and as an integer from 10 up. Those segments do not enter the gene-level calls, the genome-level WGD / LOH, the
+marked with one decimal below 10 and as an integer from 10 up. A slim report says the box exists
+and names the file. None of SAVANA's segments enter the gene-level calls, the genome-level WGD / LOH, the
 circos, the HMF calls or the key findings; SAVANA's purity and ploidy only take part in the
 comparison above. With a SAVANA purity fit but no segments file the tab says so and names the file.
 SAVANA writes none of its copy-number files when it finds no fit — only `No_fit_found_PARAMS.tsv`,
@@ -494,8 +521,9 @@ one of them. Slim mode embeds:
 - small-variant rows that are VEP impact HIGH or MODERATE, ClinVar pathogenic / likely
   pathogenic, or in an embedded gene list's small-variant genes — the table says how many of
   the total are shown, and the full table is always in `<sample-id>_small_variants.tsv.gz`;
-- the rank-1 Wakhan profile only (the SAVANA profile and the purity × ploidy plot are one small
-  SVG each, about 60 kB and 7 kB on CCS15-ONT, and always embedded);
+- the rank-1 Wakhan profile only, and SAVANA's rounded profile but not its unrounded segments (the
+  rounded SAVANA profile and the purity × ploidy plot are one small SVG each, about 47 kB and
+  7 kB on CCS15-ONT, and always embedded);
 - no genome-wide ReConPlot figure (at page width it is unreadable), and per-chromosome
   figures only for chromosomes with a high-impact call: a ShatterSeek chromothripsis call or
   an SV with a Padfoot cancer-gene rating, `HIGH_ONCO` or `HIGH_TSG` (always shown), or a
@@ -551,9 +579,17 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 > **Unreleased:**
 > - **SAVANA copy number and a purity × ploidy plot.** The copy-number section gains a **SAVANA**
 >   tab (its fractional total and minor-allele profile, for comparison only — the calls still come
->   from Wakhan, else ASCAT) and, above the tabs, a plot of every caller's top and other ranked
+>   from Wakhan, else ASCAT) and a plot of every caller's top and other ranked
 >   purity/ploidy solutions. Pipeline reports show the tab only once the pipeline stages SAVANA's
 >   segments and ranked solutions under `variants/savana/`. See [Copy-number calls](#copy-number-calls).
+> - **SAVANA's profile is rounded and merged, and purity/ploidy has its own tab.** SAVANA's
+>   fractional, heavily over-segmented copy number is drawn as integer states, with equal
+>   neighbours up to 1 Mb apart merged and only total-0 or total ≥ 5 events widened; the caption
+>   says this is the report's doing, counts the segments before and after, and gives the share of
+>   the genome more than 0.25 from an integer. SAVANA's unrounded segments are drawn only with
+>   `--embed full`. The copy-number tabs are now **Purity & Ploidy** (the purity × ploidy plot,
+>   moved from above the tabs, and a per-caller table of top solutions), ASCAT, Wakhan, SAVANA; the
+>   purity-disagreement warning stays above them. See [Copy-number calls](#copy-number-calls).
 > - **Wakhan copy number needs coverage support** (#39). A Wakhan segment with no reads on either
 >   haplotype is no data everywhere — before, only over a reference gap band, and only in the
 >   `bed_output/` HP-pair layout: from `integer_profile.bed` it was always read as CN 0, which called
