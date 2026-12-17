@@ -19,6 +19,8 @@ requirements:
   run:
     - r-base
     - quarto
+    # Quarto 1.5's theme SCSS calls color.red(), which dart-sass 2 removed
+    - dart-sass <2
     - r-quarto
     - r-data.table
     - r-dt
