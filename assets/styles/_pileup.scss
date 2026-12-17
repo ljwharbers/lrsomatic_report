@@ -91,12 +91,7 @@
   cursor: help;
 }
 
-// ── Table rows: clickable only when read views exist (pileup.js adds .pileup-enabled) ──
-#snv-table.pileup-enabled table.dataTable tbody tr { cursor: pointer; }
-#snv-table.pileup-enabled table.dataTable tbody tr:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
+// ── Table rows: the open variant's row is marked (the row buttons open it; pileup.js) ──
 // The ID and !important are needed to beat DT's striping and report.scss's dark cell backgrounds
 #snv-table table.dataTable tbody tr.pileup-selected td {
   background: var(--color-primary-muted) !important;

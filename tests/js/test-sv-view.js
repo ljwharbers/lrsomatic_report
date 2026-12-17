@@ -174,12 +174,13 @@ test("the view button's state (svViewState): enabled only for a row with an embe
   }
 });
 
-test("SV rows: tabIndex on every draw, Enter/Space on the row toggles its view, a key on a row button does not", function () {
+test("SV rows: a click or key on the row opens nothing, the view button (svViewOpenRow) toggles the view", function () {
   var mod = path.join(root, "assets", "js", "sv_view.js");
   var docH = {}, drawH = null, lookups = [];
   function row(id) {
     return { id: id, tabIndex: -1, classList: { toggle: function () {} },
-             matches: function (sel) { return sel === "#sv-table tbody tr"; } };
+             matches: function (sel) { return sel === "#sv-table tbody tr"; },
+             closest: function (sel) { return sel === "#sv-table tbody" ? {} : null; } };
   }
   var rows = [row("a"), row("b")];
   var api = {
@@ -201,28 +202,32 @@ test("SV rows: tabIndex on every draw, Enter/Space on the row toggles its view, 
   global.document = {
     readyState: "complete",
     getElementById: function () { return null; },
-    addEventListener: function (ev, fn) { docH[ev] = fn; }
+    addEventListener: function (ev, fn) { (docH[ev] = docH[ev] || []).push(fn); }
   };
-  function key(k, target) {
-    var prevented = false;
-    docH.keydown({ key: k, target: target, preventDefault: function () { prevented = true; } });
-    return prevented;
+  function cell(tr) {
+    return { closest: function (sel) { return sel === "#sv-table tbody tr" ? tr : sel === "#sv-table tbody" ? {} : null; },
+             matches: function () { return false; } };
   }
   try {
     delete require.cache[require.resolve(mod)];
     require(mod);
-    rows.forEach(function (tr) { tr.tabIndex = -1; });
     drawH({ target: tableNode });
-    assert.deepStrictEqual(rows.map(function (tr) { return tr.tabIndex; }), [0, 0]);
+    // sv_view.js leaves the rows' focusability to the breakend circos (_sv.qmd)
+    assert.deepStrictEqual(rows.map(function (tr) { return tr.tabIndex; }), [-1, -1]);
+    // Every listener is run, so a row handler cannot hide behind a later one for the same event
     lookups = [];
-    assert.strictEqual(key("Enter", rows[0]), true);
-    assert.strictEqual(key(" ", rows[1]), true);
-    assert.ok(lookups.indexOf(rows[0]) >= 0 && lookups.indexOf(rows[1]) >= 0);
+    (docH.click || []).forEach(function (fn) {
+      [rows[0], cell(rows[0])].forEach(function (t) { fn({ target: t, preventDefault: function () {} }); });
+    });
+    assert.deepStrictEqual(lookups, [], "a row click opened a view");
+    (docH.keydown || []).forEach(function (fn) {
+      ["Enter", " "].forEach(function (k) { fn({ key: k, target: rows[0], preventDefault: function () {} }); });
+    });
+    assert.deepStrictEqual(lookups, [], "Enter/Space on a row reached api.row()");
+    assert.strictEqual(typeof window.svViewOpenRow, "function");
     lookups = [];
-    var button = { matches: function () { return false; } };
-    assert.strictEqual(key("Enter", button), false);
-    assert.strictEqual(key("a", rows[0]), false);
-    assert.deepStrictEqual(lookups, []);
+    window.svViewOpenRow(rows[1]);
+    assert.ok(lookups.indexOf(rows[1]) >= 0);
   } finally {
     delete global.window;
     delete global.document;

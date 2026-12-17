@@ -614,7 +614,11 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   label does not fit keeps its marker (hover it for the name). Before, a crowded plot pushed
 >   labels round the circle and drew their connector lines through the arcs.
 > - **Column order** of both tables puts the gene, the change, its effect and the evidence
->   first. The sidecar's columns moved with it; their names did not.
+>   first; in the SV table impact, Padfoot impact, consequence and SV type come before the
+>   evidence, and the locus, size, class and panel hit after it. The sidecar's columns moved
+>   with it; their names did not.
+> - **Read views open from the row's read-view button only.** Clicking a row no longer opens
+>   one; in the SV table a row click still selects its arc in the breakend circos.
 > - Each row of both tables starts with a **details** button that lists every field of the row
 >   in a panel under the table; rows with a read view (small variants
 >   and SVs) also get a read-view button.
@@ -841,8 +845,8 @@ absent from the run (no ClinVar, no AlphaMissense) simply does not apply.
 
 **Row buttons.** Each row starts with a *details* button, which opens a panel under the table
 listing every field of that variant in groups — the way to read one variant without scrolling
-the table sideways. With read views a second button opens the read view (as clicking the row
-does); it is greyed out for a variant without an embedded view. The buttons are not exported
+the table sideways. With read views a second button opens the read view (clicking the row
+itself does not); it is greyed out for a variant without an embedded view. The buttons are not exported
 to CSV and not printed; an open details panel is.
 
 `hgvsc` and `hgvsp` are shown without their `ENST…:` / `ENSP…:` prefix, because the
@@ -923,10 +927,10 @@ node bin/genome_zoom_png.js report.html --region chr14 --lists lymphoid --out pn
 
 ## SV table
 
-One row per rearrangement and caller. Columns, left to right: `genes`, `role`, `svclass`,
-`locus`, `size`, `panel_hit`, `vaf`, `support`, `reads` (with SV read views), then the annotation (`padfoot_impact`, VEP
-`impact` and `consequence`, the other Padfoot columns), `svtype`, `filter` / `wl_rescue` (when
-a call was whitelist-rescued), `caller` and `id`. The raw breakend columns (`chrom_a`,
+One row per rearrangement and caller. Columns, left to right: `genes`, `role`, what the event
+does (VEP `impact`, `padfoot_impact`, `consequence`, `svtype`), the evidence (`vaf`, `support`,
+`reads` with SV read views), where it is (`svclass`, `locus`, `size`) and `panel_hit`, the other
+Padfoot columns, `filter` / `wl_rescue` (when a call was whitelist-rescued), `caller` and `id`. The raw breakend columns (`chrom_a`,
 `pos_a`, `gene_a`, …, orientations) are hidden in the table and present in the CSV export and
 the details panel.
 
@@ -964,13 +968,13 @@ rearrangement — both breakends, genes, evidence, VEP and Padfoot annotation �
 the table. With SV read views (see [SV read views](#sv-read-views)), a second button opens the
 reads behind the row under the table, and clicking it again closes them. It is disabled, with the
 reason as its tooltip, when the row has no embedded view (not extracted, extraction failed, or
-left out to keep the report small). Clicking the row itself does the same and also selects its
-arc in the breakend circos.
+left out to keep the report small). Clicking the row itself does not open the reads; it only
+selects its arc in the breakend circos.
 
 ## Read views
 
 With `--fasta`, the report can show the reads behind a small variant, the way a genome
-browser would: click a row of the small-variant table and a panel under it draws the
+browser would: click a row's read-view button in the small-variant table and a panel under it draws the
 tumour reads (and the normal's, in a matched run) around the site.
 
 ```bash
@@ -1142,7 +1146,7 @@ out.
 ## SV read views
 
 With a tumour alignment (found as `<sample-id>_tumor.{cram,bam}` under `--sample-dir`, or given
-with `--tumour-bam`; a CRAM also needs `--fasta`), a click on a row of the SV table opens the reads
+with `--tumour-bam`; a CRAM also needs `--fasta`), a row's read-view button in the SV table opens the reads
 behind that call under the table. The views follow
 [JBrowse 2's SV visualisation](https://jbrowse.org/jb2/docs/user_guides/sv_visualization/):
 

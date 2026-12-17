@@ -215,7 +215,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
   snv_dt = DT::datatable(
     dt_display,
     rownames    = FALSE,
-    # Row clicks open the read view (assets/js/pileup.js), which keeps its own selection: Scroller recycles <tr> nodes; the details panel keeps its own the same way (assets/js/row_details.js)
+    # The row's read-view button opens the read view (assets/js/pileup.js), which keeps its own selection: Scroller recycles <tr> nodes; the details panel keeps its own the same way (assets/js/row_details.js)
     selection   = "none",
     filter      = "top",
     elementId   = "snv-table",
