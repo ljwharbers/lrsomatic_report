@@ -70,7 +70,7 @@ ss_view = function(t) {
                     paste(vapply(silent, function(cb)
                             paste0(x$labels[[cb]], if (nrow(x$combos[[cb]]) == 0) " (empty output: nothing tested)" else ""),
                             character(1)), collapse = ", "),
-                    if (t < SHATTERSEEK_MIN_TIER_DEFAULT) " at this tier" else "", "."))
+                    if (t < max(as.integer(names(SHATTERSEEK_MIN_TIERS)))) " at this tier" else "", "."))
   )
 }
 raw_html(htmltools::tagList(

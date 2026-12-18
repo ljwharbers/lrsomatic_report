@@ -635,10 +635,14 @@ test_that("chromothripsis names chromosome + combination and shows disagreement"
             high = data.table(combo = "savana", combo_label = "SAVANA", chrom = "chr16",
                               confidence = "high", criteria = "HC3"))
   b = build_biomarkers(list(shatterseek = ss), NULL, NULL, list())
-  expect_equal(b$chromothripsis$value, "chr16")
-  expect_match(b$chromothripsis$detail, "chr16 HC3 (SAVANA)", fixed = TRUE)
-  expect_match(b$chromothripsis$detail, "disagree")
-  expect_equal(b$chromothripsis$status, "warn")
+  all_tiers = b$chromothripsis$views[["3"]]
+  expect_equal(all_tiers$value, "chr16")
+  expect_match(all_tiers$detail, "chr16 HC3 (SAVANA)", fixed = TRUE)
+  expect_match(all_tiers$detail, "disagree")
+  expect_equal(all_tiers$status, "warn")
+  # The card opens on the default setting (HC1 only)
+  expect_equal(SHATTERSEEK_MIN_TIER_DEFAULT, 1L)
+  expect_equal(b$chromothripsis$value, b$chromothripsis$views[["1"]]$value)
   # One card per minimum-tier setting: an HC3-only call is gone at HC1 and HC1-HC2
   expect_setequal(names(b$chromothripsis$views), c("1", "2", "3"))
   expect_equal(b$chromothripsis$views[["3"]]$value, "chr16")

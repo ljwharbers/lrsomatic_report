@@ -205,7 +205,7 @@ shatterseek_best_tier = function(criteria) {
 
 # Minimum-tier settings of the report's selector: 1 = HC1 only, 2 = HC1-HC2, 3 = every call
 SHATTERSEEK_MIN_TIERS = c(`1` = "HC1 only", `2` = "HC1–HC2", `3` = "all tiers (HC1–HC3)")
-SHATTERSEEK_MIN_TIER_DEFAULT = 3L
+SHATTERSEEK_MIN_TIER_DEFAULT = 1L
 
 # The minimum-tier <select>; every copy in the page is kept in step by _instability.qmd's script
 shatterseek_tier_select = function(class = NULL) {

@@ -43,7 +43,7 @@ In page order:
   table with a column for the combination; amplicons of which none is ecDNA or BFB are listed
   in a collapsed block under the verdict. Each call names the PCAWG tier(s) it meets (HC1,
   HC2, HC3), and a minimum-tier selector (all tiers, HC1–HC2, HC1 only), shared with the
-  overview's chromothripsis card, narrows the calls shown; it opens on all tiers.
+  overview's chromothripsis card, narrows the calls shown; it opens on HC1 only.
 - **Mutational signatures** — SigProfilerAssignment COSMIC fits for SBS96, DBS78 and ID83, with
   the mutational profile and a proposed aetiology per signature (see
   [Mutational signatures](#mutational-signatures)).
