@@ -114,7 +114,8 @@ empty_findings = function() {
 #                    DEL/DUP/INS VEP annotated without exon effect, no Padfoot HIGH: tier 3),
 #                    unannotated (such a call with neither VEP nor Padfoot: tier 2),
 #                    rescued (every call of the event whitelist-rescued: KF_TIER_RESCUED)
-#               CNA: amplification, homdel, par (pseudoautosomal), recombining (IG/TR locus),
+#               CNA: amplification, homdel, deeploss (with homdel: a deep loss, note wording only),
+#                    par (pseudoautosomal), recombining (IG/TR locus),
 #                    weak (segments behind the call shorter than CNA_KF_MIN_SEGMENT_BP or below
 #                    CNA_KF_MIN_CONFIDENCE: tier 3)
 #   role      "oncogene" | "tsg" | "both" | "" / NA
@@ -175,7 +176,8 @@ kf_tier_note = function(type, evidence, role) {
     if (type[i] == "small variant" && role[i] == "oncogene" && "lof" %in% tok &&
         !"clinvar" %in% tok) return("loss-of-function in an oncogene")
     if (type[i] == "CNA" && role[i] == "oncogene" && "homdel" %in% tok &&
-        !any(c("par", "recombining", "weak") %in% tok)) return("deletion of an oncogene")
+        !any(c("par", "recombining", "weak") %in% tok))
+      return(if ("deeploss" %in% tok) "loss of an oncogene" else "deletion of an oncogene")
     ""
   }, character(1))
 }
@@ -805,11 +807,11 @@ kf_cna_rows = function(cna, roles, reference) {
   g = if (!is.null(cna)) cna$genes else NULL
   if (is.null(g) || nrow(g) == 0 || !"call" %in% names(g)) return(out)
   g = as.data.table(g)
-  g = g[!is.na(call) & call %in% c("amplification", "homozygous deletion", "deep deletion")]
+  g = g[!is.na(call) & call %in% c("amplification", "homozygous deletion", "deep loss")]
   if (nrow(g) == 0) return(out)
   src_lab = c(wakhan = "Wakhan", ascat = "ASCAT", savana = "SAVANA")
   if (!"span_from" %in% names(g)) g[, span_from := NA_character_]
-  for (k in c("call_seg_bp", "call_conf")) if (!k %in% names(g)) g[, (k) := NA_real_]
+  for (k in c("call_seg_bp", "call_conf", "expected")) if (!k %in% names(g)) g[, (k) := NA_real_]
   na_min = function(x) if (all(is.na(x))) NA_real_ else min(x, na.rm = TRUE)
   # One row per gene locus; a gene in several panels lists them all
   # (panels may carry slightly different spans for one gene: one row per gene and call)
@@ -819,19 +821,24 @@ kf_cna_rows = function(cna, roles, reference) {
             min_cn = suppressWarnings(min(min_cn, na.rm = TRUE)),
             max_cn = suppressWarnings(max(max_cn, na.rm = TRUE)),
             source = source[1], segment = any(span_from %in% "Wakhan segment"),
-            seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf)),
+            seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf),
+            expected = { i = which.min(min_cn)
+                         if (length(i) && !is.na(expected[i])) expected[i] else expected[!is.na(expected)][1] }),
         by = .(gene, call)]
   dm = kf_cna_demotions(g$gene, g$chrom, g$start, g$end, g$seg_bp, g$seg_conf, reference)
   is_amp = g$call == "amplification"
-  tokens = kf_join(ifelse(is_amp, "amplification", "homdel"), dm$tokens, sep = "+")
+  tokens = kf_join(ifelse(is_amp, "amplification", ifelse(g$call == "deep loss", "homdel+deeploss", "homdel")),
+                   dm$tokens, sep = "+")
   role = kf_role_of(g$gene, roles)
   tier = kf_tier("CNA", tokens, role)
   note = kf_tier_note("CNA", tokens, role)
   sl = src_lab[as.character(g$source)]
   sl[is.na(sl)] = as.character(g$source)[is.na(sl)]
   cn = ifelse(is_amp, g$max_cn, g$min_cn)
-  alteration = paste0(g$call, " (CN ", trimws(formatC(cn, format = "fg", digits = 3)),
-                      ifelse(g$partial, ", partial gene", ""), ")")
+  of_expected = ifelse(g$call == "deep loss" & !is.na(g$expected),
+                       paste0(" of ", trimws(formatC(g$expected, format = "fg", digits = 3))), "")
+  alteration = paste0(cna_call_label(g$call, cn), " (CN ", trimws(formatC(cn, format = "fg", digits = 3)),
+                      of_expected, ifelse(g$partial, ", partial gene", ""), ")")
   evidence = kf_join(
     paste0(sl, " copy number"),
     ifelse(g$segment, "locus is Wakhan's segment, not the gene's span", ""),

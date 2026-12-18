@@ -116,6 +116,7 @@ The pipeline (`modules/local/lrsomaticreport/main.nf`) does not pass its publish
 ### Copy number
 - One segment source: Wakhan rank-1 `integer_profile.bed`, else ASCAT. Purity/ploidy come from the same source. All sources' purities are listed; a spread ≥ `PURITY_SPREAD_WARN` shows a warning.
 - Calls follow COSMIC CGC (constants at the top of `R/sections/cna.R`); male X/Y use half ploidy; PARs count as autosomal. A gene with no overlapping segment is `call = NA` ("no segment"), never neutral.
+- Call tokens are not display text: `cna_call_label(call, cn)` is the only place a call becomes words (table, key findings, and through the alteration the ReConPlot captions). `deep loss` (CGC threshold met with copies left) reads "loss to N copies", never "deletion": "homozygous deletion" is CN 0 only, and `loss` reads "loss", not "heterozygous loss".
 - `integer_profile.bed`'s header is the last leading `#` line.
 - SAVANA segments are display-only; they never enter calls, circos, HMF or findings. Its default figure is a rounded, merged profile the report derives (`cna_savana_rounded()`); the caption must say the rounding is the report's. The unrounded plot is embedded only with `--embed full`.
 - SAVANA writes no fit files when it finds no fit (only `No_fit_found_PARAMS.tsv`), so that case must not read "not run".

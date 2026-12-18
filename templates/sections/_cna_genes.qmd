@@ -102,7 +102,7 @@ trs = lapply(seq_len(nrow(cna_rows)), function(i) {
     tags$td(class = "cna-genes__num", if (is.na(r$min_minor)) "–" else cna_fmt(r$min_minor)),
     tags$td(tags$span(class = paste0("cna-call cna-call--", call_slug[i]),
                       title = paste0("expected CN ", cna_fmt(r$expected)),
-                      cna_call_label(r$call)),
+                      cna_call_label(r$call, r$min_cn)),
             if (isTRUE(r$partial)) tags$span(class = "cna-genes__partial", "partial")),
     tags$td(if (isTRUE(r$loh)) tags$span(class = "cna-loh", "LOH") else ""),
     tags$td(class = "cna-genes__source", cna_label(r$source))
@@ -144,8 +144,8 @@ thr = if (is.na(pl)) "no ploidy is available, so no calls were made." else if (l
   paste0("ploidy ≤ ", CNA_PLOIDY_SPLIT, ", so amplification = total CN ≥ ", CNA_AMP_CN_LOW,
          " and homozygous deletion = total CN 0.") else
   paste0("ploidy > ", CNA_PLOIDY_SPLIT, ", so amplification = total CN ≥ ", CNA_AMP_CN_HIGH,
-         " and deep deletion = total CN < ploidy − ", CNA_LOSS_OFFSET, " = ",
-         cna_fmt(pl - CNA_LOSS_OFFSET), " (homozygous deletion when the total CN is 0).")
+         " and the deletion threshold total CN < ploidy − ", CNA_LOSS_OFFSET, " = ",
+         cna_fmt(pl - CNA_LOSS_OFFSET), ": homozygous deletion at total CN 0, “loss to N copies” (e.g. loss to 1 copy) with copies left.")
 male = is_male(params$sex)
 if (male && !is.na(pl) && !low) thr = paste0(thr, " On chrX/chrY outside the pseudoautosomal regions the deletion rule is applied to half the ploidy (",
   cna_fmt(pl / 2), "): ", if (pl / 2 <= CNA_PLOIDY_SPLIT) "total CN 0" else paste0("total CN < ", cna_fmt(pl / 2 - CNA_LOSS_OFFSET)),
@@ -165,18 +165,18 @@ table_details(
   tags$p("Calls follow the COSMIC Cancer Gene Census CNA definition and are made on the total copy number ",
          "of the segments overlapping each gene's span (", seg_txt, "). This sample: ploidy ",
          cna_fmt(pl), " (", cna_label(cna$source), if (isTRUE(cna$ploidy_estimated)) ", estimated as the length-weighted mean CN — no solutions table" else "",
-         "), ", thr, " Otherwise gain or heterozygous loss against the expected CN, round(ploidy) = ",
+         "), ", thr, " Otherwise gain or loss against the expected CN, round(ploidy) = ",
          if (is.na(pl)) "NA" else round(pl),
          if (male) paste0(" (chrX/chrY outside the pseudoautosomal regions: ", if (is.na(pl)) "NA" else max(1, round(pl / 2)), ")") else "", "."),
-  tags$p("Heterozygous loss = total CN below the expected copy number with at least one copy left ",
-         "(above ploidy ", CNA_PLOIDY_SPLIT, " that can be more than one copy lost). ",
+  tags$p("Loss = total CN below the expected copy number with at least one copy left ",
+         "(above ploidy ", CNA_PLOIDY_SPLIT, " that can be more than one copy lost, and need not be heterozygous). ",
          "A gene spanning several segments is called amplified on its highest segment and deleted on its ",
          "lowest; “partial” marks a gene whose segments disagree, and Total CN then shows the range. ",
          "LOH = no minor allele on a non-zero segment where two alleles are expected",
          if (male) " (not called in the pseudoautosomal regions, where X and Y reads map to one copy)" else "", ". ",
          "Neutral genes are hidden unless “Show all panel genes” is ticked; the table follows the panel selection above."),
   if (!is.null(mask_txt)) tags$p(mask_txt),
-  tags$p("Key findings: an amplification or homozygous / deep deletion whose supporting segments total less than ",
+  tags$p("Key findings: an amplification, homozygous deletion or loss to N copies whose supporting segments total less than ",
          fmt_bp(CNA_KF_MIN_SEGMENT_BP), " or have a Wakhan confidence below ", CNA_KF_MIN_CONFIDENCE,
          " is tier 3 (ASCAT segments carry no confidence)."),
   tags$p(paste0("Purity / ploidy by source: ", pp_txt, ". Wakhan's is the cell purity of its rank-",

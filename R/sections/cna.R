@@ -24,7 +24,7 @@
 #                                   span_from, call_seg_bp, call_conf),
 #                        # call_seg_bp / call_conf: total length and lowest confidence of the
 #                        # segments carrying the gene's call (key-findings tier gate)
-#                        # call: "amplification" | "homozygous deletion" | "deep deletion" |
+#                        # call: "amplification" | "homozygous deletion" | "deep loss" |
 #                        # "gain" | "loss" |
 #                        # "neutral" | NA (gene span overlaps no segment, n_segments == 0)
 #     wakhan_genes     = data.table(chrom, start, end, gene, hp1_state, hp2_state, cov_a, cov_b, total, minor),
@@ -71,7 +71,7 @@
 # Calls (COSMIC Cancer Gene Census CNA definition): ploidy <= CNA_PLOIDY_SPLIT -> amplification
 # when total CN >= CNA_AMP_CN_LOW, homozygous deletion when total CN == 0; ploidy above it ->
 # amplification when CN >= CNA_AMP_CN_HIGH, homozygous deletion when CN < ploidy -
-# CNA_LOSS_OFFSET, named "deep deletion" unless the total CN is 0. Otherwise gain/loss against the expected CN: round(ploidy), and for chrX/chrY
+# CNA_LOSS_OFFSET, named "deep loss" (shown "loss to N copies") unless the total CN is 0. Otherwise gain/loss against the expected CN: round(ploidy), and for chrX/chrY
 # in a male max(1, round(ploidy / 2)) — 1 at any diploid-ish ploidy, 2 after a WGD. On a male's
 # chrX/chrY the deletion side (split and offset alike) is judged on ploidy / 2; the amplification
 # cut-offs stay absolute. Pseudoautosomal regions count as autosomal throughout (cna_copy_scale()),
@@ -91,28 +91,29 @@ CNA_SAVANA_MERGE_GAP = 1e6    # rounded SAVANA profile: equal neighbours at most
 CNA_SAVANA_OFF_INTEGER = 0.25 # caption: share of the genome whose SAVANA total is further than this from an integer
 CNA_PROFILE_MIN_FRAC = 0.001  # profile only: segments narrower than this genome fraction are
                               # drawn widened (centred) so focal events stay visible
-CNA_CALL_LEVELS      = c("amplification", "homozygous deletion", "deep deletion", "loss", "gain",
+CNA_CALL_LEVELS      = c("amplification", "homozygous deletion", "deep loss", "loss", "gain",
                          "neutral")
 CNA_HD_COVERAGE_TOLERANCE = 1.5    # state 0 masked above this x the clonal-deletion coverage
 CNA_HD_MIN_FRACTION       = 0.1    # ... and above this fraction of the median (residual reads near purity 1)
 CNA_KF_MIN_SEGMENT_BP     = 50000  # one Wakhan bin; below it or CNA_KF_MIN_CONFIDENCE a CN key finding is tier 3
 CNA_KF_MIN_CONFIDENCE     = 0.4
 
-# Display label per call token. The tokens themselves (key findings, tiers, ReConPlot captions,
-# the .cna-call--<token> CSS slugs) never change; only the table cell and its footnote print
-# these. "loss" is any total CN below the expected one with at least one copy left, which above
-# ploidy 2.7 can be more than one copy lost
+# Display label per call token; "deep loss" with a CN reads "loss to N copies" (cna_call_label())
 CNA_CALL_LABELS = c(amplification = "amplification", `homozygous deletion` = "homozygous deletion",
-                    `deep deletion` = "deep deletion", loss = "heterozygous loss",
+                    `deep loss` = "deep loss", loss = "loss",
                     gain = "gain", neutral = "neutral")
 
 # Vectorised, unnamed: NA reads "no segment", an unknown token falls through unchanged
-cna_call_label = function(call) {
+cna_call_label = function(call, cn = NA_real_) {
   call = as.character(call)
   out = unname(CNA_CALL_LABELS[call])
   unknown = is.na(out) & !is.na(call)
   out[unknown] = call[unknown]
   out[is.na(call)] = "no segment"
+  cn = rep_len(as.numeric(cn), length(call))
+  deep = !is.na(call) & call == "deep loss" & !is.na(cn)
+  n_txt = trimws(formatC(cn[deep], format = "fg", digits = 3))
+  out[deep] = paste0("loss to ", n_txt, ifelse(n_txt == "1", " copy", " copies"))
   out
 }
 
@@ -152,9 +153,9 @@ cna_call = function(total, minor, ploidy, expected, scale = 1) {
   low = ploidy <= CNA_PLOIDY_SPLIT
   amp = total >= ifelse(low, CNA_AMP_CN_LOW, CNA_AMP_CN_HIGH)
   hd  = ifelse(del_ploidy <= CNA_PLOIDY_SPLIT, total == 0, total < del_ploidy - CNA_LOSS_OFFSET)
-  # Above the ploidy split the CGC threshold can fire on CN >= 1: that is a deep, not a homozygous, deletion
+  # Above the ploidy split the CGC threshold can fire with copies left: a deep loss, not a deletion
   call = fifelse(amp, "amplification",
-         fifelse(hd, fifelse(total == 0, "homozygous deletion", "deep deletion"),
+         fifelse(hd, fifelse(total == 0, "homozygous deletion", "deep loss"),
          fifelse(total < expected, "loss",
          fifelse(total > expected, "gain", "neutral"))))
   call[is.na(total) | is.na(ploidy) | is.na(expected)] = NA_character_

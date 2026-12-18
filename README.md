@@ -227,7 +227,7 @@ From the gene-level calls of the copy-number section:
 | Tier | Rule |
 |---|---|
 | 1 | Amplification — not listed at all for a tumour suppressor |
-| 1 | Homozygous or deep deletion — tier 2 for an oncogene |
+| 1 | Homozygous deletion, or loss to N copies below the high-ploidy threshold — either one tier 2 for an oncogene ("deletion of an oncogene" / "loss of an oncogene") |
 | 3 | Either call in a **pseudoautosomal region** (reads from the chrX and chrY copies map to one of them, so a PAR gene can read CN 0 with nothing deleted) or at an **IG/TR locus** (physiologically rearranged and deleted in lymphocytes) |
 | 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. A gene placed by Wakhan's per-gene file is judged on the profile segments under it. ASCAT segments have no confidence and are judged on length only |
 
@@ -356,29 +356,32 @@ SAVANA copy-number output was found (not run, or no fit), since the two cannot b
 Calls follow the COSMIC Cancer Gene Census CNA definition, on the total copy number of the
 segments overlapping each gene:
 
-| Ploidy | Amplification | Homozygous / deep deletion |
+| Ploidy | Amplification | Homozygous deletion / loss to N copies |
 |---|---|---|
 | ≤ 2.7 | total CN ≥ 5 | total CN = 0 |
 | > 2.7 | total CN ≥ 9 | total CN < ploidy − 2.7 |
 
-Above ploidy 2.7 the deletion threshold can be met with copies left (CN 1 at ploidy ≥ 3.71):
-such a call reads **deep deletion**, and only a total CN of 0 reads homozygous deletion. Both
-are tier 1 key findings.
+Above ploidy 2.7 the deletion threshold can be met with copies left (CN 1 at ploidy ≥ 3.71,
+CN 2 from 4.71): such a call reads **loss to N copies** (`loss to 1 copy`, `loss to 2 copies`;
+key findings add the expected CN, `loss to 1 copy (CN 1 of 4)`), and only a total CN of 0 reads
+homozygous deletion. Both are tier 1 key findings. It is not called a deletion because
+cBioPortal's "deep deletion" means CN 0, and no source uses "deletion" while a copy remains.
+(Internally the call is `deep loss`.)
 
 On chrX/chrY **in a male**, which carry one copy where an autosome carries two, the deletion
 column is applied to **half the ploidy**: at ploidy 4 a male's X is expected at two copies, so
-it is deleted only at CN 0 (half the ploidy, 2, is ≤ 2.7), and CN 1 there is a heterozygous
-loss rather than a deep deletion. The amplification cut-offs (5 and 9) are absolute and the same
+it is deleted only at CN 0 (half the ploidy, 2, is ≤ 2.7), and CN 1 there is called `loss`,
+not the tier-1 "loss to 1 copy". The amplification cut-offs (5 and 9) are absolute and the same
 on every chromosome. The pseudoautosomal regions (PAR1 and PAR2, per reference) carry two copies
 in a male and are called like an autosome, except that LOH is not called there in a male (reads
 from the X and Y copies map to one of them, so the allele ratio is as unreliable as the copy
 number); a gene counts as pseudoautosomal when at least half of its span lies in one.
 
-Otherwise a gene is a **gain** or a **heterozygous loss** against the expected copy number,
+Otherwise a gene is a **gain** or a **loss** against the expected copy number,
 round(ploidy) — and on chrX/chrY in a male, outside the pseudoautosomal regions,
-max(1, round(ploidy / 2)). Heterozygous loss means a
-total CN below the expected one with at least one copy left; above ploidy 2.7 that can be more
-than one copy lost. (Internally the call is still `loss`; only the label changed.)
+max(1, round(ploidy / 2)). Loss means a total CN below the expected one with at least one copy
+left; above ploidy 2.7 that can be more than one copy lost, and need not be heterozygous (2:0 at
+ploidy 4 is a loss).
 
 A gene is listed when it is on an embedded gene list and has coordinates: its own, borrowed
 from another list, or the segment Wakhan's per-gene file places it in. It takes its call from
@@ -632,8 +635,12 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   and SVs) also get a read-view button.
 >   CSV/copy export of the small-variant table now writes unrounded scores and leaves the
 >   button column out.
-> - Gene-level copy number: the call `loss` is labelled **heterozygous loss**, and a note under
->   the table says how a gene gets its call (any segment overlapping its span by at least 1 bp).
+> - Gene-level copy number: a note under the table says how a gene gets its call (any segment
+>   overlapping its span by at least 1 bp).
+> - **Copy-number call wording.** A call below the high-ploidy threshold with copies left reads
+>   **loss to N copies** (key findings: `loss to 1 copy (CN 1 of 4)`), not "deep deletion", which
+>   cBioPortal uses for CN 0; the call `loss` reads **loss**, not "heterozygous loss". Thresholds,
+>   tiers and colours are unchanged.
 > - Small variants: a germline or rejected record at the same position as a somatic call no
 >   longer supplies its **VAF, depth, genotype or phase set** (see
 >   [Expected input layout](#expected-input-layout)); on the cell-line test runs that was up to
@@ -684,7 +691,8 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 > - **ReConPlot**: the pipeline's focus figures open the section as "Your regions"; the
 >   automatic per-chromosome figures follow, collapsed, with tickboxes by reason and at most
 >   12 chromosomes embedded per combination in slim mode.
-> - Copy number: CN >= 1 below the high-ploidy threshold reads **deep deletion** (tier 1);
+> - Copy number: CN >= 1 below the high-ploidy threshold reads **deep deletion** (tier 1; since
+>   renamed **loss to N copies**);
 >   symbol-only list genes take their span from another list; the circos draws the copy number
 >   the overview uses and names it; no ASCAT output reads "skipped".
 > - Key findings: ClinVar is credited only to the gene the variant is coding in; "breakpoint in"
