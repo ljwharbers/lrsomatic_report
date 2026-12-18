@@ -68,20 +68,17 @@ test_that("order_svs_by_pathogenicity is empty-safe and takes a data.frame", {
   expect_equal(order_svs_by_pathogenicity(df)$id, c("b", "a"))
 })
 
-test_that("the display column order is clinician first, and absent columns are skipped", {
-  expect_equal(SV_DISPLAY_COLUMNS[1:7],
-               c("actions", "genes", "role", "impact", "padfoot_impact", "consequence", "svtype"))
-  # Where the event is comes after what it does and how strongly it is seen
-  expect_lt(match("reads", SV_DISPLAY_COLUMNS), match("svclass", SV_DISPLAY_COLUMNS))
-  expect_equal(SV_DISPLAY_COLUMNS[match("svclass", SV_DISPLAY_COLUMNS) + 0:3],
-               c("svclass", "locus", "size", "panel_hit"))
+test_that("the display column order leads with locus, type, panel hit and rating; absent columns are skipped", {
+  expect_equal(SV_DISPLAY_COLUMNS[1:9],
+               c("actions", "locus", "svtype", "panel_hit", "impact", "padfoot_impact", "vaf",
+                 "padfoot_role", "padfoot_type"))
   expect_equal(tail(SV_DISPLAY_COLUMNS, 1), "id")
   expect_false(anyDuplicated(SV_DISPLAY_COLUMNS) > 0)
   # As _sv.qmd applies it: unnamed (hidden raw) columns follow in their own order
   d = data.table(id = "1", chrom_a = "chr1", svclass = "DEL", genes = "TP53", actions = NA_character_,
                  locus_sort = "001:1", caller = "severus", panel_hit = "")
   setcolorder(d, intersect(SV_DISPLAY_COLUMNS, names(d)))
-  expect_equal(names(d), c("actions", "genes", "svclass", "panel_hit", "caller", "id",
+  expect_equal(names(d), c("actions", "panel_hit", "genes", "svclass", "caller", "id",
                            "chrom_a", "locus_sort"))
 })
 

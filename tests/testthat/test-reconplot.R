@@ -169,3 +169,23 @@ test_that("ReConPlot chromosomes: an HC-tiered and an untiered chromothripsis ca
   expect_equal(r["chr7"]$reasons, "chromothripsis call")
   expect_type(r$ss_tier, "integer")
 })
+
+test_that("only chromothripsis figures are shown on load; a mixed figure counts", {
+  expect_equal(RECONPLOT_DEFAULT_KINDS, "chromothripsis")
+  expect_equal(reconplot_kind_shown(c("chromothripsis", "padfoot", "finding", "padfoot,chromothripsis",
+                                      "padfoot,finding")),
+               c(TRUE, FALSE, FALSE, TRUE, FALSE))
+  expect_equal(reconplot_kind_shown(c("padfoot", "finding"), on = c("chromothripsis", "padfoot")),
+               c(TRUE, FALSE))
+})
+
+test_that("the nothing-shown note names the unticked kinds and how to show them", {
+  note = reconplot_hidden_note(c("padfoot", "padfoot,finding", "finding"))
+  expect_match(note, "2 figures with a Padfoot cancer-gene rating; 2 figures with a tier 1–2 key finding",
+               fixed = TRUE)
+  expect_match(note, "Show figures for", fixed = TRUE)
+  expect_match(reconplot_hidden_note("padfoot"), "1 figure with a Padfoot", fixed = TRUE)
+  # Every kind ticked: nothing is hidden by a tickbox, so the note says lists or tier filter it out
+  expect_false(grepl("Not ticked", reconplot_hidden_note("chromothripsis")))
+  expect_false(grepl("Not ticked", reconplot_hidden_note("padfoot", on = c("chromothripsis", "padfoot"))))
+})

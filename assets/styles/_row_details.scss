@@ -6,11 +6,21 @@
 :root {
   --row-details-accent: #a9781a;   // selected-row frame; ochre, apart from the read view's teal
   --row-details-na:     #9aa0a6;   // the dash of an empty value
+  // Pressed row buttons: the accent is 3.9:1 under a white icon, too low, so a darker ochre
+  --row-btn-pressed-details:       #7a5410;
+  --row-btn-pressed-details-hover: #634410;
+  --row-btn-pressed-view:          var(--color-primary);
+  --row-btn-pressed-view-hover:    #0a4759;
+  --row-btn-pressed-ink:           #ffffff;
 }
 
 @include dark-mode {
   --row-details-accent: #d6a23c;
   --row-details-na:     #6a6f76;
+  --row-btn-pressed-details:       #d6a23c;
+  --row-btn-pressed-details-hover: #e6b85c;
+  --row-btn-pressed-view-hover:    #5cc7e0;
+  --row-btn-pressed-ink:           #14161a;
 }
 
 // ── The buttons column ──
@@ -42,15 +52,37 @@ table.has-row-actions tbody tr td.row-actions + td { font-weight: 500; }
   color: var(--color-text-muted);
   line-height: 1;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
 
   svg { display: block; }
   &:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); }
   &:disabled { opacity: 0.4; cursor: default; }
   &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
-  &[aria-expanded="true"] {
-    border-color: var(--row-details-accent);
-    color: var(--row-details-accent);
+}
+
+// Pressed: details open (row_details.js sets aria-expanded), read view open (the row's
+// svv-selected / pileup-selected class). Doubled classes outrank .row-btn:hover:not(:disabled)
+.row-btn.row-btn--details[aria-expanded="true"] {
+  background: var(--row-btn-pressed-details);
+  border-color: var(--row-btn-pressed-details);
+  color: var(--row-btn-pressed-ink);
+
+  &:hover:not(:disabled) {
+    background: var(--row-btn-pressed-details-hover);
+    border-color: var(--row-btn-pressed-details-hover);
+    color: var(--row-btn-pressed-ink);
+  }
+}
+tr.svv-selected .row-btn.row-btn--view,
+tr.pileup-selected .row-btn.row-btn--reads {
+  background: var(--row-btn-pressed-view);
+  border-color: var(--row-btn-pressed-view);
+  color: var(--row-btn-pressed-ink);
+
+  &:hover:not(:disabled) {
+    background: var(--row-btn-pressed-view-hover);
+    border-color: var(--row-btn-pressed-view-hover);
+    color: var(--row-btn-pressed-ink);
   }
 }
 

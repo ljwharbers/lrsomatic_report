@@ -124,6 +124,36 @@ reconplot_chromosomes = function(findings = NULL, sv_table = NULL, shatterseek_h
         }), by = chrom]
 }
 
+# Reason kinds ticked when the section is opened; the other kinds' figures are embedded but hidden
+RECONPLOT_DEFAULT_KINDS = "chromothripsis"
+# Tickbox labels, and the short names the "nothing shown" note uses for unticked kinds
+RECONPLOT_KIND_LABELS = c(chromothripsis = "Chromothripsis call (at the ShatterSeek tier selected above)",
+                          padfoot = "Padfoot cancer-gene rating (HIGH_ONCO, HIGH_TSG)",
+                          finding = "Tier 1–2 SV or copy-number key finding of the ticked gene list(s)")
+RECONPLOT_KIND_SHORT = c(chromothripsis = "a chromothripsis call",
+                         padfoot = "a Padfoot cancer-gene rating",
+                         finding = "a tier 1–2 key finding")
+
+# Whether a figure with these comma-joined kinds is shown while `on` kinds are ticked (ignoring
+# the ShatterSeek tier and gene lists, which the browser applies on top)
+reconplot_kind_shown = function(kinds, on = RECONPLOT_DEFAULT_KINDS) {
+  vapply(strsplit(as.character(kinds), ",", fixed = TRUE), function(k) any(k %in% on), logical(1))
+}
+
+# Text of a grid's "nothing shown" note: names the unticked kinds that have figures and how to
+# show them, so hidden figures never read as "ReConPlot found nothing". Mirrored by rpNote() in _reconplot.qmd
+reconplot_hidden_note = function(kinds, on = RECONPLOT_DEFAULT_KINDS) {
+  base = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s)."
+  k = unlist(strsplit(as.character(kinds), ",", fixed = TRUE))
+  off = intersect(setdiff(names(RECONPLOT_KIND_SHORT), on), k)
+  if (length(off) == 0) return(paste(base, "Tick a list or a reason to show its chromosomes."))
+  n = vapply(off, function(x) sum(reconplot_kind_shown(kinds, x)), integer(1))
+  paste0(base, " Not ticked: ",
+         paste(sprintf("%s with %s", vapply(n, plural, "", one = "figure"), RECONPLOT_KIND_SHORT[off]),
+               collapse = "; "),
+         ". Tick a reason under \u201cShow figures for\u201d above to show its figures.")
+}
+
 # Slim mode embeds the per-chromosome figures of at most this many chromosomes (per combination),
 # best reason first: chromothripsis (lower tier first), Padfoot, tier-1 then tier-2 findings
 RECONPLOT_MAX_CHROMS = 12L
