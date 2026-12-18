@@ -114,7 +114,8 @@ empty_findings = function() {
 #                    DEL/DUP/INS VEP annotated without exon effect, no Padfoot HIGH: tier 3),
 #                    unannotated (such a call with neither VEP nor Padfoot: tier 2),
 #                    rescued (every call of the event whitelist-rescued: KF_TIER_RESCUED)
-#               CNA: amplification, homdel, par (pseudoautosomal), recombining (IG/TR locus),
+#               CNA: amplification, homdel, deeploss (with homdel: a deep loss, note wording only),
+#                    par (pseudoautosomal), recombining (IG/TR locus),
 #                    weak (segments behind the call shorter than CNA_KF_MIN_SEGMENT_BP or below
 #                    CNA_KF_MIN_CONFIDENCE: tier 3)
 #   role      "oncogene" | "tsg" | "both" | "" / NA
@@ -175,7 +176,8 @@ kf_tier_note = function(type, evidence, role) {
     if (type[i] == "small variant" && role[i] == "oncogene" && "lof" %in% tok &&
         !"clinvar" %in% tok) return("loss-of-function in an oncogene")
     if (type[i] == "CNA" && role[i] == "oncogene" && "homdel" %in% tok &&
-        !any(c("par", "recombining", "weak") %in% tok)) return("deletion of an oncogene")
+        !any(c("par", "recombining", "weak") %in% tok))
+      return(if ("deeploss" %in% tok) "loss of an oncogene" else "deletion of an oncogene")
     ""
   }, character(1))
 }
@@ -820,11 +822,13 @@ kf_cna_rows = function(cna, roles, reference) {
             max_cn = suppressWarnings(max(max_cn, na.rm = TRUE)),
             source = source[1], segment = any(span_from %in% "Wakhan segment"),
             seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf),
-            expected = expected[1]),
+            expected = { i = which.min(min_cn)
+                         if (length(i) && !is.na(expected[i])) expected[i] else expected[!is.na(expected)][1] }),
         by = .(gene, call)]
   dm = kf_cna_demotions(g$gene, g$chrom, g$start, g$end, g$seg_bp, g$seg_conf, reference)
   is_amp = g$call == "amplification"
-  tokens = kf_join(ifelse(is_amp, "amplification", "homdel"), dm$tokens, sep = "+")
+  tokens = kf_join(ifelse(is_amp, "amplification", ifelse(g$call == "deep loss", "homdel+deeploss", "homdel")),
+                   dm$tokens, sep = "+")
   role = kf_role_of(g$gene, roles)
   tier = kf_tier("CNA", tokens, role)
   note = kf_tier_note("CNA", tokens, role)

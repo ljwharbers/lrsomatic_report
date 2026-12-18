@@ -173,7 +173,7 @@ table_details(
   "Loss of heterozygosity is not a finding on its own; it is noted on the gene's other rows, and with a listed small variant ",
   "reads “possible biallelic (LOH)”.",
   tags$br(),
-  tags$strong("Gene roles"), " (the list's ", tags$code("role"), " column): a truncating variant or homozygous deletion of an ",
+  tags$strong("Gene roles"), " (the list's ", tags$code("role"), " column): a truncating variant, homozygous deletion or loss to N copies of an ",
   "oncogene drops to tier 2, amplification of a tumour suppressor is not listed, a biallelic hit in a tumour suppressor is tier 1.",
   if (!is.null(HMF) && is.null(HMF$error)) tagList(
     tags$br(),

@@ -713,6 +713,18 @@ test_that("a deep loss is a copy-number finding of the homozygous-deletion tier 
   # Without an expected CN the "of N" is left out
   r2 = kf_cna_rows(list(genes = cna$genes[1, !"expected"]), data.table(gene = character(), role = character()), "hg38")
   expect_equal(r2$alteration, "loss to 1 copy (CN 1)")
+  # An oncogene's deep loss drops to tier 2 like its homozygous deletion, but is not called a deletion
+  og = data.table(gene = c("CDKN2A", "RB1"), role = "oncogene")
+  ro = kf_cna_rows(cna, og, "hg38"); setkey(ro, gene)
+  expect_equal(ro["CDKN2A"]$tier, 2L)
+  expect_match(ro["CDKN2A"]$evidence, "loss of an oncogene", fixed = TRUE)
+  expect_false(grepl("deletion", ro["CDKN2A"]$evidence))
+  expect_equal(ro["RB1"]$tier, 2L)
+  expect_match(ro["RB1"]$evidence, "deletion of an oncogene", fixed = TRUE)
+  # expected comes from the row with the lowest CN
+  two = rbind(cna$genes[1][, `:=`(panel = "a", min_cn = 2, expected = 5)], cna$genes[1][, panel := "b"])
+  expect_equal(kf_cna_rows(list(genes = two), data.table(gene = character(), role = character()), "hg38")$alteration,
+               "loss to 1 copy (CN 1 of 4)")
   # The ReConPlot caption takes the label, not the token
   f = r["CDKN2A"][, `:=`(panels = "p", genes = "CDKN2A")]
   expect_equal(reconplot_chromosomes(f, NULL, NULL)$reasons, "CDKN2A loss to 1 copy (tier 1)")

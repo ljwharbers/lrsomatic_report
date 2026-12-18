@@ -81,6 +81,8 @@ test_that("cna_call_label labels every call level, NA and an unknown token", {
   expect_equal(cna_call_label(c("deep loss", "deep loss", "deep loss", "loss", "homozygous deletion"),
                               c(1, 2, NA, 1, 0)),
                c("loss to 1 copy", "loss to 2 copies", "deep loss", "loss", "homozygous deletion"))
+  # Number follows the printed CN: 1.0004 prints as 1, 1.5 does not
+  expect_equal(cna_call_label(c("deep loss", "deep loss"), c(1.0004, 1.5)), c("loss to 1 copy", "loss to 1.5 copies"))
   expect_null(names(cna_call_label(c("gain", "loss"))))
   expect_equal(cna_call_label(character(0)), character(0))
 })

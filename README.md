@@ -227,7 +227,7 @@ From the gene-level calls of the copy-number section:
 | Tier | Rule |
 |---|---|
 | 1 | Amplification — not listed at all for a tumour suppressor |
-| 1 | Homozygous deletion, or loss to N copies below the high-ploidy threshold — tier 2 for an oncogene |
+| 1 | Homozygous deletion, or loss to N copies below the high-ploidy threshold — either one tier 2 for an oncogene ("deletion of an oncogene" / "loss of an oncogene") |
 | 3 | Either call in a **pseudoautosomal region** (reads from the chrX and chrY copies map to one of them, so a PAR gene can read CN 0 with nothing deleted) or at an **IG/TR locus** (physiologically rearranged and deleted in lymphocytes) |
 | 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. A gene placed by Wakhan's per-gene file is judged on the profile segments under it. ASCAT segments have no confidence and are judged on length only |
 

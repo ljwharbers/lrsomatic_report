@@ -112,8 +112,8 @@ cna_call_label = function(call, cn = NA_real_) {
   out[is.na(call)] = "no segment"
   cn = rep_len(as.numeric(cn), length(call))
   deep = !is.na(call) & call == "deep loss" & !is.na(cn)
-  out[deep] = paste0("loss to ", trimws(formatC(cn[deep], format = "fg", digits = 3)),
-                     ifelse(cn[deep] == 1, " copy", " copies"))
+  n_txt = trimws(formatC(cn[deep], format = "fg", digits = 3))
+  out[deep] = paste0("loss to ", n_txt, ifelse(n_txt == "1", " copy", " copies"))
   out
 }
 
