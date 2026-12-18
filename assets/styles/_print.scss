@@ -47,12 +47,15 @@
   // Clipped table cells print in full
   td.cell-clip, td.cell-clip[class*="cell-clip--"] { max-width: none; overflow: visible; text-overflow: clip; white-space: normal; }
 
-  .kf-table-wrap { overflow: visible; border-color: #bbb; }
+  // Paper lists every shown row: no scroll box, no sticky header
+  .kf-table-wrap { overflow: visible; max-height: none; border-color: #bbb; }
   .kf-table {
     font-size: 0.7rem;
+    border-collapse: collapse;   // nothing is sticky on paper, so the header and first gene rules merge
     th, td { padding: 3px 6px; }
+    th { position: static; box-shadow: none; border-bottom: 1px solid #bbb; }
     tr, tbody.kf-group { break-inside: avoid; page-break-inside: avoid; }
-    tbody.kf-group + tbody.kf-group { border-top-color: #bbb; }
+    tr.kf-row--head > td { box-shadow: none; border-top: 1px solid #bbb; }
     thead { display: table-header-group; }   // repeat the header on a second page
   }
   .kf-alt__text, .kf-alt__locus, .kf-vaf { font-size: 0.68rem; }

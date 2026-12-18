@@ -117,7 +117,8 @@ tags$div(
   tags$p(class = "kf-print-panels", "Gene list(s): none"),
   tags$div(class = "kf-empty section-notice", hidden = NA,
            "No findings in the selected gene list(s): no listed gene carries a qualifying small variant, rearrangement or copy-number change."),
-  tags$div(class = "kf-table-wrap", hidden = NA,
+  tags$div(class = "kf-table-wrap", hidden = NA, tabindex = "0", role = "region",
+           `aria-label` = "Key findings table",
     tags$table(class = "kf-table", `data-quarto-disable-processing` = "true",
       tags$thead(tags$tr(
         tags$th(scope = "col", "Priority"), tags$th(scope = "col", "Gene"),
