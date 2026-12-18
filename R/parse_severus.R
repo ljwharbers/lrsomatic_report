@@ -493,20 +493,18 @@ sv_gene_roles = function(gene_a, gene_b, roles) {
   out
 }
 
-# SV table columns in reading order, clinician first: the row buttons, the genes and what they
-# are, what the event does (VEP impact, Padfoot impact, consequence, type), how strongly it is
-# seen, where it is (class, locus, size) and the panel hit, the rest of Padfoot, then the caller
-# detail. Applied by _sv.qmd through intersect(), so a column absent from a
-# run (role, padfoot_*) is skipped, and every column not named here (the hidden raw bedpe columns
+# SV table columns in reading order: the row buttons; where and what the event is (locus, type),
+# the panel hit, its rating (VEP impact, Padfoot impact), VAF and Padfoot's role and type; then
+# the genes and the rest of the annotation, evidence, class and size, the rest of Padfoot and
+# the caller detail. Applied by _sv.qmd through intersect(), so a column absent from a run
+# (role, padfoot_*) is skipped, and every column not named here (the hidden raw bedpe columns
 # and sort keys) follows in its existing order. Every JS consumer resolves columns by name
 # (SV_COLS, idx0()), so reordering is free and renaming is the hazard
 SV_DISPLAY_COLUMNS = c(
-  "actions", "genes", "role",
-  "impact", "padfoot_impact", "consequence", "svtype",
-  "vaf", "support", "reads",
-  "svclass", "locus", "size", "panel_hit",
-  "padfoot_role", "padfoot_genes", "padfoot_type", "padfoot_score",
-  "filter", "wl_rescue", "caller", "id"
+  "actions",
+  "locus", "svtype", "panel_hit", "impact", "padfoot_impact", "vaf", "padfoot_role", "padfoot_type",
+  "genes", "role", "consequence", "support", "reads", "svclass", "size",
+  "padfoot_genes", "padfoot_score", "filter", "wl_rescue", "caller", "id"
 )
 
 # Best tier (<= max_tier) of the SV key findings naming each SV id in their comma-separated source_id; named integer vector

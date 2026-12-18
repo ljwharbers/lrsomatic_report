@@ -124,6 +124,55 @@ reconplot_chromosomes = function(findings = NULL, sv_table = NULL, shatterseek_h
         }), by = chrom]
 }
 
+# Reason kinds ticked when the section is opened; the other kinds' figures are embedded but hidden
+RECONPLOT_DEFAULT_KINDS = "chromothripsis"
+# Tickbox labels, and the short names the "nothing shown" note uses for unticked kinds
+RECONPLOT_KIND_LABELS = c(chromothripsis = "Chromothripsis call (at the ShatterSeek tier selected above)",
+                          padfoot = "Padfoot cancer-gene rating (HIGH_ONCO, HIGH_TSG)",
+                          finding = "Tier 1–2 SV or copy-number key finding of the ticked gene list(s)")
+RECONPLOT_KIND_SHORT = c(chromothripsis = "a chromothripsis call",
+                         padfoot = "a Padfoot cancer-gene rating",
+                         finding = "a tier 1–2 key finding")
+
+# Whether a figure with these comma-joined kinds is shown while `on` kinds are ticked (ignoring
+# the ShatterSeek tier and gene lists, which the browser applies on top)
+reconplot_kind_shown = function(kinds, on = RECONPLOT_DEFAULT_KINDS) {
+  vapply(strsplit(as.character(kinds), ",", fixed = TRUE), function(k) any(k %in% on), logical(1))
+}
+
+# Text of a grid's "nothing shown" note: what each unticked reason, unticked gene list and the ShatterSeek
+# tier hide, and how to show it. Twin of rpNoteText() (assets/js/reconplot_note.js); see tests/fixtures/reconplot/notes.tsv
+reconplot_hidden_note = function(kinds, panels = rep("", length(kinds)), on = RECONPLOT_DEFAULT_KINDS,
+                                 lists = character(), ss_tier = rep(NA_integer_, length(kinds)),
+                                 min_tier = SHATTERSEEK_MIN_TIER_DEFAULT,
+                                 loosest = max(as.integer(names(SHATTERSEEK_MIN_TIERS)))) {
+  kinds = as.character(kinds)
+  has = function(k) reconplot_kind_shown(kinds, k)
+  listed = vapply(strsplit(as.character(panels), ",", fixed = TRUE), function(p) any(p %in% lists), logical(1))
+  tier_ok = ifelse(is.na(ss_tier), min_tier >= loosest, ss_tier <= min_tier)
+  adds = list(chromothripsis = tier_ok, padfoot = rep(TRUE, length(kinds)), finding = listed)
+  off = setdiff(names(RECONPLOT_KIND_SHORT), on)
+  n = vapply(off, function(k) sum(has(k) & adds[[k]]), integer(1))
+  it = function(n) if (n == 1) "it" else "them"
+  out = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s)."
+  if (any(n > 0))
+    out = paste0(out, " Not ticked: ",
+                 paste(sprintf("%s with %s", vapply(n[n > 0], plural, "", one = "figure"), RECONPLOT_KIND_SHORT[off[n > 0]]),
+                       collapse = "; "),
+                 ". Tick a reason under \u201cShow figures for\u201d above to show its figures.")
+  tier = sum(has("chromothripsis") & !tier_ok)
+  if (tier > 0)
+    out = paste0(out, " ", plural(tier, "figure"), " with a chromothripsis call outside the selected ShatterSeek tier: choose a looser",
+                 " tier under \u201cShow calls meeting\u201d (Genome instability)",
+                 if ("chromothripsis" %in% off) " and tick the chromothripsis reason" else "", " to show ", it(tier), ".")
+  need = sum(has("finding") & !listed)
+  if (need > 0)
+    out = paste0(out, " ", plural(need, "figure"), " with a tier 1\u20132 key finding of a gene list that is not ticked: tick the list",
+                 if ("finding" %in% off) " and the key-finding reason" else "", " to show ", it(need), ".")
+  if (!any(n > 0) && tier == 0 && need == 0) out = paste(out, "Tick a list or a reason to show its chromosomes.")
+  out
+}
+
 # Slim mode embeds the per-chromosome figures of at most this many chromosomes (per combination),
 # best reason first: chromothripsis (lower tier first), Padfoot, tier-1 then tier-2 findings
 RECONPLOT_MAX_CHROMS = 12L

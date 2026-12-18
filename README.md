@@ -526,12 +526,16 @@ one of them. Slim mode embeds:
   7 kB on CCS15-ONT, and always embedded);
 - no genome-wide ReConPlot figure (at page width it is unreadable), and per-chromosome
   figures only for chromosomes with a high-impact call: a ShatterSeek chromothripsis call or
-  an SV with a Padfoot cancer-gene rating, `HIGH_ONCO` or `HIGH_TSG` (always shown), or a
+  an SV with a Padfoot cancer-gene rating, `HIGH_ONCO` or `HIGH_TSG`, or a
   tier 1–2 SV or copy-number key finding of a gene list (shown while that list is ticked).
   Padfoot's plain `HIGH` does not count: it is common in large fragile-site genes, and neither
-  does a whitelist-rescued SV (hidden by default everywhere else). Tickboxes above the
-  figures switch each kind of reason off, and a chromothripsis reason follows the ShatterSeek
-  tier selector. At most 12 chromosomes are embedded per combination, best reason first
+  does a whitelist-rescued SV (hidden by default everywhere else). All of these are embedded,
+  but only the chromothripsis figures are shown on opening: tickboxes above the figures
+  ("Show figures for") add the Padfoot and key-finding figures, and a chromothripsis reason
+  follows the ShatterSeek tier selector. A combination with no chromothripsis figure shows a
+  note naming what hides the figures and what shows them — an unticked reason, an unticked
+  gene list (key-finding figures need their list ticked too) or the ShatterSeek tier — not an
+  empty block. At most 12 chromosomes are embedded per combination, best reason first
   (chromothripsis, Padfoot, tier-1 then tier-2 findings); the footnote names the rest;
 - every ReConPlot **focus** figure (`reconplot/<combination>/focus/`, the regions and genes the
   pipeline was asked to draw), as a "Your regions" block that opens the ReConPlot section; the
@@ -613,10 +617,14 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 > - **Breakend circos gene labels** are placed next to their genes or not at all: a gene whose
 >   label does not fit keeps its marker (hover it for the name). Before, a crowded plot pushed
 >   labels round the circle and drew their connector lines through the arcs.
-> - **Column order** of both tables puts the gene, the change, its effect and the evidence
->   first; in the SV table impact, Padfoot impact, consequence and SV type come before the
->   evidence, and the locus, size, class and panel hit after it. The sidecar's columns moved
->   with it; their names did not.
+> - **ReConPlot opens on the chromothripsis figures only.** The Padfoot and key-finding
+>   figures are still embedded; tick their reasons above the figures to show them. When nothing
+>   is shown, a note says how many figures an unticked reason, an unticked gene list or the
+>   ShatterSeek tier hides, and what shows them.
+> - **Column order** of the small-variant table puts the gene, the change, its effect and the
+>   evidence first. The SV table leads with the locus, SV type, panel hit, VEP impact, Padfoot
+>   impact, VAF and Padfoot role and type, then the genes, consequence, evidence, class and size.
+>   The sidecar's and the SV CSV export's columns moved with it; their names did not.
 > - **Read views open from the row's read-view button only.** Clicking a row no longer opens
 >   one; in the SV table a row click still selects its arc in the breakend circos.
 > - Each row of both tables starts with a **details** button that lists every field of the row
@@ -927,10 +935,12 @@ node bin/genome_zoom_png.js report.html --region chr14 --lists lymphoid --out pn
 
 ## SV table
 
-One row per rearrangement and caller. Columns, left to right: `genes`, `role`, what the event
-does (VEP `impact`, `padfoot_impact`, `consequence`, `svtype`), the evidence (`vaf`, `support`,
-`reads` with SV read views), where it is (`svclass`, `locus`, `size`) and `panel_hit`, the other
-Padfoot columns, `filter` / `wl_rescue` (when a call was whitelist-rescued), `caller` and `id`. The raw breakend columns (`chrom_a`,
+One row per rearrangement and caller. Columns, left to right: `locus`, `svtype`, `panel_hit`,
+VEP `impact`, `padfoot_impact`, `vaf`, `padfoot_role`, `padfoot_type`, then `genes`, `role`,
+`consequence`, `support`, `reads` (with SV read views), `svclass`, `size`, the other Padfoot
+columns, `filter` / `wl_rescue` (when a call was whitelist-rescued), `caller` and `id`. A column
+a run does not produce (the Padfoot ones without Padfoot, `role` when no gene has a role) is left
+out; the CSV export has the same order. The raw breakend columns (`chrom_a`,
 `pos_a`, `gene_a`, …, orientations) are hidden in the table and present in the CSV export and
 the details panel.
 
@@ -1481,7 +1491,8 @@ lrsomatic_report/
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
 │                               full_table.js, genome_zoom.js, key_findings.js, pileup.js,
-│                               row_details.js, sv_view.js — inlined at render time
+│                               reconplot_note.js, row_details.js, sv_view.js — inlined at
+│                               render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout
 ├── container/                  environment.yml (pinned deps, checked against the recipe),

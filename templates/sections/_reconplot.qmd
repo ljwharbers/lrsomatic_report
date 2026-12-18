@@ -48,25 +48,30 @@ if (!is.null(reconplot)) {
     # A plain heading, not a callout: the whole section already sits in a collapsed one
     if (has_focus) cat("#### Chromosomes with a call (automatic selection)\n\n")
 
+    # Only RECONPLOT_DEFAULT_KINDS start ticked, so a kind outside them always needs its tickbox
+    rp_kinds = unique(unlist(strsplit(sel$kinds, ",", fixed = TRUE)))
+    rp_kinds = intersect(names(RECONPLOT_KIND_LABELS), rp_kinds)
+    rp_selector = !full_embed && length(setdiff(rp_kinds, RECONPLOT_DEFAULT_KINDS)) > 0
+    # Gene lists ticked on load (DEFAULT_PANELS in per_sample.qmd), for the note's key-finding count
+    rp_lists = setdiff(as.character(unlist(params$default_panels)), "__all__")
+
     cat('<p class="report-figure__caption">Copy number (total and minor allele) with SV arcs',
         'coloured by type, from ReConPlot; one figure set per SV caller / copy-number source.',
         if (!full_embed) paste(
-          'Shown: the chromosomes with a high-impact call, that is a ShatterSeek chromothripsis',
-          'call or an SV Padfoot gave a cancer-gene rating (HIGH_ONCO, HIGH_TSG; always), or a tier 1–2',
-          'SV or copy-number key finding',
-          'of the ticked gene list(s).'),
+          'Embedded: the chromosomes with a high-impact call, that is a ShatterSeek chromothripsis',
+          'call, an SV Padfoot gave a cancer-gene rating (HIGH_ONCO, HIGH_TSG), or a tier 1–2',
+          'SV or copy-number key finding of the ticked gene list(s).'),
+        if (rp_selector)
+          'Only the chromothripsis figures are shown at first; tick the other reasons below to add theirs.',
         '</p>\n\n')
 
     # Which reasons select a figure: one tickbox per reason kind present
-    rp_kinds = unique(unlist(strsplit(sel$kinds, ",", fixed = TRUE)))
-    rp_kind_label = c(chromothripsis = "Chromothripsis call (at the ShatterSeek tier selected above)",
-                      padfoot = "Padfoot cancer-gene rating (HIGH_ONCO, HIGH_TSG)",
-                      finding = "Tier 1–2 SV or copy-number key finding of the ticked gene list(s)")
-    rp_kinds = intersect(names(rp_kind_label), rp_kinds)
-    if (!full_embed && length(rp_kinds) > 1)
+    if (rp_selector)
       raw_html(tags$div(class = "rp-reasons", tags$span(class = "rp-reasons__label", "Show figures for:"),
         lapply(rp_kinds, function(k) tags$label(class = "rp-reasons__item",
-          tags$input(type = "checkbox", class = "rp-reason", value = k, checked = NA), " ", rp_kind_label[[k]]))))
+          tags$input(type = "checkbox", class = "rp-reason", value = k, `data-short` = RECONPLOT_KIND_SHORT[[k]],
+                     checked = if (k %in% RECONPLOT_DEFAULT_KINDS) NA),
+          " ", RECONPLOT_KIND_LABELS[[k]]))))
 
     if (length(chrom_combos) > 1) cat("::: {.panel-tabset}\n\n")
     for (cb in chrom_combos) {
@@ -94,19 +99,20 @@ if (!is.null(reconplot)) {
           else "No chromosome has a chromothripsis call, an SV with a Padfoot cancer-gene rating (HIGH_ONCO, HIGH_TSG) or a tier 1–2 SV or copy-number key finding in any gene list."))
       } else {
         s = sel[match(show, chrom)]
+        on_load = reconplot_kind_shown(s$kinds)
         figs = lapply(seq_along(show), function(i) {
           tags$div(class = "rp-fig",
                    `data-always` = if (s$always[i]) "1" else "0",
                    `data-kinds` = s$kinds[i],
                    `data-ss-tier` = if (!is.na(s$ss_tier[i])) s$ss_tier[i],
                    `data-panels` = s$panels[i], `data-genes` = s$genes[i],
-                   hidden = if (!s$always[i]) NA,
+                   hidden = if (!on_load[i]) NA,
                    embed_png(chroms[[show[i]]], max_width = "100%",
                              caption = paste0(show[i], ": ", s$reasons[i])))
         })
         raw_html(tags$div(class = "rp-grid", figs,
-          tags$p(class = "rp-none table-footnote", hidden = if (any(s$always)) NA,
-                 "No figure matches the selected reasons, ShatterSeek tier and gene list(s); tick a list or a reason to show its chromosomes.")))
+          tags$p(class = "rp-none table-footnote", hidden = if (any(on_load)) NA,
+                 reconplot_hidden_note(s$kinds, s$panels, lists = rp_lists, ss_tier = s$ss_tier))))
       }
       rest = length(chroms) - length(show)
       over = intersect(capped$dropped$chrom, names(chroms))
@@ -129,12 +135,14 @@ if (!is.null(reconplot)) {
   # (window.keyFindings.kfRowMatches, looked up per call: key_findings.js is inlined later).
   # The default tier, and the loosest one (which alone shows a figure with no ShatterSeek tier), come from R/sections/shatterseek.R
   ss_loosest = max(as.integer(names(SHATTERSEEK_MIN_TIERS)))
+  if (!full_embed && nrow(sel) > 0)
+    raw_html(tags$script(HTML(paste(readLines(file.path(params$repo_dir, "assets/js/reconplot_note.js")), collapse = "\n"))))
   if (!full_embed && nrow(sel) > 0) raw_html(tags$script(HTML(paste0('
 (function () {
   var last = null;
   function apply(s) {
     if (s) last = s;
-    var kf = window.keyFindings, on = {};
+    var on = {};
     document.querySelectorAll(".rp-reason").forEach(function (cb) { on[cb.value] = cb.checked; });
     var minTier = Number(window.ssMinTier || ', SHATTERSEEK_MIN_TIER_DEFAULT, ');
     document.querySelectorAll(".rp-grid").forEach(function (grid) {
@@ -145,17 +153,38 @@ if (!is.null(reconplot)) {
         var t = fig.getAttribute("data-ss-tier");
         var show = has("chromothripsis") && (t ? Number(t) <= minTier : minTier >= ', ss_loosest, ');
         if (!show) show = has("padfoot");
-        if (!show && has("finding") && kf && last) {
-          var genes = (fig.getAttribute("data-genes") || "").split(",");
-          show = kf.kfRowMatches({ gene: genes[0] || "", genes: genes, tier: 1,
-                                   panels: (fig.getAttribute("data-panels") || "").split(",") }, last);
-        }
+        if (!show && has("finding")) show = listed(fig);
         fig.hidden = !show;
         if (show) shown++;
       });
       var none = grid.querySelector(".rp-none");
-      if (none) none.hidden = shown > 0;
+      if (none) {
+        none.hidden = shown > 0;
+        if (!shown) none.textContent = rpNote(grid);
+      }
     });
+  }
+  // A key finding of a ticked list (or a Custom gene)
+  function listed(fig) {
+    var kf = window.keyFindings;
+    if (!kf || !last) return false;
+    var genes = (fig.getAttribute("data-genes") || "").split(",");
+    return kf.kfRowMatches({ gene: genes[0] || "", genes: genes, tier: 1,
+                             panels: (fig.getAttribute("data-panels") || "").split(",") }, last);
+  }
+  function kindsOf(f) { return (f.getAttribute("data-kinds") || "").split(","); }
+  // The note text is rpNoteText() (assets/js/reconplot_note.js, inlined above)
+  function rpNote(grid) {
+    var off = [], shorts = {};
+    document.querySelectorAll(".rp-reason").forEach(function (cb) {
+      shorts[cb.value] = cb.getAttribute("data-short");
+      if (!cb.checked) off.push(cb.value);
+    });
+    var figs = Array.prototype.map.call(grid.querySelectorAll(".rp-fig"), function (f) {
+      var t = f.getAttribute("data-ss-tier");
+      return { kinds: kindsOf(f), ssTier: t ? Number(t) : null, listed: listed(f) };
+    });
+    return window.rpNoteText(figs, off, shorts, Number(window.ssMinTier || ', SHATTERSEEK_MIN_TIER_DEFAULT, '), ', ss_loosest, ');
   }
   document.querySelectorAll(".rp-reason").forEach(function (cb) {
     cb.addEventListener("change", function () { apply(); });

@@ -169,3 +169,31 @@ test_that("ReConPlot chromosomes: an HC-tiered and an untiered chromothripsis ca
   expect_equal(r["chr7"]$reasons, "chromothripsis call")
   expect_type(r$ss_tier, "integer")
 })
+
+test_that("only chromothripsis figures are shown on load; a mixed figure counts", {
+  expect_equal(RECONPLOT_DEFAULT_KINDS, "chromothripsis")
+  expect_equal(reconplot_kind_shown(c("chromothripsis", "padfoot", "finding", "padfoot,chromothripsis",
+                                      "padfoot,finding")),
+               c(TRUE, FALSE, FALSE, TRUE, FALSE))
+  expect_equal(reconplot_kind_shown(c("padfoot", "finding"), on = c("chromothripsis", "padfoot")),
+               c(TRUE, FALSE))
+})
+
+test_that("the nothing-shown note gives the shared expected strings (tests/js/test-reconplot-note.js uses the same)", {
+  fx = file.path(repo_root, "tests/fixtures/reconplot")
+  rd = function(f) read.delim(file.path(fx, f), colClasses = "character", na.strings = character(),
+                              quote = "", encoding = "UTF-8")
+  ks = rd("kind_short.tsv")
+  expect_equal(RECONPLOT_KIND_SHORT[ks$kind], setNames(ks$short, ks$kind))
+  # strsplit drops a trailing empty field ("a;" -> "a"); the sentinel keeps it
+  sp = function(x, sep = ";") head(strsplit(paste0(x, sep, "END"), sep, fixed = TRUE)[[1]], -1)
+  cases = rd("notes.tsv")
+  expect_gt(nrow(cases), 5)
+  for (i in seq_len(nrow(cases))) {
+    x = cases[i, ]
+    tiers = suppressWarnings(as.integer(sp(x$ss_tier)))
+    got = reconplot_hidden_note(sp(x$kinds), sp(x$panels), on = sp(x$on, ","), lists = sp(x$lists, ","),
+                                ss_tier = tiers, min_tier = as.integer(x$min_tier), loosest = 3L)
+    expect_equal(got, x$expected, label = x$case)
+  }
+})

@@ -103,7 +103,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
   # Row buttons (details; the SV read view when sv_view.js defines window.svViewOpenRow): an
   # empty first column whose render draws them (sv-table chunk)
   sv_display[, actions := NA_character_]
-  # Clinician-first column order (SV_DISPLAY_COLUMNS); unnamed columns (the hidden raw ones) follow
+  # Column order (SV_DISPLAY_COLUMNS): locus, type, panel hit and rating first; unnamed columns (the hidden raw ones) follow
   setcolorder(sv_display, intersect(SV_DISPLAY_COLUMNS, names(sv_display)))
   js_global("SV_COLS", js_col_index_map(names(sv_display)))
   # Details panel (assets/js/row_details.js): the columns grouped and labelled; a column named in

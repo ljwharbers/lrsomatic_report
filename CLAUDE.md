@@ -132,7 +132,8 @@ The pipeline (`modules/local/lrsomaticreport/main.nf`) does not pass its publish
 
 ### Table UI
 - Categorical columns use tickbox filters (`assets/js/facet_filter.js`), values enumerated in R (`js_facet_defs()`). One extra `ext.search` predicate, spliced to the end so counts include the gene panel. Counts per column exclude that column's own ticks. Menus live in `<body>`, `position: fixed`. No ids in header markup (DataTables clones the header).
-- Row buttons are a synthetic `actions` first column; `assets/js/row_details.js` fills the details panel. Character cells are already escaped by DT — do not escape again.
+- Row buttons are a synthetic `actions` first column; `assets/js/row_details.js` fills the details panel. Character cells are already escaped by DT — do not escape again. The pressed look is CSS only, off state the JS already repaints on every draw (`aria-expanded`, `tr.svv-selected`, `tr.pileup-selected`).
+- SV column order has one definition, `SV_DISPLAY_COLUMNS` (locus, svtype, panel_hit, impact, padfoot_impact, vaf, padfoot_role, padfoot_type lead). JS resolves columns by name, so reorder freely; never rename.
 - Long cells are clipped by `td.cell-clip` classes, not by the render.
 - Both tables open sorted by pathogenicity, sorted **in R** (never a DT `order` option). SV order is the permutation `SV_ORDER`; `SECTION_DATA$sv$table` keeps its own order, so don't pair vectors with it by position after reordering.
 
@@ -148,7 +149,7 @@ The pipeline (`modules/local/lrsomaticreport/main.nf`) does not pass its publish
 - **Signatures**: reindex MatrixGenerator matrices to COSMIC channel order (`sig_channels()`). Contexts below `SIG_MIN_MUTATIONS` or cosine 0.9 are flagged and never feed the overview.
 - **ShatterSeek**: one table across caller combinations, which can disagree; a 0-byte TSV is a stub.
 - **ecDNA**: a 0-byte `*_CNV_SEEDS.bed` is a negative result; CoRAL without AmpliconClassifier is `unclassified`, not "none".
-- **ReConPlot**: PNGs only; slim mode embeds selected chromosomes (≤ `RECONPLOT_MAX_CHROMS`), no genome-wide strip. The whole section is one collapsed callout.
+- **ReConPlot**: PNGs only; slim mode embeds selected chromosomes (≤ `RECONPLOT_MAX_CHROMS`), no genome-wide strip. The whole section is one collapsed callout. Only `RECONPLOT_DEFAULT_KINDS` (chromothripsis) is ticked on load. A grid showing nothing gets a note naming the three causes (unticked reason, unticked gene list, ShatterSeek tier); its wording lives in `reconplot_hidden_note()`, `assets/js/reconplot_note.js` and `tests/fixtures/reconplot/notes.tsv` — change all three together.
 - **WhatsHap**: germline phasing stats, shown inside QC details; `whatshap_totals()` feeds the overview card.
 - **QC**: `pick_qc()` ranks matches (prefers `qc/`, aligned cramino over uBAM). Parsers match keys exactly (`CRAMINO_KEYS`, `FLAGSTAT_LABELS`); 0-byte files parse to empty.
 - **HMF**: opt-in, `HMF = NULL` without `--hmf-driver-panel`. Reads `vep_data` (needs every transcript). Reference is declared (`REFERENCE` file), never guessed. On CHM13 falls back to `CANONICAL=YES` + symbol.
