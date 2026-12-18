@@ -1491,7 +1491,8 @@ lrsomatic_report/
 │   ├── styles/                 report.scss and its section / print partials
 │   └── js/                     bnd_circos.js, circos_drivers.js, facet_filter.js,
 │                               full_table.js, genome_zoom.js, key_findings.js, pileup.js,
-│                               row_details.js, sv_view.js — inlined at render time
+│                               reconplot_note.js, row_details.js, sv_view.js — inlined at
+│                               render time
 ├── tests/                      testthat unit tests + tests/js (node, no dependencies)
 ├── recipe/                     Conda recipe (Bioconda); build.sh defines the install layout
 ├── container/                  environment.yml (pinned deps, checked against the recipe),

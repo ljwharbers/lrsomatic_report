@@ -1,4 +1,4 @@
-// ReConPlot "nothing shown" note as a pure function; R twin reconplot_hidden_note(), both held to tests/fixtures/reconplot/notes.json.
+// ReConPlot "nothing shown" note as a pure function; R twin reconplot_hidden_note(), both held to tests/fixtures/reconplot/notes.tsv.
 // figs: [{kinds, ssTier (null: none), listed (a key finding of a ticked list)}]; off: unticked reason kinds
 (function () {
   function plural(n) { return n + (n === 1 ? " figure" : " figures"); }

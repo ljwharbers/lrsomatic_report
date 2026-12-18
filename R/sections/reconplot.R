@@ -141,7 +141,7 @@ reconplot_kind_shown = function(kinds, on = RECONPLOT_DEFAULT_KINDS) {
 }
 
 # Text of a grid's "nothing shown" note: what each unticked reason, unticked gene list and the ShatterSeek
-# tier hide, and how to show it. Twin of rpNoteText() (assets/js/reconplot_note.js); see tests/fixtures/reconplot/notes.json
+# tier hide, and how to show it. Twin of rpNoteText() (assets/js/reconplot_note.js); see tests/fixtures/reconplot/notes.tsv
 reconplot_hidden_note = function(kinds, panels = rep("", length(kinds)), on = RECONPLOT_DEFAULT_KINDS,
                                  lists = character(), ss_tier = rep(NA_integer_, length(kinds)),
                                  min_tier = SHATTERSEEK_MIN_TIER_DEFAULT,

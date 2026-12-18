@@ -57,7 +57,7 @@ Add `--gene-panel lymphoid` (or `sarcoma`, or a TSV; repeatable) to open with a 
 | `key_findings.R` | `build_overview()` — the clinical overview's findings/biomarkers, assigned to `OVERVIEW` in the setup chunk (after every section has parsed) and rendered by `_overview.qmd` + `assets/js/key_findings.js` |
 | `sv_view.R` | SV read views (the SV table's read-view row button), JBrowse-style: `build_sv_views()` → `SVVIEW` in the setup chunk (after `PILEUP`). `sv_view_order()`, `sv_view_frames()` (linear vs breakpoint split), the samtools run (`sv_view_run()`, `SVV_AWK`, `sv_view_read_out()`), chains (`sv_view_segments()`, `sv_view_junctions()`, `sv_view_indels()`), support (`sv_view_junction_supports()`, `sv_view_indel_supports()`), `sv_view_coverage()`, `sv_view_pick()`, `sv_view_sample()` / `sv_view_serialise()`, `sv_view_gene_models()`, and the output tags (`sv_view_scripts()`, `sv_view_hint()`, `sv_view_panel()`, `sv_view_footnote()`). `sv_view_order()` takes the table's display order (`SV_ORDER`). Drawn by `assets/js/sv_view.js`; `bin/sv_view_png.js` turns a report's views into PNGs |
 
-**Assets:** `assets/references/{t2t,hg38}/` contains bundled cytobands and chromosome length TSVs, and `transcripts.tsv.gz` (one-transcript-per-gene exon models for the read views' gene track, ~2.3 MB each, rebuilt with `assets/references/build_transcripts.R`) — no network access needed at render time. Gene panels live in `assets/gene_lists/` as TSVs with a `gene` column (`lymphoid`, `sarcoma`, one file per reference). `assets/signatures/cosmic_v3.6_aetiology.tsv` is the signature aetiology lookup. `assets/js/` (`bnd_circos.js`, `circos_drivers.js`, `facet_filter.js`, `full_table.js`, `genome_zoom.js`, `key_findings.js`, `pileup.js`, `row_details.js`, `sv_view.js`) is inlined at render time. `bin/` holds, beside `render_report.R`, the three node PNG tools `sv_view_png.js`, `genome_zoom_png.js` and `bnd_circos_png.js` (no browser on the cluster; the second reuses the first's CSS resolver). `assets/styles/report.scss` imports one partial per v2 section and `_print.scss` last.
+**Assets:** `assets/references/{t2t,hg38}/` contains bundled cytobands and chromosome length TSVs, and `transcripts.tsv.gz` (one-transcript-per-gene exon models for the read views' gene track, ~2.3 MB each, rebuilt with `assets/references/build_transcripts.R`) — no network access needed at render time. Gene panels live in `assets/gene_lists/` as TSVs with a `gene` column (`lymphoid`, `sarcoma`, one file per reference). `assets/signatures/cosmic_v3.6_aetiology.tsv` is the signature aetiology lookup. `assets/js/` (`bnd_circos.js`, `circos_drivers.js`, `facet_filter.js`, `full_table.js`, `genome_zoom.js`, `key_findings.js`, `pileup.js`, `reconplot_note.js`, `row_details.js`, `sv_view.js`) is inlined at render time. `bin/` holds, beside `render_report.R`, the three node PNG tools `sv_view_png.js`, `genome_zoom_png.js` and `bnd_circos_png.js` (no browser on the cluster; the second reuses the first's CSS resolver). `assets/styles/report.scss` imports one partial per v2 section and `_print.scss` last.
 
 ## Section-module contract
 
@@ -390,7 +390,10 @@ node tests/js/test-sv-genes.js
 node tests/js/test-row-details.js
 node tests/js/test-bnd-circos.js
 node tests/js/test-genome-zoom.js
+node tests/js/test-reconplot-note.js
 ```
+
+`test-reconplot-note.js` `require()`s `assets/js/reconplot_note.js` (`rpNoteText()`, the ReConPlot "nothing shown" note) and checks it against `tests/fixtures/reconplot/notes.tsv`, the same expected strings `test-reconplot.R` holds `reconplot_hidden_note()` to, so the R and JS wording cannot drift apart.
 
 `test-genome-zoom.js` draws `tests/fixtures/genome_zoom/blob.json` — R output, written by
 `Rscript tests/fixtures/genome_zoom/make_fixture.R` from the documented input in that script, and
