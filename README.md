@@ -583,7 +583,7 @@ as they are.
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
-> **Unreleased:**
+> **Changed in 2.5.0:**
 > - **SAVANA copy number and a purity × ploidy plot.** The copy-number section gains a **SAVANA**
 >   tab (its fractional total and minor-allele profile, for comparison only — the calls still come
 >   from Wakhan, else ASCAT) and a plot of every caller's top and other ranked
