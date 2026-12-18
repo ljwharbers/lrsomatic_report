@@ -635,10 +635,14 @@ test_that("chromothripsis names chromosome + combination and shows disagreement"
             high = data.table(combo = "savana", combo_label = "SAVANA", chrom = "chr16",
                               confidence = "high", criteria = "HC3"))
   b = build_biomarkers(list(shatterseek = ss), NULL, NULL, list())
-  expect_equal(b$chromothripsis$value, "chr16")
-  expect_match(b$chromothripsis$detail, "chr16 HC3 (SAVANA)", fixed = TRUE)
-  expect_match(b$chromothripsis$detail, "disagree")
-  expect_equal(b$chromothripsis$status, "warn")
+  all_tiers = b$chromothripsis$views[["3"]]
+  expect_equal(all_tiers$value, "chr16")
+  expect_match(all_tiers$detail, "chr16 HC3 (SAVANA)", fixed = TRUE)
+  expect_match(all_tiers$detail, "disagree")
+  expect_equal(all_tiers$status, "warn")
+  # The card opens on the default setting (HC1 only)
+  expect_equal(SHATTERSEEK_MIN_TIER_DEFAULT, 1L)
+  expect_equal(b$chromothripsis$value, b$chromothripsis$views[["1"]]$value)
   # One card per minimum-tier setting: an HC3-only call is gone at HC1 and HC1-HC2
   expect_setequal(names(b$chromothripsis$views), c("1", "2", "3"))
   expect_equal(b$chromothripsis$views[["3"]]$value, "chr16")
@@ -727,7 +731,7 @@ test_that("a deep loss is a copy-number finding of the homozygous-deletion tier 
                "loss to 1 copy (CN 1 of 4)")
   # The ReConPlot caption takes the label, not the token
   f = r["CDKN2A"][, `:=`(panels = "p", genes = "CDKN2A")]
-  expect_equal(reconplot_chromosomes(f, NULL, NULL)$reasons, "CDKN2A loss to 1 copy (tier 1)")
+  expect_equal(reconplot_chromosomes(f, NULL, NULL)$reasons, "CDKN2A loss to 1 copy (priority 1)")
 })
 
 # ---- purity disagreement --------------------------------------------------------------------

@@ -16,8 +16,8 @@ In page order:
 - **Overview** — the sample band (run mode, reference, sex), the gene-list chips, and:
   - **Key findings**: alterations in the genes of the ticked gene list(s) that carry evidence
     of being drivers — small variants, structural variants and copy-number changes — each with
-    a tier (see [Key findings](#key-findings)). **Key findings need a gene list**: with none
-    ticked, the table is replaced by a prompt listing how many tier 1–2 findings each embedded
+    a priority (see [Key findings](#key-findings)). **Key findings need a gene list**: with none
+    ticked, the table is replaced by a prompt listing how many priority 1–2 findings each embedded
     list has.
   - **Genome-wide biomarkers**: purity / ploidy, whole-genome duplication, LOH fraction, coding
     TMB (non-synonymous SNVs per Mb, with the total including indels; each variant counted once),
@@ -29,7 +29,7 @@ In page order:
   - **Sequencing** cards: mean coverage, read N50, error rate, phased germline variants.
 - **Circos overview** — ideogram, somatic **SNV density** (per 1 Mb window), non-breakend SVs
   and copy number (the overview's source: Wakhan, else ASCAT, named in the caption), with
-  translocation links, and the tier 1–2 key-finding genes of the
+  translocation links, and the priority 1–2 key-finding genes of the
   ticked gene list(s) labelled around the outside. Click a chromosome (or drag along it) to
   open it below as linear tracks (see [Genome circos zoom](#genome-circos-zoom)).
 - **Copy number profile** — four tabs: **Purity & Ploidy** (a plot of every caller's solutions and
@@ -43,7 +43,7 @@ In page order:
   table with a column for the combination; amplicons of which none is ecDNA or BFB are listed
   in a collapsed block under the verdict. Each call names the PCAWG tier(s) it meets (HC1,
   HC2, HC3), and a minimum-tier selector (all tiers, HC1–HC2, HC1 only), shared with the
-  overview's chromothripsis card, narrows the calls shown; it opens on all tiers.
+  overview's chromothripsis card, narrows the calls shown; it opens on HC1 only.
 - **Mutational signatures** — SigProfilerAssignment COSMIC fits for SBS96, DBS78 and ID83, with
   the mutational profile and a proposed aetiology per signature (see
   [Mutational signatures](#mutational-signatures)).
@@ -147,14 +147,17 @@ from the sample directory, and so is the run mode unless `--run-mode` states it.
 
 ## Key findings
 
+The label was called "Tier" before 2.5.1; it is "Priority" now because in diagnostics "tier"
+means the AMP/ASCO/CAP tiers, which these are not.
+
 A **finding** is an event in a gene of a ticked gene list that carries evidence of being a
 driver. There is no built-in cancer-gene catalogue, by decision: a gene is only considered when
 it is on a list. Findings are computed for every embedded list at render time, and the table
 shows the rows of the lists ticked in the report. A gene's `role` column in the list
-(oncogene / tumour suppressor, see [Gene roles](#gene-role-role)) adjusts some tiers.
+(oncogene / tumour suppressor, see [Gene roles](#gene-role-role)) adjusts some priorities.
 
 The table has **one row per gene**, listing each of its alterations (for example a homozygous
-deletion from copy number and the structural variant that causes it); the tier shown is the
+deletion from copy number and the structural variant that causes it); the priority shown is the
 gene's strongest, and genes are ordered by it. A rearrangement with breakpoints in two listed
 genes is one row for the pair (`EWSR1–ATF1`; an en dash, because which partner is 5′ is not
 established), matched by either gene's list or a Custom… entry for either gene.
@@ -170,15 +173,15 @@ many germline variants.
 
 Considered when the gene is in the list's small-variant scope:
 
-| Tier | Rule |
+| Priority | Rule |
 |---|---|
 | 1 | ClinVar pathogenic or likely pathogenic ("Conflicting classifications" never counts). ClinVar classifies the variant, so when VEP lists several genes for it, only the genes where it is coding or at a splice site get the credit (not a gene merely downstream or upstream of it); a variant coding in none of its genes keeps it on all |
 | 1 | VEP impact HIGH (truncating: stop gained, frameshift, splice donor/acceptor, start lost, transcript ablation; or another HIGH consequence) |
 | 2 | VEP impact MODERATE with a damaging prediction: AlphaMissense *likely pathogenic*; where AlphaMissense gives no call, EVE pathogenic; failing both, SIFT *deleterious* together with PolyPhen *probably damaging* |
 
-Role adjustments: a truncating variant in an **oncogene** drops to tier 2 (unless ClinVar
+Role adjustments: a truncating variant in an **oncogene** drops to priority 2 (unless ClinVar
 calls it pathogenic); a qualifying variant in a **tumour suppressor** whose gene also shows
-loss of heterozygosity is tier 1 and reads "possible biallelic (LOH)".
+loss of heterozygosity is priority 1 and reads "possible biallelic (LOH)".
 
 ### Structural variants
 
@@ -188,7 +191,7 @@ event: it is listed once, naming both callers, and typed by whichever caller typ
 Severus "intra-chr breakend" matching a SAVANA deletion reads as a deletion. Within a gene,
 events are listed per event class.
 
-| Tier | Rule |
+| Priority | Rule |
 |---|---|
 | 1 | A breakpoint lies inside the gene |
 | 1 | A deletion or duplication of **at most 3 Mb** covers the gene |
@@ -209,9 +212,9 @@ up- or downstream).
 **Whitelist-rescued SVs.** With `--severus_whitelist`, Severus keeps calls that failed its own
 filters when they lie in the whitelist regions, and tags them `INFO/WL_RESCUE` (most have one or
 two supporting reads; on a 30x sample with `--whitelist-single-read any` they were 9,388 of
-9,711 records). Such a finding gets its own tier, **Rescued**, below tier 3: it is hidden until
+9,711 records). Such a finding gets its own label, **Rescued**, below priority 3: it is hidden until
 "Show whitelist-rescued SVs" is pressed, and its evidence names the rescue reason, any filter
-the call failed and its read support. A rescued call whose evidence would only be tier 3 is not
+the call failed and its read support. A rescued call whose evidence would only be priority 3 is not
 listed; one that SAVANA also made is not rescued (the event stands with SAVANA's call). The
 same choice shows or hides rescued rows in the SV table and their circos labels; the SV card
 counts them apart ("Severus 323 (+9,388 whitelist-rescued)"), and the genome circos does not
@@ -224,15 +227,15 @@ it drops Severus records.
 
 From the gene-level calls of the copy-number section:
 
-| Tier | Rule |
+| Priority | Rule |
 |---|---|
 | 1 | Amplification — not listed at all for a tumour suppressor |
-| 1 | Homozygous deletion, or loss to N copies below the high-ploidy threshold — either one tier 2 for an oncogene ("deletion of an oncogene" / "loss of an oncogene") |
+| 1 | Homozygous deletion, or loss to N copies below the high-ploidy threshold — either one priority 2 for an oncogene ("deletion of an oncogene" / "loss of an oncogene") |
 | 3 | Either call in a **pseudoautosomal region** (reads from the chrX and chrY copies map to one of them, so a PAR gene can read CN 0 with nothing deleted) or at an **IG/TR locus** (physiologically rearranged and deleted in lymphocytes) |
 | 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. A gene placed by Wakhan's per-gene file is judged on the profile segments under it. ASCAT segments have no confidence and are judged on length only |
 
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
-Tier 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
+Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
 whitelist-rescued SVs until "Show whitelist-rescued SVs" is.
 
 **Custom… lists.** A list typed into the report matches by gene symbol among the findings of the
@@ -364,14 +367,14 @@ segments overlapping each gene:
 Above ploidy 2.7 the deletion threshold can be met with copies left (CN 1 at ploidy ≥ 3.71,
 CN 2 from 4.71): such a call reads **loss to N copies** (`loss to 1 copy`, `loss to 2 copies`;
 key findings add the expected CN, `loss to 1 copy (CN 1 of 4)`), and only a total CN of 0 reads
-homozygous deletion. Both are tier 1 key findings. It is not called a deletion because
+homozygous deletion. Both are priority 1 key findings. It is not called a deletion because
 cBioPortal's "deep deletion" means CN 0, and no source uses "deletion" while a copy remains.
 (Internally the call is `deep loss`.)
 
 On chrX/chrY **in a male**, which carry one copy where an autosome carries two, the deletion
 column is applied to **half the ploidy**: at ploidy 4 a male's X is expected at two copies, so
 it is deleted only at CN 0 (half the ploidy, 2, is ≤ 2.7), and CN 1 there is called `loss`,
-not the tier-1 "loss to 1 copy". The amplification cut-offs (5 and 9) are absolute and the same
+not the priority-1 "loss to 1 copy". The amplification cut-offs (5 and 9) are absolute and the same
 on every chromosome. The pseudoautosomal regions (PAR1 and PAR2, per reference) carry two copies
 in a male and are called like an autosome, except that LOH is not called there in a male (reads
 from the X and Y copies map to one of them, so the allele ratio is as unreliable as the copy
@@ -425,12 +428,12 @@ known-fusion file for structural variants only (EWSR1, ATF1 and the like are sel
 genes). Its roles fill the `role` columns of the variant tables only for genes no other list
 gives a role (see [Gene roles](#gene-role-role)). It is not ticked on load unless `--gene-panel hmf_driver` is given. Ticking it filters the gene-level copy number and SV tables to
 those genes, and fills the overview's **key findings with this section's own calls** rather than
-the generic rules: every reported small variant (tier 1); AMP and DEL from ASCAT or Wakhan
-(tier 1), PARTIAL_AMP (tier 2) — either one tier 3 under the same demotions as the generic
+the generic rules: every reported small variant (priority 1); AMP and DEL from ASCAT or Wakhan
+(priority 1), PARTIAL_AMP (priority 2) — either one priority 3 under the same demotions as the generic
 copy-number rules (pseudoautosomal region, IG/TR locus, or segments behind the call under 50 kb
-or below Wakhan confidence 0.4; see [Copy number](#copy-number)); a DEL called only by an SV caller (tier 2 up to 3 Mb, tier 3
-above it, since it may be heterozygous); every reported fusion (tier 1 at HMF likelihood HIGH,
-tier 2 otherwise), as one row per gene pair (`EWSR1–ATF1`) naming the callers. If the HMF step
+or below Wakhan confidence 0.4; see [Copy number](#copy-number)); a DEL called only by an SV caller (priority 2 up to 3 Mb, priority 3
+above it, since it may be heterozygous); every reported fusion (priority 1 at HMF likelihood HIGH,
+priority 2 otherwise), as one row per gene pair (`EWSR1–ATF1`) naming the callers. If the HMF step
 fails to load, the list falls back to the generic rules.
 
 **Small variants.** A somatic variant in a DriverGenePanel gene is classified on that gene's HMF
@@ -530,7 +533,7 @@ one of them. Slim mode embeds:
 - no genome-wide ReConPlot figure (at page width it is unreadable), and per-chromosome
   figures only for chromosomes with a high-impact call: a ShatterSeek chromothripsis call or
   an SV with a Padfoot cancer-gene rating, `HIGH_ONCO` or `HIGH_TSG`, or a
-  tier 1–2 SV or copy-number key finding of a gene list (shown while that list is ticked).
+  priority 1–2 SV or copy-number key finding of a gene list (shown while that list is ticked).
   Padfoot's plain `HIGH` does not count: it is common in large fragile-site genes, and neither
   does a whitelist-rescued SV (hidden by default everywhere else). All of these are embedded,
   but only the chromothripsis figures are shown on opening: tickboxes above the figures
@@ -539,7 +542,7 @@ one of them. Slim mode embeds:
   note naming what hides the figures and what shows them — an unticked reason, an unticked
   gene list (key-finding figures need their list ticked too) or the ShatterSeek tier — not an
   empty block. At most 12 chromosomes are embedded per combination, best reason first
-  (chromothripsis, Padfoot, tier-1 then tier-2 findings); the footnote names the rest;
+  (chromothripsis, Padfoot, priority-1 then priority-2 findings); the footnote names the rest;
 - every ReConPlot **focus** figure (`reconplot/<combination>/focus/`, the regions and genes the
   pipeline was asked to draw), as a "Your regions" block that opens the ReConPlot section; the
   automatic per-chromosome figures then follow under their own heading. The whole ReConPlot
@@ -582,6 +585,16 @@ as they are.
 **Wakhan's interactive Plotly plots are no longer embedded.** They remain in the pipeline's
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
+
+> **Changed in 2.5.1:**
+> - **"Priority" replaces "Tier"** for the key findings, everywhere the report says it: in
+>   diagnostics "tier" means the AMP/ASCO/CAP tiers, which these are not. The rules are unchanged.
+>   ShatterSeek's PCAWG tiers (HC1–HC3) keep their name.
+> - **Shorter key-findings table**: denser rows, and a long table scrolls inside a box (60% of the
+>   window height, header kept in view) so the next section stays close. Print lists every row.
+> - **The chromothripsis selector opens on HC1 only** (was all tiers), in the overview card, the
+>   Chromothripsis section and ReConPlot alike.
+> - **dbSNP and COSMIC ids in the small-variant table are links**, as ClinVar variation ids were.
 
 > **Changed in 2.5.0:**
 > - **SAVANA copy number and a purity × ploidy plot.** The copy-number section gains a **SAVANA**
@@ -923,7 +936,7 @@ The tracks, top to bottom:
 | Track | What it shows | Data |
 |---|---|---|
 | Ideogram and ruler | Cytobands, positions in Mb | The reference's bundled cytobands |
-| Genes | The genes of the ticked gene lists, or of every embedded list when none is ticked, plus genes typed under Custom… that an embedded list places (a typed gene on no list has no position in the report, and the notes under the panel name it); **bold** for a tier 1–2 key finding of the ticked lists (none is bold with no list ticked). A name that does not fit keeps its box | The lists' own coordinates (every row, whatever `applies_to`), and the circos label positions for key-finding genes on no list |
+| Genes | The genes of the ticked gene lists, or of every embedded list when none is ticked, plus genes typed under Custom… that an embedded list places (a typed gene on no list has no position in the report, and the notes under the panel name it); **bold** for a priority 1–2 key finding of the ticked lists (none is bold with no list ticked). A name that does not fit keeps its box | The lists' own coordinates (every row, whatever `applies_to`), and the circos label positions for key-finding genes on no list |
 | SNV density | Somatic single-nucleotide variants per **100 kb** bin, shown per Mb, the axis scaled to the densest bin in view; below a 2 Mb view the note calls the bins coarse | The same SNVs as the ring's 1 Mb density |
 | SVs | One lane per type (INS, DEL, INV, DUP), then a junction lane: a breakend pair on this chromosome is an arc, one to another chromosome a stub naming it; a stub to a contig the circos does not plot is dashed and not clickable. Each junction is listed under both of its chromosomes | The same SV caller and calls as the circos SV ring and links (Severus when it has calls, else SAVANA; whitelist-rescued calls are left out, as on the ring) |
 | Copy number | Total, major and minor copy number per segment | The ring's source, the copy-number section's segments (the Wakhan rank used, normally 1, else ASCAT; the note names the source and the Wakhan rank), **uncapped**: the axis is scaled to the segments in view up to a ceiling of **10**, and higher values are drawn at 10 and marked. Only when there is no copy-number section and the ring falls back to ASCAT's raw segments are the values the ring's own, capped at 4 (axis `4+`) |
@@ -962,7 +975,7 @@ the details panel.
 | 4 | LOW |
 | 5 | everything else |
 
-Within a rank: rows that are a tier 1, then tier 2, SV key finding (see
+Within a rank: rows that are a priority 1, then priority 2, SV key finding (see
 [Key findings](#key-findings); only with a gene list embedded), then higher Padfoot score, then
 more supporting reads, then genomic position. A
 Padfoot score of 0 means Padfoot saw the call and did not rate it, and counts as no score.
@@ -1014,7 +1027,7 @@ render) when one is missing or wrong:
   a BAM without error and draw false mismatches.
 
 **What is extracted.** Reads are extracted for the variants of the default (`--embed slim`)
-table — key findings first (by tier), then the table from its first row down (see
+table — key findings first (by priority), then the table from its first row down (see
 [Small-variant table](#small-variant-table) for that order) — up to `--pileup-max-variants`.
 Views are embedded in the same order while they fit `--pileup-max-mb`. Each gets a
 `reads` cell in the table, e.g. `T 64/88 · HP2 · N 0/68`: alt-like reads over depth in the
@@ -1198,7 +1211,7 @@ own support, since every read with an event of that length there is counted; the
 table reports how many rows agree with the caller.
 
 At most `--sv-view-max-reads` reads per sample are listed (supporting reads first, the normal half
-as many); coverage, arcs and counts use every read. Rows get a view in this order: tier 1–2 key
+as many); coverage, arcs and counts use every read. Rows get a view in this order: priority 1–2 key
 findings, then the [SV table](#sv-table) from its first row down, at most 500 rows; a row without a
 position has none. Views are embedded in that order while they fit `--sv-view-max-mb`; rows left out
 keep their counts. Embedded per read: alignment extents, strand, clipped ends, haplotype tag and larger
@@ -1288,7 +1301,7 @@ error too, rather than a case where one of the two quietly wins.
   that can match an SV.
 - <a id="gene-role-role"></a>`role` says whether a gene is an oncogene (`OG`, `oncogene`), a
   tumour suppressor (`TSG`, `tumour suppressor`, `tumor suppressor`) or both (`both`,
-  `OG/TSG`, `TSG/OG`); blank means *not declared*. It adjusts key-finding tiers (see
+  `OG/TSG`, `TSG/OG`); blank means *not declared*. It adjusts key-finding priorities (see
   [Key findings](#key-findings)), where a gene that two lists give different roles is treated
   as "both", which adjusts nothing, and it is shown in the tables (below).
 
@@ -1314,7 +1327,7 @@ embedded list**, ticked or not, so the columns do not follow the chips: lists th
 read `oncogene/TSG`, and the HMF driver list (`hmf_driver`) only fills genes no other list gives
 a role — it never overrides or blends into one. The gene-level copy-number table shows the
 first role any of the gene's lists declares; the HMF tables show the driver panel's own role.
-The key-finding tiers are unchanged by the table columns: they do not read the `hmf_driver`
+The key-finding priorities are unchanged by the table columns: they do not read the `hmf_driver`
 roles, since with the HMF step loaded that list's findings come from HMF's rules (if it fails
 to load, the list falls back to the generic rules and its roles count like any list's).
 

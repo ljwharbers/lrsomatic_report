@@ -129,16 +129,25 @@
 // Written by the panel listener; only printed (the chips are hidden in print)
 .kf-print-panels { display: none; }
 
+// A long table scrolls inside its own box so the next section stays reachable
 .kf-table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: max(60vh, 320px);
   border: 1px solid var(--color-border);
   border-radius: var(--card-radius);
   background: var(--color-surface);
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 22%, transparent);
+  }
 }
 
 .kf-table {
   width: 100%;
-  border-collapse: collapse;
+  // Separate, not collapse: collapsed borders (the tier stripes) paint over a sticky header
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.82rem;
   line-height: 1.4;
   color: var(--color-text);
@@ -150,24 +159,32 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--color-text-muted);
-    padding: 7px 10px;
-    border-bottom: 1px solid var(--color-border);
+    padding: 6px 7px;
     white-space: nowrap;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--color-surface);
+    box-shadow: 0 1px 0 var(--color-border);   // lies over the first gene's rule at rest
   }
 
   td {
-    padding: 7px 10px;
+    padding: 4px 7px;
     vertical-align: top;
   }
 
-  // One tbody per gene: the rule separates genes, not the alterations within one
-  tbody.kf-group + tbody.kf-group { border-top: 1px solid var(--color-border); }
+  // One rule per gene, on its first shown line; a shadow, so it does not notch the tier stripe
+  tr.kf-row--head > td { box-shadow: inset 0 1px 0 var(--color-border); }
   tr.kf-row--cont td { padding-top: 2px; }
+  // The head line shows a gene's symbol and lists: on later lines they must not add height
+  tr.kf-row--cont td.kf-gene > * { display: none; }
+  tr.kf-row--cont td.kf-lists { font-size: 0; }
 
   // `hidden` must win over any display a theme gives table rows
   tr[hidden], tbody[hidden] { display: none !important; }
 
-  th.kf-vaf, td.kf-vaf { text-align: right; white-space: nowrap; }
+  // Not nowrap: DP joins the VAF's line only when the text columns can spare the width
+  th.kf-vaf, td.kf-vaf { text-align: right; }
 }
 
 .kf-row {
@@ -197,7 +214,6 @@
 .kf-tier-2 .kf-tier__label { color: var(--kf-tier-2); }
 
 .kf-gene__symbol {
-  display: block;
   font-weight: 600;
   font-style: italic;   // gene symbols are italic by convention
 }
@@ -207,10 +223,13 @@
 .kf-alt__locus,
 .kf-vaf__dp,
 .kf-gene__flag {
-  display: block;
   font-size: 0.7rem;
   color: var(--color-text-muted);
 }
+
+// A cell's parts run inline; trailing margins, as leading ones would indent a wrapped line
+.kf-gene__symbol, .kf-gene__role, .kf-alt__type, .kf-alt__text { margin-right: 0.3em; }
+.kf-vaf__dp { margin-left: 0.3em; white-space: nowrap; }
 
 .kf-alt__type {
   text-transform: uppercase;

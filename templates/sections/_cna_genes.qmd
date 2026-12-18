@@ -178,7 +178,7 @@ table_details(
   if (!is.null(mask_txt)) tags$p(mask_txt),
   tags$p("Key findings: an amplification, homozygous deletion or loss to N copies whose supporting segments total less than ",
          fmt_bp(CNA_KF_MIN_SEGMENT_BP), " or have a Wakhan confidence below ", CNA_KF_MIN_CONFIDENCE,
-         " is tier 3 (ASCAT segments carry no confidence)."),
+         " is priority 3 (ASCAT segments carry no confidence)."),
   tags$p(paste0("Purity / ploidy by source: ", pp_txt, ". Wakhan's is the cell purity of its rank-",
                 if (!is.null(wk)) wk$rank else 1, " solution; the calls use the ploidy of the segment source.")),
   if (n_wg > 0 || cna$wakhan_genes_dropped > 0)

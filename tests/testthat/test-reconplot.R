@@ -114,9 +114,9 @@ test_that("ReConPlot chromosomes: ShatterSeek and Padfoot HIGH always, findings 
   expect_true(r["chr22"]$always)
   # One Padfoot reason per rating, symbols only, mates collapsed; alterations cut at the locus
   expect_equal(r["chr22"]$reasons,
-               "Padfoot HIGH_ONCO: EWSR1, ATF1 · EWSR1–ATF1 translocation (tier 1)")
+               "Padfoot HIGH_ONCO: EWSR1, ATF1 · EWSR1–ATF1 translocation (priority 1)")
   expect_equal(r["chr9"]$reasons,
-               "CDKN2A deletion (tier 2) · CDKN2A homozygous deletion (tier 1)")
+               "CDKN2A deletion (priority 2) · CDKN2A homozygous deletion (priority 1)")
   # chr9 is list-dependent; its lists are the union of both findings
   expect_false(r["chr9"]$always)
   expect_setequal(strsplit(r["chr9"]$panels, ",")[[1]], c("sarcoma", "lymphoid"))

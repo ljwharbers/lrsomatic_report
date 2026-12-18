@@ -20,7 +20,7 @@
                      " tier under \u201cShow calls meeting\u201d (Genome instability)" +
                      (off.indexOf("chromothripsis") >= 0 ? " and tick the chromothripsis reason" : "") + " to show " + it(tier) + ".";
     var need = figs.filter(function (f) { return has(f, "finding") && !f.listed; }).length;
-    if (need) out += " " + plural(need) + " with a tier 1\u20132 key finding of a gene list that is not ticked: tick the list" +
+    if (need) out += " " + plural(need) + " with a priority 1\u20132 key finding of a gene list that is not ticked: tick the list" +
                      (off.indexOf("finding") >= 0 ? " and the key-finding reason" : "") + " to show " + it(need) + ".";
     if (!parts.length && !tier && !need) out += " Tick a list or a reason to show its chromosomes.";
     return out;

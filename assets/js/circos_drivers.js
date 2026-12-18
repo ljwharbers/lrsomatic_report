@@ -144,7 +144,7 @@
       });
       t.textContent = g.gene;
       const title = el("title", {});
-      title.textContent = g.gene + (g.rescued ? " (whitelist-rescued, tier " : " (tier ") +
+      title.textContent = g.gene + (g.rescued ? " (whitelist-rescued, priority " : " (priority ") +
                           g.tier + "): " + g.items.join("; ");
       t.appendChild(title);
       host.appendChild(t);
@@ -152,8 +152,8 @@
     host.setAttribute("data-n-labels", String(labels.length));
     if (hint) {
       hint.textContent = state && !state.all
-        ? (labels.length ? "" : "No tier 1–2 finding in the ticked gene list(s).")
-        : "Tick a gene list to label its tier 1–2 findings.";
+        ? (labels.length ? "" : "No priority 1–2 finding in the ticked gene list(s).")
+        : "Tick a gene list to label its priority 1–2 findings.";
       hint.hidden = hint.textContent.length === 0;
     }
   }

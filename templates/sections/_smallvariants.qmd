@@ -154,20 +154,17 @@ if (is.null(variant_table) || n_full_sv == 0) {
     clip_defs,
     list(list(className = "dt-left", targets = "_all")))
 
-  # ClinVar variation IDs link out, one link per id ("&"-joined ids are rewritten to "," by add_vep_annotations()); display only, so sorting, filtering and the CSV keep the bare ids
-  clinvar_idx = match("clinvar_id", names(dt_display)) - 1L
-  if (!is.na(clinvar_idx)) {
+  # Database ids link out through the details panel's linkify() (assets/js/row_details.js); display only, so sorting, filtering and the CSV keep the bare ids
+  link_cols = c(clinvar_id = "clinvar", dbsnp = "dbsnp", cosmic = "cosmic")
+  link_cols = link_cols[names(link_cols) %in% names(dt_display)]
+  for (lc in names(link_cols)) {
     col_defs = c(col_defs, list(list(
-      targets = clinvar_idx,
-      render  = JS("function(d, type) {",
-                   "  if (type !== 'display' || d === null || d === '') return d;",
-                   "  return String(d).split(',').map(function(id) {",
-                   "    id = id.trim();",
-                   "    return '<a href=\"https://www.ncbi.nlm.nih.gov/clinvar/variation/' +",
-                   "           encodeURIComponent(id) + '/\" target=\"_blank\" rel=\"noopener\">' +",
-                   "           id + '</a>';",
-                   "  }).join(', ');",
-                   "}"))))
+      targets = match(lc, names(dt_display)) - 1L,
+      render  = JS(sprintf(r"--(function (d, type) {
+  if (type !== "display" || d === null || d === "") return d;
+  var rd = window.rowDetails;
+  return rd && rd.api ? rd.api.linkify(d, "%s") : d;
+})--", link_cols[[lc]])))))
   }
 
   # Gene role and MANE status read as a quiet label (.cell-pill, assets/styles/report.scss), not a colour code. Display only: sort, filter, the facets and the CSV keep the bare value. `d` arrives HTML-escaped on both paths (DT's own escaping; htmlEscape() in full_table.js for Show all), so it is wrapped as is
