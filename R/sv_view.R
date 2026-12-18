@@ -769,7 +769,7 @@ sv_view_footnote = function(S) {
             if (is.null(st$normal)) "" else paste0(" and ", htmltools::htmlEscape(st$normal)),
             n(st$n_views), n(st$n_rows), n(st$n_blobs), n(round(st$bytes / 1024))),
     if (st$n_views < st$n_rows || st$n_budget > 0)
-      sprintf("Rows get a view in this order: tier 1&ndash;2 key findings, then the table from the top, at most %s rows%s.",
+      sprintf("Rows get a view in this order: priority 1&ndash;2 key findings, then the table from the top, at most %s rows%s.",
               n(SVV_MAX_SVS), if (isTRUE(st$n_nopos > 0))
                 "; a row without a position has no view" else ""),
     sprintf("A row with both breakpoints on one contig and at most %s apart is one linear view over the whole event; any other is a breakpoint split view, one panel of &plusmn;%s per breakpoint.",

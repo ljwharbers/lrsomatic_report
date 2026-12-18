@@ -797,8 +797,8 @@ kf_cna_demotions = function(gene, chrom, start, end, seg_bp, seg_conf, reference
        evidence = kf_join(
          ifelse(par, "pseudoautosomal region — copy number unreliable", ""),
          ifelse(recomb, "immunoglobulin / T-cell receptor locus — physiological rearrangement", ""),
-         ifelse(short, paste0("segment ", fmt_bp(seg_bp), " (tier 1–2 needs ≥ ", fmt_bp(CNA_KF_MIN_SEGMENT_BP), ")"), ""),
-         ifelse(low_conf, paste0("Wakhan confidence ", round(seg_conf, 2), " (tier 1–2 needs ≥ ",
+         ifelse(short, paste0("segment ", fmt_bp(seg_bp), " (priority 1–2 needs ≥ ", fmt_bp(CNA_KF_MIN_SEGMENT_BP), ")"), ""),
+         ifelse(low_conf, paste0("Wakhan confidence ", round(seg_conf, 2), " (priority 1–2 needs ≥ ",
                                  CNA_KF_MIN_CONFIDENCE, ")"), "")))
 }
 

@@ -727,7 +727,7 @@ test_that("a deep loss is a copy-number finding of the homozygous-deletion tier 
                "loss to 1 copy (CN 1 of 4)")
   # The ReConPlot caption takes the label, not the token
   f = r["CDKN2A"][, `:=`(panels = "p", genes = "CDKN2A")]
-  expect_equal(reconplot_chromosomes(f, NULL, NULL)$reasons, "CDKN2A loss to 1 copy (tier 1)")
+  expect_equal(reconplot_chromosomes(f, NULL, NULL)$reasons, "CDKN2A loss to 1 copy (priority 1)")
 })
 
 # ---- purity disagreement --------------------------------------------------------------------

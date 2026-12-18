@@ -98,7 +98,7 @@ reconplot_chromosomes = function(findings = NULL, sv_table = NULL, shatterseek_h
           chrom = unlist(chs), always = FALSE, panels = f$panels[idx],
           genes = ifelse(nzchar(f$genes[idx]), f$genes[idx], f$gene[idx]), kind = "finding",
           ss_tier = NA_integer_, prio = 2L + as.integer(f$tier[idx]),
-          reason = paste0(what, " (tier ", f$tier[idx], ")"))
+          reason = paste0(what, " (priority ", f$tier[idx], ")"))
       }
     }
   }
@@ -129,10 +129,10 @@ RECONPLOT_DEFAULT_KINDS = "chromothripsis"
 # Tickbox labels, and the short names the "nothing shown" note uses for unticked kinds
 RECONPLOT_KIND_LABELS = c(chromothripsis = "Chromothripsis call (at the ShatterSeek tier selected above)",
                           padfoot = "Padfoot cancer-gene rating (HIGH_ONCO, HIGH_TSG)",
-                          finding = "Tier 1–2 SV or copy-number key finding of the ticked gene list(s)")
+                          finding = "Priority 1–2 SV or copy-number key finding of the ticked gene list(s)")
 RECONPLOT_KIND_SHORT = c(chromothripsis = "a chromothripsis call",
                          padfoot = "a Padfoot cancer-gene rating",
-                         finding = "a tier 1–2 key finding")
+                         finding = "a priority 1–2 key finding")
 
 # Whether a figure with these comma-joined kinds is shown while `on` kinds are ticked (ignoring
 # the ShatterSeek tier and gene lists, which the browser applies on top)
@@ -167,7 +167,7 @@ reconplot_hidden_note = function(kinds, panels = rep("", length(kinds)), on = RE
                  if ("chromothripsis" %in% off) " and tick the chromothripsis reason" else "", " to show ", it(tier), ".")
   need = sum(has("finding") & !listed)
   if (need > 0)
-    out = paste0(out, " ", plural(need, "figure"), " with a tier 1\u20132 key finding of a gene list that is not ticked: tick the list",
+    out = paste0(out, " ", plural(need, "figure"), " with a priority 1\u20132 key finding of a gene list that is not ticked: tick the list",
                  if ("finding" %in% off) " and the key-finding reason" else "", " to show ", it(need), ".")
   if (!any(n > 0) && tier == 0 && need == 0) out = paste(out, "Tick a list or a reason to show its chromosomes.")
   out

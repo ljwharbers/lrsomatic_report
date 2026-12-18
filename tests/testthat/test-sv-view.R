@@ -276,7 +276,7 @@ test_that("end to end on a BAM: counts, blobs, an n/a for a failed extraction", 
   S2 = build_sv_views(sv, NULL, list(mode = "all", window = 500L, max_mb = 1e-6), ctx)
   expect_equal(length(S2$blobs), 0L)
   expect_equal(unname(S2$index$sv1), c(1, 4, 2, 0, 2, 0))
-  expect_match(as.character(sv_view_footnote(S2)), "tier 1&ndash;2 key findings, then the table from the top", fixed = TRUE)
+  expect_match(as.character(sv_view_footnote(S2)), "priority 1&ndash;2 key findings, then the table from the top", fixed = TRUE)
   expect_match(as.character(sv_view_footnote(S2)), "embedded in that order while they fit", fixed = TRUE)
   expect_false(grepl("key findings, then the table", as.character(sv_view_footnote(S)), fixed = TRUE))
   # views are built in table order (SV_ORDER), after the tier 1-2 SV findings

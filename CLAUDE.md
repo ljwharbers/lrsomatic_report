@@ -126,10 +126,11 @@ The pipeline (`modules/local/lrsomaticreport/main.nf`) does not pass its publish
 ### Key findings / overview
 - Computed in R for every list, filtered in the browser by `key_findings.js` (`kfRowMatches` is the shared predicate, also used by circos labels and ReConPlot). One `<tbody>` per gene, one `<tr>` per alteration.
 - Tiers come from `kf_tier()` over `+`-joined evidence tokens; add rules as tokens.
+- The report says "priority" wherever the code says `tier` (renamed in 2.5.1: in diagnostics "tier" means the AMP/ASCO/CAP tiers); identifiers keep `tier`, and ShatterSeek's PCAWG tier keeps its name.
 - SV findings: span hits count only if a breakpoint is in the gene or a focal (≤ 3 Mb) DEL/DUP covers it. Calls of different callers within 1 kb are one event (`kf_sv_events()`); a rearrangement joining two listed genes is one row (`EWSR1–ATF1`).
 - Demotions: CN in PARs, CN loss / non-translocation SV at IG/TR loci → tier 3.
 - `window.registerPanelListener()` listeners must be idempotent.
-- Acceptance case: CCS15-PB with `--gene-panel sarcoma` gives one tier-1 `EWSR1–ATF1` finding and CDKN2A as one gene with two lines. Ask for current sample paths; scratch is purged.
+- Acceptance case: CCS15-PB with `--gene-panel sarcoma` gives one priority-1 `EWSR1–ATF1` finding and CDKN2A as one gene with two lines. Ask for current sample paths; scratch is purged.
 
 ### Table UI
 - Categorical columns use tickbox filters (`assets/js/facet_filter.js`), values enumerated in R (`js_facet_defs()`). One extra `ext.search` predicate, spliced to the end so counts include the gene panel. Counts per column exclude that column's own ticks. Menus live in `<body>`, `position: fixed`. No ids in header markup (DataTables clones the header).

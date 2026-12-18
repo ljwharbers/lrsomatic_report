@@ -70,7 +70,7 @@ test("ticked lists, custom genes and key-finding emphasis pick the genes", funct
   assert.ok(/class="gz-gene gz-gene--emph gz-gene--t1"><title>DRV/.test(emph));
   assert.ok(/class="gz-gene gz-gene--emph"><title>MYC/.test(emph));
   // the emphasis swatch only when something is emphasised
-  assert.ok(/tier 1–2 key-finding gene/.test(emph) && !/tier 1–2 key-finding gene/.test(sarc));
+  assert.ok(/priority 1–2 key-finding gene/.test(emph) && !/priority 1–2 key-finding gene/.test(sarc));
   // a typed gene on no embedded list cannot be drawn, and the notes name it
   var lost = draw(chr1, z.wholeChrom("chr1", chr1.len), { filter: { lists: [], custom: ["nosuch"] } }).svg;
   assert.ok(lost.indexOf(">NOSUCH<") < 0 && /No gene of the shown lists in view/.test(lost));

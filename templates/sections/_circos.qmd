@@ -72,9 +72,9 @@ if (!is.null(circos_tmp) && file.exists(circos_tmp)) {
       if (has_zoom) tags$p(class = "circos-zoom-hint report-figure__caption",
                            "Click a chromosome, or drag along its sector, to show it below as linear tracks."),
       if (has_labels) tags$p(class = "circos-drivers-hint report-figure__caption",
-                             "Tick a gene list to label its tier 1–2 findings."),
+                             "Tick a gene list to label its priority 1–2 findings."),
       tags$figcaption(class = "report-figure__caption",
-        if (has_labels) "Gene labels: the tier 1–2 key findings of the ticked gene list(s), bold for tier 1.",
+        if (has_labels) "Gene labels: the priority 1–2 key findings of the ticked gene list(s), bold for priority 1.",
         "Tracks, outer to inner: ideogram · SNV density · SV · copy number.",
         if (!is.null(circos_cn))
           paste0("Copy number: ", { l = c(wakhan = paste0("Wakhan rank-", { r = SECTION_DATA$cna$profiles; if (length(r)) r[[1]]$rank else 1 },

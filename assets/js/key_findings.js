@@ -199,7 +199,7 @@
       toggle.setAttribute("aria-expanded", showLow ? "true" : "false");
       toggle.textContent = showLow
         ? "Hide " + s.nLow + " lower-confidence finding" + (s.nLow === 1 ? "" : "s")
-        : "Show " + s.nLow + " lower-confidence finding" + (s.nLow === 1 ? "" : "s") + " (tier 3)";
+        : "Show " + s.nLow + " lower-confidence finding" + (s.nLow === 1 ? "" : "s") + " (priority 3)";
     }
     if (toggleRescued) {
       toggleRescued.hidden = s.all || s.nRescued === 0;

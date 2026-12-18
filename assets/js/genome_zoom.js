@@ -224,7 +224,7 @@
     opts = opts || {};
     var t = opts.tracks || {}, out = [], span = view.end - view.start, b = chr.b || 1e5;
     if (t.genes !== false) {
-      out.push("Genes: those of the ticked gene lists (every embedded list when none is ticked) and typed Custom… genes that an embedded list places, bold for a tier 1–2 key finding; a gene whose name does not fit keeps its box.");
+      out.push("Genes: those of the ticked gene lists (every embedded list when none is ticked) and typed Custom… genes that an embedded list places, bold for a priority 1–2 key finding; a gene whose name does not fit keeps its box.");
       var un = opts.unplaced || [];
       if (un.length) out.push("Not drawn: " + un.join(", ") + " (typed under Custom…; no embedded gene list gives " + (un.length === 1 ? "its" : "their") + " position).");
     }
@@ -328,7 +328,7 @@
       genes.forEach(function (g) {
         var cls = "gz-gene" + (g.emph ? " gz-gene--emph" : "") + (g.tier === 1 ? " gz-gene--t1" : "");
         o.push('<g class="' + cls + '"><title>' + esc(g.gene + " · " + chr.c + ":" + fmtInt(g.start) + "–" + fmtInt(g.end) +
-               (g.emph ? " · tier " + g.tier + " key finding" : "")) + "</title>");
+               (g.emph ? " · priority " + g.tier + " key finding" : "")) + "</title>");
         o.push(rect("gz-gene-box", g.a, boxY, g.b - g.a, 7));
         if (g.lane >= 0) o.push(text(g.lx, boxY - 3 - g.lane * GENE_LANE_H, g.gene, "gz-t--gene"));
         o.push("</g>");
@@ -470,7 +470,7 @@
     // Legend
     var items = [];
     if (T.genes !== false) items.push(["gz-sw gz-sw--gene", "gene"]);
-    if (anyEmph) items.push(["gz-sw gz-sw--gene-emph", "tier 1–2 key-finding gene"]);
+    if (anyEmph) items.push(["gz-sw gz-sw--gene-emph", "priority 1–2 key-finding gene"]);
     if (T.snv !== false) items.push(["gz-sw gz-dens", "SNV density"]);
     if (T.sv !== false) {
       SV_TYPES.forEach(function (ty) { items.push(["gz-sw gz-sv--" + ty.toLowerCase(), ty]); });
