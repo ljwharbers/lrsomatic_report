@@ -52,6 +52,8 @@ if (!is.null(reconplot)) {
     rp_kinds = unique(unlist(strsplit(sel$kinds, ",", fixed = TRUE)))
     rp_kinds = intersect(names(RECONPLOT_KIND_LABELS), rp_kinds)
     rp_selector = !full_embed && length(setdiff(rp_kinds, RECONPLOT_DEFAULT_KINDS)) > 0
+    # Gene lists ticked on load (DEFAULT_PANELS in per_sample.qmd), for the note's key-finding count
+    rp_lists = setdiff(as.character(unlist(params$default_panels)), "__all__")
 
     cat('<p class="report-figure__caption">Copy number (total and minor allele) with SV arcs',
         'coloured by type, from ReConPlot; one figure set per SV caller / copy-number source.',
@@ -110,7 +112,7 @@ if (!is.null(reconplot)) {
         })
         raw_html(tags$div(class = "rp-grid", figs,
           tags$p(class = "rp-none table-footnote", hidden = if (any(on_load)) NA,
-                 reconplot_hidden_note(s$kinds))))
+                 reconplot_hidden_note(s$kinds, s$panels, lists = rp_lists))))
       }
       rest = length(chroms) - length(show)
       over = intersect(capped$dropped$chrom, names(chroms))
@@ -138,7 +140,7 @@ if (!is.null(reconplot)) {
   var last = null;
   function apply(s) {
     if (s) last = s;
-    var kf = window.keyFindings, on = {};
+    var on = {};
     document.querySelectorAll(".rp-reason").forEach(function (cb) { on[cb.value] = cb.checked; });
     var minTier = Number(window.ssMinTier || ', SHATTERSEEK_MIN_TIER_DEFAULT, ');
     document.querySelectorAll(".rp-grid").forEach(function (grid) {
@@ -149,11 +151,7 @@ if (!is.null(reconplot)) {
         var t = fig.getAttribute("data-ss-tier");
         var show = has("chromothripsis") && (t ? Number(t) <= minTier : minTier >= ', ss_loosest, ');
         if (!show) show = has("padfoot");
-        if (!show && has("finding") && kf && last) {
-          var genes = (fig.getAttribute("data-genes") || "").split(",");
-          show = kf.kfRowMatches({ gene: genes[0] || "", genes: genes, tier: 1,
-                                   panels: (fig.getAttribute("data-panels") || "").split(",") }, last);
-        }
+        if (!show && has("finding")) show = listed(fig);
         fig.hidden = !show;
         if (show) shown++;
       });
@@ -164,18 +162,34 @@ if (!is.null(reconplot)) {
       }
     });
   }
+  // A key finding of a ticked list (or a Custom gene)
+  function listed(fig) {
+    var kf = window.keyFindings;
+    if (!kf || !last) return false;
+    var genes = (fig.getAttribute("data-genes") || "").split(",");
+    return kf.kfRowMatches({ gene: genes[0] || "", genes: genes, tier: 1,
+                             panels: (fig.getAttribute("data-panels") || "").split(",") }, last);
+  }
+  function kindsOf(f) { return (f.getAttribute("data-kinds") || "").split(","); }
   // Mirror of reconplot_hidden_note() (R/sections/reconplot.R)
   function rpNote(grid) {
-    var figs = grid.querySelectorAll(".rp-fig"), off = [];
+    var figs = Array.prototype.slice.call(grid.querySelectorAll(".rp-fig")), off = [], findingOn = true;
+    var plural = function (n) { return n + (n === 1 ? " figure" : " figures"); };
     document.querySelectorAll(".rp-reason").forEach(function (cb) {
       if (cb.checked) return;
-      var n = 0;
-      figs.forEach(function (f) { if ((f.getAttribute("data-kinds") || "").split(",").indexOf(cb.value) >= 0) n++; });
-      if (n) off.push(n + (n === 1 ? " figure" : " figures") + " with " + cb.getAttribute("data-short"));
+      if (cb.value === "finding") findingOn = false;
+      var n = figs.filter(function (f) {
+        return kindsOf(f).indexOf(cb.value) >= 0 && (cb.value !== "finding" || listed(f));
+      }).length;
+      if (n) off.push(plural(n) + " with " + cb.getAttribute("data-short"));
     });
-    var base = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s).";
-    return off.length ? base + " Not ticked: " + off.join("; ") + ". Tick a reason under \u201cShow figures for\u201d above to show its figures."
-                      : base + " Tick a list or a reason to show its chromosomes.";
+    var need = figs.filter(function (f) { return kindsOf(f).indexOf("finding") >= 0 && !listed(f); }).length;
+    var out = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s).";
+    if (off.length) out += " Not ticked: " + off.join("; ") + ". Tick a reason under \u201cShow figures for\u201d above to show its figures.";
+    if (need) out += " " + plural(need) + " with a tier 1\u20132 key finding of a gene list that is not ticked: tick the list" +
+                     (findingOn ? "" : " and the key-finding reason") + " to show " + (need === 1 ? "it" : "them") + ".";
+    if (!off.length && !need) out += " Tick a list or a reason to show its chromosomes.";
+    return out;
   }
   document.querySelectorAll(".rp-reason").forEach(function (cb) {
     cb.addEventListener("change", function () { apply(); });

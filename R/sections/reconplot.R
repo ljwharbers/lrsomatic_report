@@ -140,18 +140,32 @@ reconplot_kind_shown = function(kinds, on = RECONPLOT_DEFAULT_KINDS) {
   vapply(strsplit(as.character(kinds), ",", fixed = TRUE), function(k) any(k %in% on), logical(1))
 }
 
-# Text of a grid's "nothing shown" note: names the unticked kinds that have figures and how to
-# show them, so hidden figures never read as "ReConPlot found nothing". Mirrored by rpNote() in _reconplot.qmd
-reconplot_hidden_note = function(kinds, on = RECONPLOT_DEFAULT_KINDS) {
+# Text of a grid's "nothing shown" note, for `on` reasons and `lists` gene lists ticked: names what
+# each untick hides and what a key finding of an unticked list needs. Mirrored by rpNote() in _reconplot.qmd
+reconplot_hidden_note = function(kinds, panels = rep("", length(kinds)), on = RECONPLOT_DEFAULT_KINDS,
+                                 lists = character()) {
   base = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s)."
-  k = unlist(strsplit(as.character(kinds), ",", fixed = TRUE))
-  off = intersect(setdiff(names(RECONPLOT_KIND_SHORT), on), k)
-  if (length(off) == 0) return(paste(base, "Tick a list or a reason to show its chromosomes."))
-  n = vapply(off, function(x) sum(reconplot_kind_shown(kinds, x)), integer(1))
-  paste0(base, " Not ticked: ",
-         paste(sprintf("%s with %s", vapply(n, plural, "", one = "figure"), RECONPLOT_KIND_SHORT[off]),
-               collapse = "; "),
-         ". Tick a reason under \u201cShow figures for\u201d above to show its figures.")
+  kinds = as.character(kinds)
+  finding = reconplot_kind_shown(kinds, "finding")
+  listed = vapply(strsplit(as.character(panels), ",", fixed = TRUE), function(p) any(p %in% lists), logical(1))
+  off = setdiff(names(RECONPLOT_KIND_SHORT), on)
+  n = vapply(off, function(k) if (k == "finding") sum(finding & listed) else sum(reconplot_kind_shown(kinds, k)),
+             integer(1))
+  off = off[n > 0]
+  n = n[n > 0]
+  need = sum(finding & !listed)
+  out = base
+  if (length(off))
+    out = paste0(out, " Not ticked: ",
+                 paste(sprintf("%s with %s", vapply(n, plural, "", one = "figure"), RECONPLOT_KIND_SHORT[off]),
+                       collapse = "; "),
+                 ". Tick a reason under \u201cShow figures for\u201d above to show its figures.")
+  if (need > 0)
+    out = paste0(out, " ", plural(need, "figure"), " with a tier 1\u20132 key finding of a gene list that is not ticked: tick the list",
+                 if ("finding" %in% on) "" else " and the key-finding reason",
+                 " to show ", if (need == 1) "it" else "them", ".")
+  if (!length(off) && need == 0) out = paste(out, "Tick a list or a reason to show its chromosomes.")
+  out
 }
 
 # Slim mode embeds the per-chromosome figures of at most this many chromosomes (per combination),
