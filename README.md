@@ -586,6 +586,16 @@ as they are.
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
+> **Changed in 2.5.1:**
+> - **"Priority" replaces "Tier"** for the key findings, everywhere the report says it: in
+>   diagnostics "tier" means the AMP/ASCO/CAP tiers, which these are not. The rules are unchanged.
+>   ShatterSeek's PCAWG tiers (HC1–HC3) keep their name.
+> - **Shorter key-findings table**: denser rows, and a long table scrolls inside a box (60% of the
+>   window height, header kept in view) so the next section stays close. Print lists every row.
+> - **The chromothripsis selector opens on HC1 only** (was all tiers), in the overview card, the
+>   Chromothripsis section and ReConPlot alike.
+> - **dbSNP and COSMIC ids in the small-variant table are links**, as ClinVar variation ids were.
+
 > **Changed in 2.5.0:**
 > - **SAVANA copy number and a purity × ploidy plot.** The copy-number section gains a **SAVANA**
 >   tab (its fractional total and minor-allele profile, for comparison only — the calls still come

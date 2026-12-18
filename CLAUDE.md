@@ -130,6 +130,7 @@ The pipeline (`modules/local/lrsomaticreport/main.nf`) does not pass its publish
 - SV findings: span hits count only if a breakpoint is in the gene or a focal (≤ 3 Mb) DEL/DUP covers it. Calls of different callers within 1 kb are one event (`kf_sv_events()`); a rearrangement joining two listed genes is one row (`EWSR1–ATF1`).
 - Demotions: CN in PARs, CN loss / non-translocation SV at IG/TR loci → tier 3.
 - `window.registerPanelListener()` listeners must be idempotent.
+- The key-findings table scrolls in `.kf-table-wrap` with a sticky header: that needs `border-collapse: separate` on screen, and the rule between genes lives on `tr.kf-row--head` (print restores collapse).
 - Acceptance case: CCS15-PB with `--gene-panel sarcoma` gives one priority-1 `EWSR1–ATF1` finding and CDKN2A as one gene with two lines. Ask for current sample paths; scratch is purged.
 
 ### Table UI
