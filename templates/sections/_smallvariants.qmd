@@ -154,7 +154,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
     clip_defs,
     list(list(className = "dt-left", targets = "_all")))
 
-  # Database ids link out, one link per id; display only, so sorting, filtering and the CSV keep the bare ids. Same kinds and URLs as LINKS in assets/js/row_details.js
+  # Database ids link out through the details panel's linkify() (assets/js/row_details.js); display only, so sorting, filtering and the CSV keep the bare ids
   link_cols = c(clinvar_id = "clinvar", dbsnp = "dbsnp", cosmic = "cosmic")
   link_cols = link_cols[names(link_cols) %in% names(dt_display)]
   for (lc in names(link_cols)) {
@@ -162,15 +162,8 @@ if (is.null(variant_table) || n_full_sv == 0) {
       targets = match(lc, names(dt_display)) - 1L,
       render  = JS(sprintf(r"--(function (d, type) {
   if (type !== "display" || d === null || d === "") return d;
-  var K = { clinvar: [/^[0-9]+$/, "ClinVar", "https://www.ncbi.nlm.nih.gov/clinvar/variation/", "/"],
-            dbsnp:   [/^rs[0-9]+$/i, "dbSNP", "https://www.ncbi.nlm.nih.gov/snp/", ""],
-            cosmic:  [/^COS[VMN][0-9]+$/i, "COSMIC", "https://cancer.sanger.ac.uk/cosmic/search?q=", ""] }["%s"];
-  return String(d).split(",").map(function (id) {
-    id = id.trim();
-    if (!K[0].test(id)) return id;
-    return '<a href="' + K[2] + encodeURIComponent(id) + K[3] + '" target="_blank" rel="noopener" title="Open ' +
-           id + ' in ' + K[1] + '">' + id + '</a>';
-  }).join(", ");
+  var rd = window.rowDetails;
+  return rd && rd.api ? rd.api.linkify(d, "%s") : d;
 })--", link_cols[[lc]])))))
   }
 
