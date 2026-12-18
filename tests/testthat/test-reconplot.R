@@ -179,28 +179,21 @@ test_that("only chromothripsis figures are shown on load; a mixed figure counts"
                c(TRUE, FALSE))
 })
 
-test_that("the nothing-shown note names the unticked kinds and how to show them", {
-  kinds  = c("padfoot", "padfoot,finding", "finding")
-  panels = c("", "lymphoid", "sarcoma")
-  # No list ticked (--gene-panel none): the key findings need their list, not just the reason
-  note = reconplot_hidden_note(kinds, panels)
-  expect_match(note, "Not ticked: 2 figures with a Padfoot cancer-gene rating. Tick a reason", fixed = TRUE)
-  expect_match(note, "2 figures with a tier 1–2 key finding of a gene list that is not ticked: tick the list and the key-finding reason to show them.",
-               fixed = TRUE)
-  # One list ticked: its finding counts behind the reason, the other still needs its list
-  note = reconplot_hidden_note(kinds, panels, lists = "lymphoid")
-  expect_match(note, "2 figures with a Padfoot cancer-gene rating; 1 figure with a tier 1–2 key finding. Tick",
-               fixed = TRUE)
-  expect_match(note, "1 figure with a tier 1–2 key finding of a gene list that is not ticked: tick the list and the key-finding reason to show it.",
-               fixed = TRUE)
-  # Reason ticked, list not: only the list is asked for
-  expect_equal(reconplot_hidden_note("finding", "sarcoma", on = c("chromothripsis", "finding")),
-               paste("No figure matches the ticked reasons, ShatterSeek tier and gene list(s).",
-                     "1 figure with a tier 1–2 key finding of a gene list that is not ticked: tick the list to show it."))
-  expect_equal(reconplot_hidden_note("finding", "sarcoma", lists = "sarcoma"),
-               paste("No figure matches the ticked reasons, ShatterSeek tier and gene list(s).",
-                     "Not ticked: 1 figure with a tier 1–2 key finding. Tick a reason under \u201cShow figures for\u201d above to show its figures."))
-  # Nothing hidden by a tickbox or a list: lists or the tier filter it out
-  expect_match(reconplot_hidden_note("chromothripsis"), "Tick a list or a reason to show its chromosomes.", fixed = TRUE)
-  expect_false(grepl("Not ticked", reconplot_hidden_note("padfoot", on = c("chromothripsis", "padfoot"))))
+test_that("the nothing-shown note gives the shared expected strings (tests/js/test-reconplot-note.js uses the same)", {
+  fx = file.path(repo_root, "tests/fixtures/reconplot")
+  rd = function(f) read.delim(file.path(fx, f), colClasses = "character", na.strings = character(),
+                              quote = "", encoding = "UTF-8")
+  ks = rd("kind_short.tsv")
+  expect_equal(RECONPLOT_KIND_SHORT[ks$kind], setNames(ks$short, ks$kind))
+  # strsplit drops a trailing empty field ("a;" -> "a"); the sentinel keeps it
+  sp = function(x, sep = ";") head(strsplit(paste0(x, sep, "END"), sep, fixed = TRUE)[[1]], -1)
+  cases = rd("notes.tsv")
+  expect_gt(nrow(cases), 5)
+  for (i in seq_len(nrow(cases))) {
+    x = cases[i, ]
+    tiers = suppressWarnings(as.integer(sp(x$ss_tier)))
+    got = reconplot_hidden_note(sp(x$kinds), sp(x$panels), on = sp(x$on, ","), lists = sp(x$lists, ","),
+                                ss_tier = tiers, min_tier = as.integer(x$min_tier), loosest = 3L)
+    expect_equal(got, x$expected, label = x$case)
+  }
 })

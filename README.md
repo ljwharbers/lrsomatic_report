@@ -533,8 +533,9 @@ one of them. Slim mode embeds:
   but only the chromothripsis figures are shown on opening: tickboxes above the figures
   ("Show figures for") add the Padfoot and key-finding figures, and a chromothripsis reason
   follows the ShatterSeek tier selector. A combination with no chromothripsis figure shows a
-  note naming how many figures sit behind each unticked reason (key-finding figures also
-  need their gene list ticked), not an empty block. At most 12 chromosomes are embedded per combination, best reason first
+  note naming what hides the figures and what shows them — an unticked reason, an unticked
+  gene list (key-finding figures need their list ticked too) or the ShatterSeek tier — not an
+  empty block. At most 12 chromosomes are embedded per combination, best reason first
   (chromothripsis, Padfoot, tier-1 then tier-2 findings); the footnote names the rest;
 - every ReConPlot **focus** figure (`reconplot/<combination>/focus/`, the regions and genes the
   pipeline was asked to draw), as a "Your regions" block that opens the ReConPlot section; the
@@ -617,8 +618,9 @@ output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 >   label does not fit keeps its marker (hover it for the name). Before, a crowded plot pushed
 >   labels round the circle and drew their connector lines through the arcs.
 > - **ReConPlot opens on the chromothripsis figures only.** The Padfoot and key-finding
->   figures are still embedded; tick their reasons above the figures to show them. Without a
->   chromothripsis call a note says how many figures each unticked reason holds.
+>   figures are still embedded; tick their reasons above the figures to show them. When nothing
+>   is shown, a note says how many figures an unticked reason, an unticked gene list or the
+>   ShatterSeek tier hides, and what shows them.
 > - **Column order** of the small-variant table puts the gene, the change, its effect and the
 >   evidence first. The SV table leads with the locus, SV type, panel hit, VEP impact, Padfoot
 >   impact, VAF and Padfoot role and type, then the genes, consequence, evidence, class and size.

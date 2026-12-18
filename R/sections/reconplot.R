@@ -140,31 +140,36 @@ reconplot_kind_shown = function(kinds, on = RECONPLOT_DEFAULT_KINDS) {
   vapply(strsplit(as.character(kinds), ",", fixed = TRUE), function(k) any(k %in% on), logical(1))
 }
 
-# Text of a grid's "nothing shown" note, for `on` reasons and `lists` gene lists ticked: names what
-# each untick hides and what a key finding of an unticked list needs. Mirrored by rpNote() in _reconplot.qmd
+# Text of a grid's "nothing shown" note: what each unticked reason, unticked gene list and the ShatterSeek
+# tier hide, and how to show it. Twin of rpNoteText() (assets/js/reconplot_note.js); see tests/fixtures/reconplot/notes.json
 reconplot_hidden_note = function(kinds, panels = rep("", length(kinds)), on = RECONPLOT_DEFAULT_KINDS,
-                                 lists = character()) {
-  base = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s)."
+                                 lists = character(), ss_tier = rep(NA_integer_, length(kinds)),
+                                 min_tier = SHATTERSEEK_MIN_TIER_DEFAULT,
+                                 loosest = max(as.integer(names(SHATTERSEEK_MIN_TIERS)))) {
   kinds = as.character(kinds)
-  finding = reconplot_kind_shown(kinds, "finding")
+  has = function(k) reconplot_kind_shown(kinds, k)
   listed = vapply(strsplit(as.character(panels), ",", fixed = TRUE), function(p) any(p %in% lists), logical(1))
+  tier_ok = ifelse(is.na(ss_tier), min_tier >= loosest, ss_tier <= min_tier)
+  adds = list(chromothripsis = tier_ok, padfoot = rep(TRUE, length(kinds)), finding = listed)
   off = setdiff(names(RECONPLOT_KIND_SHORT), on)
-  n = vapply(off, function(k) if (k == "finding") sum(finding & listed) else sum(reconplot_kind_shown(kinds, k)),
-             integer(1))
-  off = off[n > 0]
-  n = n[n > 0]
-  need = sum(finding & !listed)
-  out = base
-  if (length(off))
+  n = vapply(off, function(k) sum(has(k) & adds[[k]]), integer(1))
+  it = function(n) if (n == 1) "it" else "them"
+  out = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s)."
+  if (any(n > 0))
     out = paste0(out, " Not ticked: ",
-                 paste(sprintf("%s with %s", vapply(n, plural, "", one = "figure"), RECONPLOT_KIND_SHORT[off]),
+                 paste(sprintf("%s with %s", vapply(n[n > 0], plural, "", one = "figure"), RECONPLOT_KIND_SHORT[off[n > 0]]),
                        collapse = "; "),
                  ". Tick a reason under \u201cShow figures for\u201d above to show its figures.")
+  tier = sum(has("chromothripsis") & !tier_ok)
+  if (tier > 0)
+    out = paste0(out, " ", plural(tier, "figure"), " with a chromothripsis call outside the selected ShatterSeek tier: choose a looser",
+                 " tier under \u201cShow calls meeting\u201d (Genome instability)",
+                 if ("chromothripsis" %in% off) " and tick the chromothripsis reason" else "", " to show ", it(tier), ".")
+  need = sum(has("finding") & !listed)
   if (need > 0)
     out = paste0(out, " ", plural(need, "figure"), " with a tier 1\u20132 key finding of a gene list that is not ticked: tick the list",
-                 if ("finding" %in% on) "" else " and the key-finding reason",
-                 " to show ", if (need == 1) "it" else "them", ".")
-  if (!length(off) && need == 0) out = paste(out, "Tick a list or a reason to show its chromosomes.")
+                 if ("finding" %in% off) " and the key-finding reason" else "", " to show ", it(need), ".")
+  if (!any(n > 0) && tier == 0 && need == 0) out = paste(out, "Tick a list or a reason to show its chromosomes.")
   out
 }
 

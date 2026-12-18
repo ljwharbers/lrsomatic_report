@@ -112,7 +112,7 @@ if (!is.null(reconplot)) {
         })
         raw_html(tags$div(class = "rp-grid", figs,
           tags$p(class = "rp-none table-footnote", hidden = if (any(on_load)) NA,
-                 reconplot_hidden_note(s$kinds, s$panels, lists = rp_lists))))
+                 reconplot_hidden_note(s$kinds, s$panels, lists = rp_lists, ss_tier = s$ss_tier))))
       }
       rest = length(chroms) - length(show)
       over = intersect(capped$dropped$chrom, names(chroms))
@@ -135,6 +135,8 @@ if (!is.null(reconplot)) {
   # (window.keyFindings.kfRowMatches, looked up per call: key_findings.js is inlined later).
   # The default tier, and the loosest one (which alone shows a figure with no ShatterSeek tier), come from R/sections/shatterseek.R
   ss_loosest = max(as.integer(names(SHATTERSEEK_MIN_TIERS)))
+  if (!full_embed && nrow(sel) > 0)
+    raw_html(tags$script(HTML(paste(readLines(file.path(params$repo_dir, "assets/js/reconplot_note.js")), collapse = "\n"))))
   if (!full_embed && nrow(sel) > 0) raw_html(tags$script(HTML(paste0('
 (function () {
   var last = null;
@@ -171,25 +173,18 @@ if (!is.null(reconplot)) {
                              panels: (fig.getAttribute("data-panels") || "").split(",") }, last);
   }
   function kindsOf(f) { return (f.getAttribute("data-kinds") || "").split(","); }
-  // Mirror of reconplot_hidden_note() (R/sections/reconplot.R)
+  // The note text is rpNoteText() (assets/js/reconplot_note.js, inlined above)
   function rpNote(grid) {
-    var figs = Array.prototype.slice.call(grid.querySelectorAll(".rp-fig")), off = [], findingOn = true;
-    var plural = function (n) { return n + (n === 1 ? " figure" : " figures"); };
+    var off = [], shorts = {};
     document.querySelectorAll(".rp-reason").forEach(function (cb) {
-      if (cb.checked) return;
-      if (cb.value === "finding") findingOn = false;
-      var n = figs.filter(function (f) {
-        return kindsOf(f).indexOf(cb.value) >= 0 && (cb.value !== "finding" || listed(f));
-      }).length;
-      if (n) off.push(plural(n) + " with " + cb.getAttribute("data-short"));
+      shorts[cb.value] = cb.getAttribute("data-short");
+      if (!cb.checked) off.push(cb.value);
     });
-    var need = figs.filter(function (f) { return kindsOf(f).indexOf("finding") >= 0 && !listed(f); }).length;
-    var out = "No figure matches the ticked reasons, ShatterSeek tier and gene list(s).";
-    if (off.length) out += " Not ticked: " + off.join("; ") + ". Tick a reason under \u201cShow figures for\u201d above to show its figures.";
-    if (need) out += " " + plural(need) + " with a tier 1\u20132 key finding of a gene list that is not ticked: tick the list" +
-                     (findingOn ? "" : " and the key-finding reason") + " to show " + (need === 1 ? "it" : "them") + ".";
-    if (!off.length && !need) out += " Tick a list or a reason to show its chromosomes.";
-    return out;
+    var figs = Array.prototype.map.call(grid.querySelectorAll(".rp-fig"), function (f) {
+      var t = f.getAttribute("data-ss-tier");
+      return { kinds: kindsOf(f), ssTier: t ? Number(t) : null, listed: listed(f) };
+    });
+    return window.rpNoteText(figs, off, shorts, Number(window.ssMinTier || ', SHATTERSEEK_MIN_TIER_DEFAULT, '), ', ss_loosest, ');
   }
   document.querySelectorAll(".rp-reason").forEach(function (cb) {
     cb.addEventListener("change", function () { apply(); });
