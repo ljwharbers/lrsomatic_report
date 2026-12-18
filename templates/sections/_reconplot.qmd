@@ -48,20 +48,23 @@ if (!is.null(reconplot)) {
     # A plain heading, not a callout: the whole section already sits in a collapsed one
     if (has_focus) cat("#### Chromosomes with a call (automatic selection)\n\n")
 
+    # Only RECONPLOT_DEFAULT_KINDS start ticked, so a kind outside them always needs its tickbox
+    rp_kinds = unique(unlist(strsplit(sel$kinds, ",", fixed = TRUE)))
+    rp_kinds = intersect(names(RECONPLOT_KIND_LABELS), rp_kinds)
+    rp_selector = !full_embed && length(setdiff(rp_kinds, RECONPLOT_DEFAULT_KINDS)) > 0
+
     cat('<p class="report-figure__caption">Copy number (total and minor allele) with SV arcs',
         'coloured by type, from ReConPlot; one figure set per SV caller / copy-number source.',
         if (!full_embed) paste(
           'Embedded: the chromosomes with a high-impact call, that is a ShatterSeek chromothripsis',
           'call, an SV Padfoot gave a cancer-gene rating (HIGH_ONCO, HIGH_TSG), or a tier 1–2',
-          'SV or copy-number key finding of the ticked gene list(s).',
-          'Only the chromothripsis figures are shown at first; tick the other reasons below to add theirs.'),
+          'SV or copy-number key finding of the ticked gene list(s).'),
+        if (rp_selector)
+          'Only the chromothripsis figures are shown at first; tick the other reasons below to add theirs.',
         '</p>\n\n')
 
     # Which reasons select a figure: one tickbox per reason kind present
-    # Only RECONPLOT_DEFAULT_KINDS start ticked, so a kind outside them always needs its tickbox
-    rp_kinds = unique(unlist(strsplit(sel$kinds, ",", fixed = TRUE)))
-    rp_kinds = intersect(names(RECONPLOT_KIND_LABELS), rp_kinds)
-    if (!full_embed && length(setdiff(rp_kinds, RECONPLOT_DEFAULT_KINDS)) > 0)
+    if (rp_selector)
       raw_html(tags$div(class = "rp-reasons", tags$span(class = "rp-reasons__label", "Show figures for:"),
         lapply(rp_kinds, function(k) tags$label(class = "rp-reasons__item",
           tags$input(type = "checkbox", class = "rp-reason", value = k, `data-short` = RECONPLOT_KIND_SHORT[[k]],

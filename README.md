@@ -533,7 +533,8 @@ one of them. Slim mode embeds:
   but only the chromothripsis figures are shown on opening: tickboxes above the figures
   ("Show figures for") add the Padfoot and key-finding figures, and a chromothripsis reason
   follows the ShatterSeek tier selector. A combination with no chromothripsis figure shows a
-  note naming how many figures each unticked reason would add, not an empty block. At most 12 chromosomes are embedded per combination, best reason first
+  note naming how many figures sit behind each unticked reason (key-finding figures also
+  need their gene list ticked), not an empty block. At most 12 chromosomes are embedded per combination, best reason first
   (chromothripsis, Padfoot, tier-1 then tier-2 findings); the footnote names the rest;
 - every ReConPlot **focus** figure (`reconplot/<combination>/focus/`, the regions and genes the
   pipeline was asked to draw), as a "Your regions" block that opens the ReConPlot section; the
