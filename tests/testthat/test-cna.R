@@ -73,10 +73,14 @@ cna_ctx = function(sex = "female", panels = list()) {
 test_that("cna_call_label labels every call level, NA and an unknown token", {
   expect_setequal(names(CNA_CALL_LABELS), CNA_CALL_LEVELS)
   expect_equal(cna_call_label(CNA_CALL_LEVELS),
-               c("amplification", "homozygous deletion", "deep deletion", "heterozygous loss",
+               c("amplification", "homozygous deletion", "deep loss", "loss",
                  "gain", "neutral"))
   expect_equal(cna_call_label(NA), "no segment")
-  expect_equal(cna_call_label(c("loss", NA, "weird")), c("heterozygous loss", "no segment", "weird"))
+  expect_equal(cna_call_label(c("loss", NA, "weird")), c("loss", "no segment", "weird"))
+  # A deep loss is labelled by the copies left; only it reads the CN
+  expect_equal(cna_call_label(c("deep loss", "deep loss", "deep loss", "loss", "homozygous deletion"),
+                              c(1, 2, NA, 1, 0)),
+               c("loss to 1 copy", "loss to 2 copies", "deep loss", "loss", "homozygous deletion"))
   expect_null(names(cna_call_label(c("gain", "loss"))))
   expect_equal(cna_call_label(character(0)), character(0))
 })
@@ -88,10 +92,15 @@ test_that("cna_call applies the COSMIC thresholds on both sides of ploidy 2.7", 
                            "amplification", "amplification"))
   # exactly at the split still counts as the low side
   expect_equal(cna_call(5, 1, 2.7, 3)$call, "amplification")
-  # ploidy 4: amp >= 9, deletion < 4 - 2.7 = 1.3: CN 0 is homozygous, CN 1 deep (REP-7)
+  # ploidy 4: amp >= 9, deletion < 4 - 2.7 = 1.3: CN 0 is homozygous, CN 1 a deep loss (REP-7)
   high = cna_call(total = c(0, 1, 2, 3, 4, 5, 8, 9), minor = 1, ploidy = 4, expected = 4)
-  expect_equal(high$call, c("homozygous deletion", "deep deletion", "loss", "loss",
+  expect_equal(high$call, c("homozygous deletion", "deep loss", "loss", "loss",
                             "neutral", "gain", "gain", "amplification"))
+  # From ploidy 4.71 the threshold fires with two copies left
+  p5 = cna_call(total = c(0, 1, 2, 3), minor = 1, ploidy = 5, expected = 5)
+  expect_equal(p5$call, c("homozygous deletion", "deep loss", "deep loss", "loss"))
+  expect_equal(cna_call_label(p5$call, c(0, 1, 2, 3)),
+               c("homozygous deletion", "loss to 1 copy", "loss to 2 copies", "loss"))
   expect_true(is.na(cna_call(NA, 1, 2, 2)$call))
   expect_true(is.na(cna_call(2, 1, NA, 2)$call))
 })
@@ -576,15 +585,15 @@ test_that("a male's chrX/chrY deletion threshold is judged on half the ploidy", 
                           c("AUTO", "XONE", "XZERO", "YONE")))
   m = cna_gene_calls(segs, p, 4, "male", "wakhan", reference = "hg38")$genes; setkey(m, gene)
   f = cna_gene_calls(segs[chrom != "chrY"], p, 4, "female", "wakhan", reference = "hg38")$genes; setkey(f, gene)
-  expect_equal(m["AUTO"]$call, "deep deletion")
+  expect_equal(m["AUTO"]$call, "deep loss")
   expect_equal(m["XONE"]$call, "loss");  expect_equal(m["XONE"]$expected, 2)
   expect_equal(m["YONE"]$call, "loss")
   expect_equal(m["XZERO"]$call, "homozygous deletion")
-  expect_equal(f["XONE"]$call, "deep deletion"); expect_equal(f["XZERO"]$call, "homozygous deletion")
-  expect_equal(f["AUTO"]$call, "deep deletion")
+  expect_equal(f["XONE"]$call, "deep loss"); expect_equal(f["XZERO"]$call, "homozygous deletion")
+  expect_equal(f["AUTO"]$call, "deep loss")
   # After a second doubling (ploidy 8) a male X expects 4: CN 1 is below 4 - 2.7 again
   expect_equal(cna_gene_calls(segs, p, 8, "male", "wakhan", reference = "hg38")$genes[gene == "XONE"]$call,
-               "deep deletion")
+               "deep loss")
   # The scale only moves the deletion side; amplification keeps its absolute cut-offs
   expect_equal(cna_call(c(0, 1, 9), 0, 4, 2, scale = 0.5)$call,
                c("homozygous deletion", "loss", "amplification"))

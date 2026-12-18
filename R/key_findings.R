@@ -805,11 +805,11 @@ kf_cna_rows = function(cna, roles, reference) {
   g = if (!is.null(cna)) cna$genes else NULL
   if (is.null(g) || nrow(g) == 0 || !"call" %in% names(g)) return(out)
   g = as.data.table(g)
-  g = g[!is.na(call) & call %in% c("amplification", "homozygous deletion", "deep deletion")]
+  g = g[!is.na(call) & call %in% c("amplification", "homozygous deletion", "deep loss")]
   if (nrow(g) == 0) return(out)
   src_lab = c(wakhan = "Wakhan", ascat = "ASCAT", savana = "SAVANA")
   if (!"span_from" %in% names(g)) g[, span_from := NA_character_]
-  for (k in c("call_seg_bp", "call_conf")) if (!k %in% names(g)) g[, (k) := NA_real_]
+  for (k in c("call_seg_bp", "call_conf", "expected")) if (!k %in% names(g)) g[, (k) := NA_real_]
   na_min = function(x) if (all(is.na(x))) NA_real_ else min(x, na.rm = TRUE)
   # One row per gene locus; a gene in several panels lists them all
   # (panels may carry slightly different spans for one gene: one row per gene and call)
@@ -819,7 +819,8 @@ kf_cna_rows = function(cna, roles, reference) {
             min_cn = suppressWarnings(min(min_cn, na.rm = TRUE)),
             max_cn = suppressWarnings(max(max_cn, na.rm = TRUE)),
             source = source[1], segment = any(span_from %in% "Wakhan segment"),
-            seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf)),
+            seg_bp = na_min(call_seg_bp), seg_conf = na_min(call_conf),
+            expected = expected[1]),
         by = .(gene, call)]
   dm = kf_cna_demotions(g$gene, g$chrom, g$start, g$end, g$seg_bp, g$seg_conf, reference)
   is_amp = g$call == "amplification"
@@ -830,8 +831,10 @@ kf_cna_rows = function(cna, roles, reference) {
   sl = src_lab[as.character(g$source)]
   sl[is.na(sl)] = as.character(g$source)[is.na(sl)]
   cn = ifelse(is_amp, g$max_cn, g$min_cn)
-  alteration = paste0(g$call, " (CN ", trimws(formatC(cn, format = "fg", digits = 3)),
-                      ifelse(g$partial, ", partial gene", ""), ")")
+  of_expected = ifelse(g$call == "deep loss" & !is.na(g$expected),
+                       paste0(" of ", trimws(formatC(g$expected, format = "fg", digits = 3))), "")
+  alteration = paste0(cna_call_label(g$call, cn), " (CN ", trimws(formatC(cn, format = "fg", digits = 3)),
+                      of_expected, ifelse(g$partial, ", partial gene", ""), ")")
   evidence = kf_join(
     paste0(sl, " copy number"),
     ifelse(g$segment, "locus is Wakhan's segment, not the gene's span", ""),
