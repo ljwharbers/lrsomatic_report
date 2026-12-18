@@ -370,8 +370,8 @@ cBioPortal's "deep deletion" means CN 0, and no source uses "deletion" while a c
 
 On chrX/chrY **in a male**, which carry one copy where an autosome carries two, the deletion
 column is applied to **half the ploidy**: at ploidy 4 a male's X is expected at two copies, so
-it is deleted only at CN 0 (half the ploidy, 2, is ≤ 2.7), and CN 1 there is a plain loss
-rather than a loss to 1 copy. The amplification cut-offs (5 and 9) are absolute and the same
+it is deleted only at CN 0 (half the ploidy, 2, is ≤ 2.7), and CN 1 there is called `loss`,
+not the tier-1 "loss to 1 copy". The amplification cut-offs (5 and 9) are absolute and the same
 on every chromosome. The pseudoautosomal regions (PAR1 and PAR2, per reference) carry two copies
 in a male and are called like an autosome, except that LOH is not called there in a male (reads
 from the X and Y copies map to one of them, so the allele ratio is as unreliable as the copy
