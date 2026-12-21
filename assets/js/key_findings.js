@@ -20,9 +20,11 @@
 // findings at all, but a notice with per-list totals that tick the chip when clicked: a
 // findings table without a gene list would be every HIGH-impact variant in the genome.
 //
-// Lines of one group sharing data-merge that are both shown become one: the first (R's order,
-// so the best tier) stays, with the evidence of all of them (pieces de-duplicated) and the
-// lists of all of them; the others are hidden. With one of the two lists ticked nothing merges.
+// Lines of one group sharing data-merge and priority that are both shown become one: the first
+// (R's order) stays, with the evidence of all of them (pieces de-duplicated) and the lists of all
+// of them; the others are hidden. Lines of different priorities stay apart (a priority-3 HMF
+// "DEL (SV deletion)" must not hide inside a priority-1 homozygous deletion). With one of the
+// two lists ticked nothing merges.
 //
 // window.registerPanelListener() calls the listener at least twice per change, so apply() is
 // a pure function of (state, showLow, showRescued) and safe to repeat.
@@ -81,28 +83,39 @@
     const visible = [], matches = [];
     const groups = [], byKey = {};
     let matched = 0, nLow = 0, nRescued = 0, shown = 0;
+    const lowOf = [], rescuedOf = [];
     rows.forEach(function (row, i) {
       const m = kfRowMatches(row, state);
       const rescued = !!row.rescued;
       const low = !rescued && Number(row.tier) >= 3;
-      matches.push(m);
+      matches.push(m); lowOf.push(low); rescuedOf.push(rescued);
       if (m) matched++;
-      if (m && low) nLow++;
-      if (m && rescued) nRescued++;
-      const v = m && (rescued ? !!showRescued : (!low || !!showLow));
-      visible.push(v);
+      visible.push(m && (rescued ? !!showRescued : (!low || !!showLow)));
     });
-    // Merge shown lines of one group that share a merge key into the first of them
-    const merged = rows.map(function (row, i) { return visible[i] ? [i] : []; });
-    const firstOf = {};
+    // Merge shown lines of one group sharing a merge key and priority into the first of them.
+    // Returns merged[i] (members shown as line i) and clears visibility of the merged-away lines
+    function mergePass(vis) {
+      const merged = rows.map(function (row, i) { return vis[i] ? [i] : []; });
+      const firstOf = {};
+      rows.forEach(function (row, i) {
+        if (!vis[i] || !row.merge) return;
+        const mk = [row.group === undefined ? "r" + i : String(row.group), Number(row.tier),
+                    row.merge].join("\u0000");
+        if (!(mk in firstOf)) { firstOf[mk] = i; return; }
+        merged[firstOf[mk]].push(i);
+        merged[i] = [];
+        vis[i] = false;
+      });
+      return merged;
+    }
+    // The toggles count the lines they would add, after merging
+    const all_m = matches.slice();
+    mergePass(all_m);
     rows.forEach(function (row, i) {
-      if (!visible[i] || !row.merge) return;
-      const mk = (row.group === undefined ? "r" + i : String(row.group)) + "\u0000" + row.merge;
-      if (!(mk in firstOf)) { firstOf[mk] = i; return; }
-      merged[firstOf[mk]].push(i);
-      merged[i] = [];
-      visible[i] = false;
+      if (all_m[i] && lowOf[i]) nLow++;
+      if (all_m[i] && rescuedOf[i]) nRescued++;
     });
+    const merged = mergePass(visible);
     rows.forEach(function (row, i) {
       const m = matches[i];
       const v = visible[i];

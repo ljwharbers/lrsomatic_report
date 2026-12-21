@@ -145,6 +145,18 @@ check("merge: one list ticked, its own line", s.visible, [false, true, false, tr
 check("merge: one list ticked, unmerged", s.merged[1], [1]);
 check("merge: repeatable", JSON.stringify(kf.kfSummarise(dup, st(["sarcoma", "hmf_driver"]), true)),
       JSON.stringify(kf.kfSummarise(dup, st(["sarcoma", "hmf_driver"]), true)));
+// Different priorities never merge; the toggle counts lines left after merging
+const low = [
+  { gene: "CDKN2A", group: 0, panels: ["sarcoma"],    tier: 1, merge: "cna|CDKN2A|loss" },
+  { gene: "CDKN2A", group: 0, panels: ["hmf_driver"], tier: 3, merge: "cna|CDKN2A|loss" },
+  { gene: "PTEN",   group: 1, panels: ["sarcoma"],    tier: 3, merge: "cna|PTEN|loss" },
+  { gene: "PTEN",   group: 1, panels: ["hmf_driver"], tier: 3, merge: "cna|PTEN|loss" }
+];
+s = kf.kfSummarise(low, st(["sarcoma", "hmf_driver"]), false);
+check("merge low: nLow counts merged lines once", s.nLow, 2);
+s = kf.kfSummarise(low, st(["sarcoma", "hmf_driver"]), true);
+check("merge low: tier 1 and 3 stay apart", s.visible, [true, true, true, false]);
+check("merge low: same tier 3 merges", s.merged[2], [2, 3]);
 check("merge evidence: pieces once",
       kf.kfMergeEvidence(["AlphaMissense likely pathogenic (1.00) · possible biallelic (LOH)",
                           "HMF: hotspot · possible biallelic (LOH)"]),

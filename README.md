@@ -239,16 +239,20 @@ Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LO
 ### Second hit: LOH
 
 A listed gene with a qualifying small variant, or a structural variant that disrupts it
-(breakpoint in the gene, a focal deletion/duplication covering it, or Padfoot `HIGH*`; not a
-"near", intronic, V(D)J or whitelist-rescued call), that also has copy-number **LOH** (no minor
+(breakpoint in the gene, a focal deletion covering it, or Padfoot `HIGH*`; not a "near",
+V(D)J or whitelist-rescued call, not a deletion/duplication/insertion whose exon effect VEP rates
+low or that neither VEP nor Padfoot annotated, and not a duplication that contains the whole gene
+and so leaves it intact), that also has copy-number **LOH** (no minor
 allele over the gene, as in the copy-number table) is a likely biallelic loss. The line's
 alteration reads "… + LOH" (`p.Gly266Val + LOH`; a rearrangement joining two listed genes names
 the one with LOH), its evidence "possible biallelic (LOH)", and priority 2 is lifted to 1. The
 same holds for the small variants of the HMF driver list. It applies to every gene but one the
 list marks as an **oncogene** (tumour suppressors, genes of both roles, and genes of a list
 without roles), since LOH of a mutant oncogene allele is no dropout. A heterozygous deletion is
-itself LOH, so a deletion hitting the gene counts as a second hit only when the LOH segments
-over the gene reach more than **1 Mb** beyond the deletion on either side.
+itself LOH, so a deletion hitting the gene counts as a second hit only when the run of LOH
+segments over the gene reaches more than **1 Mb** beyond the deletion on either side (the run is
+followed from segment to segment, across the gaps between ASCAT's segments, and stops at the first
+segment with a minor allele).
 Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
 whitelist-rescued SVs until "Show whitelist-rescued SVs" is.
 
@@ -452,8 +456,10 @@ fails to load, the list falls back to the generic rules. With HMF and another li
 an alteration both report — the same small variant, or a loss (homozygous deletion / loss to N
 copies vs DEL) or gain (amplification vs AMP / PARTIAL_AMP) of the same gene — is one line
 carrying both lists' evidence and lists (`TP53 p.Gly266Val + LOH`, "AlphaMissense likely
-pathogenic … · HMF: hotspot …"), at the better priority; with one of them ticked it shows that
-list's own line. Fusions and the generic SV rows are never merged.
+pathogenic … · HMF: hotspot …"), when both lines have the same priority; lines of different
+priorities stay apart (a priority-3 HMF "DEL (SV deletion)" is not folded into a priority-1
+homozygous deletion). With one of them ticked it shows that list's own line. Fusions and the
+generic SV rows are never merged.
 
 **Small variants.** A somatic variant in a DriverGenePanel gene is classified on that gene's HMF
 canonical transcript (VEP rows annotated on any other transcript are ignored). When VEP's

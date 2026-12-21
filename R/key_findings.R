@@ -291,20 +291,21 @@ kf_loh_beyond = function(chrom, gstart, gend, lo, hi, segs, margin = KF_LOH_DEL_
   if (n == 0) return(logical(0))
   if (is.null(segs) || nrow(segs) == 0 || !all(c("chrom", "start", "end", "total", "minor") %in% names(segs)))
     return(rep(FALSE, n))
-  l = segs[!is.na(minor) & !is.na(total) & minor == 0 & total > 0]
+  k = segs[!is.na(minor) & !is.na(total)]
+  k = k[order(chrom, start)]
+  k[, is_loh := minor == 0 & total > 0]
   vapply(seq_len(n), function(i) {
     if (is.na(lo[i]) || is.na(hi[i])) return(FALSE)
-    s = l[l$chrom == chrom[i] & l$start <= gend[i] & l$end >= gstart[i]]
-    # LOH segments touching the gene, extended through contiguous LOH neighbours
-    if (nrow(s) == 0) return(FALSE)
-    lo_s = min(s$start); hi_s = max(s$end)
-    cl = l[l$chrom == chrom[i]][order(start)]
-    repeat {
-      grow = cl[cl$end >= lo_s - 1 & cl$start <= hi_s + 1]
-      if (min(grow$start) >= lo_s && max(grow$end) <= hi_s) break
-      lo_s = min(grow$start); hi_s = max(grow$end)
-    }
-    lo_s < lo[i] - margin || hi_s > hi[i] + margin
+    cs = k[k$chrom == chrom[i]]
+    hit = which(cs$is_loh & cs$start <= gend[i] & cs$end >= gstart[i])
+    if (length(hit) == 0) return(FALSE)
+    # The run of LOH segments around the gene, in segment order: ASCAT's segments end at their
+    # last informative SNP, so neighbours are not contiguous; a gap with no segment is no evidence
+    # of heterozygosity, and a masked (NA) segment was dropped above
+    a = min(hit); b = max(hit)
+    while (a > 1 && cs$is_loh[a - 1]) a = a - 1
+    while (b < nrow(cs) && cs$is_loh[b + 1]) b = b + 1
+    cs$start[a] < lo[i] - margin || cs$end[b] > hi[i] + margin
   }, logical(1))
 }
 
@@ -755,11 +756,16 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
 
   agg[, role := kf_role_of(gene, roles)]
   # Second hit: LOH over a gene this call disrupts (not a call merely near it, an intronic or
-  # V(D)J one, or a rescued one). A deletion counts only when the LOH reaches beyond it
+  # V(D)J one, or a rescued one; not a DEL/DUP/INS whose exon effect is low or unknown; not a
+  # DUP containing the whole gene, which leaves it intact). A deletion counts only when the LOH
+  # reaches beyond it
   agg[, bi := FALSE]
   if (!is.null(loh) && nrow(loh) > 0) {
+    has_tok = function(t) grepl(paste0("(^|\\+)(", t, ")(\\+|$)"), agg$tokens)
     cand = which(agg$strong & !agg$rescued & agg$gene %in% loh$gene &
-                 !grepl("(^|\\+)(recombining|intronic)(\\+|$)", agg$tokens))
+                 !has_tok("recombining|intronic") &
+                 !(!agg$junction & has_tok("padfoot_low|unannotated")) &
+                 !(agg$grp == "DUP" & !agg$any_bp & !has_tok("padfoot")))
     if (length(cand)) {
       li = match(agg$gene[cand], loh$gene)
       is_del = agg$grp[cand] == "DEL"

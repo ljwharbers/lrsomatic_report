@@ -177,7 +177,8 @@ table_details(
   "Calls in a pseudoautosomal region (", if (!is.null(params$reference)) params$reference else "", ") and in IG/TR loci are priority 3, and so are calls whose segments total under ", fmt_bp(CNA_KF_MIN_SEGMENT_BP),
   " or have a Wakhan confidence under ", CNA_KF_MIN_CONFIDENCE, ". ",
   "Loss of heterozygosity is not a finding on its own; it is noted on the gene's other rows (“LOH in gene”). ",
-  "A listed small variant or a disrupting structural variant (breakpoint in the gene, focal deletion/duplication or Padfoot HIGH) ",
+  "A listed small variant or a disrupting structural variant (breakpoint in the gene, focal deletion or Padfoot HIGH; not a deletion/duplication/insertion ",
+  "of low or unknown exon effect, nor a duplication containing the whole gene) ",
   "in a gene with LOH is a likely biallelic loss: it reads “… + LOH” and “possible biallelic (LOH)”, and priority 2 is lifted to 1. ",
   "A deletion and LOH over the same gene count as two hits only when the LOH reaches more than ", fmt_bp(KF_LOH_DEL_MARGIN),
   " beyond the deletion, since a heterozygous deletion is itself LOH. Not for an oncogene.",
@@ -191,7 +192,7 @@ table_details(
     "PARTIAL_AMP (priority 2), either one priority 3 in a pseudoautosomal or IG/TR locus or on short / low-confidence segments as above; a DEL called only by an SV caller (priority 2 up to ", fmt_bp(KF_FOCAL_SV_MAX), ", priority 3 above, ",
     "since it may be heterozygous); every reported fusion (priority 1 at HMF likelihood HIGH, else priority 2). The list also holds ",
     "the known-fusion partner genes, for structural variants only. An alteration that another ticked list also reports (the same small ",
-    "variant, or a loss or gain of the same gene) is shown as one line carrying the evidence of both.")
+    "variant, or a loss or gain of the same gene) at the same priority is shown as one line carrying the evidence of both.")
 )
 ```
 

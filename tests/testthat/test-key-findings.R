@@ -882,7 +882,7 @@ kf_loh_segs = function(chrom, start, end, total = 1)
 
 test_that("an SV breakpoint in a gene with LOH is a second hit: + LOH, lifted to priority 1", {
   tp53 = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L)
-  # Unannotated breakpoint in TP53: priority 2 alone, 1 with LOH
+  # A translocation breakpoint in TP53: no mark without LOH
   sv = kf_sv(svclass = "translocation", chrom_a = "chr17", pos_a = 7670000L,
              chrom_b = "chr3", pos_b = 1e8)
   f = kf_run(sd = list(sv = list(table = sv)))
@@ -923,6 +923,21 @@ test_that("a deletion's own LOH is not a second hit; LOH reaching well beyond it
                                 kf_loh_segs("chr17", 7700001, 2e7, total = 2)))
   f = kf_run(sd = list(sv = list(table = del), cna = arm))
   expect_true(endsWith(f$alteration, " + LOH"))
+  # ASCAT segments end at their last informative SNP: gaps between them do not stop the run
+  gapped = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L,
+                      segs = rbind(kf_loh_segs("chr17", 1, 7599412, total = 2),
+                                   kf_loh_segs("chr17", 7600950, 7700000),
+                                   kf_loh_segs("chr17", 7701233, 2e7, total = 2)))
+  f = kf_run(sd = list(sv = list(table = del), cna = gapped))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # Heterozygous segments next to it on both sides stop it, LOH further out notwithstanding
+  het = rbind(kf_loh_segs("chr17", 1, 7000000, total = 2),
+              kf_loh_segs("chr17", 7000500, 7599412, total = 2)[, minor := 1],
+              kf_loh_segs("chr17", 7600950, 7700000),
+              kf_loh_segs("chr17", 7701233, 7900000, total = 2)[, minor := 1],
+              kf_loh_segs("chr17", 7900001, 2e7, total = 2))
+  f = kf_run(sd = list(sv = list(table = del), cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = het)))
+  expect_false(grepl("LOH", f$alteration))
   # Without segments the deletion cannot be told apart from the LOH: not counted
   f = kf_run(sd = list(sv = list(table = del), cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L)))
   expect_false(grepl("LOH", f$alteration))
@@ -974,4 +989,23 @@ test_that("merge keys pair one alteration across a list's rules and HMF, never S
   expect_equal(nrow(f), 2L)
   expect_equal(uniqueN(f$merge_key), 1L)
   expect_match(f$merge_key[1], "^snv\\|TP53\\|")
+})
+
+test_that("a DUP containing the whole gene, or a DEL of unknown exon effect, is no second hit", {
+  tp53 = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L)
+  dup = kf_sv(svclass = "DUP", svtype = "DUP", chrom_a = "chr17", pos_a = 7500000L,
+              chrom_b = "chr17", pos_b = 7900000L, impact = "HIGH", consequence = "transcript_amplification")
+  f = kf_run(sd = list(sv = list(table = dup), cna = tp53))
+  expect_match(f$evidence, "focal duplication")
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+  # A DUP with a breakpoint in the gene disrupts it
+  dup[, pos_a := 7670000L]
+  f = kf_run(sd = list(sv = list(table = dup), cna = tp53))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # A small DEL in the gene that neither VEP nor Padfoot annotated stays priority 2, unmarked
+  intr = kf_sv(svclass = "DEL", svtype = "DEL", chrom_a = "chr17", pos_a = 7670000L,
+               chrom_b = "chr17", pos_b = 7670100L)
+  f = kf_run(sd = list(sv = list(table = intr), cna = tp53))
+  expect_equal(f$tier, 2L)
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
 })
