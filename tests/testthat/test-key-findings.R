@@ -1042,3 +1042,41 @@ test_that("a gene the HMF list calls an oncogene is never marked, so its lines a
   expect_true(endsWith(f$alteration, " + LOH"))
   expect_match(f$merge_key, "\\|loh$")
 })
+
+test_that("the LOH run is read on the gene's own chromosome in a genome-wide profile", {
+  del = kf_sv(svclass = "DEL", svtype = "DEL", chrom_a = "chr17", pos_a = 7600000L,
+              chrom_b = "chr17", pos_b = 7700000L, impact = "HIGH", consequence = "transcript_ablation")
+  # chr1 heterozygous throughout (sorted first), chr17 with arm-level LOH around the deletion
+  segs = rbind(kf_loh_segs("chr1", 1, 2.4e8, total = 2)[, minor := 1],
+               kf_loh_segs("chr17", 1, 7599999, total = 2),
+               kf_loh_segs("chr17", 7600000, 7700000),
+               kf_loh_segs("chr17", 7700001, 2e7, total = 2))
+  f = kf_run(sd = list(sv = list(table = del),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs)))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # And the reverse: chr1 LOH at chr17's coordinates must not mark a chr17 call
+  segs2 = rbind(kf_loh_segs("chr1", 1, 2.4e8, total = 2),
+                kf_loh_segs("chr17", 1, 7599999, total = 2)[, minor := 1],
+                kf_loh_segs("chr17", 7600000, 7700000),
+                kf_loh_segs("chr17", 7700001, 2e7, total = 2)[, minor := 1])
+  f = kf_run(sd = list(sv = list(table = del),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs2)))
+  expect_false(grepl("LOH", f$alteration))
+})
+
+test_that("a gene a curated list calls an oncogene is not marked even if HMF calls it a TSG", {
+  hmf = list(small = data.table(gene = "MYC", reported = TRUE, hgvsp = "p.Thr58Ile",
+                                consequence = "missense_variant", ref = "C", alt = "T",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "tsg", vaf = 0.8, chrom = "chr8", pos = 127736400L))
+  panels = kf_panels()   # panel a: MYC oncogene
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "MYC", role_gene = "MYC", role = "tsg")
+  vt = kf_vt(symbol = "MYC", chrom = "chr8", pos = 127736400L, ref = "C", alt = "T",
+             hgvsp = "p.Thr58Ile", am_class = "likely_pathogenic")
+  f = build_overview(vt, list(cna = kf_arm_loh("MYC", "chr8", 127735434L, 127742951L)), panels,
+                     list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_false(any(grepl("LOH|biallelic", paste(f$alteration, f$evidence))))
+  expect_equal(f[panels == "a", tier], 2L)
+  expect_setequal(kf_oncogenes(panels), c("MYC", "NOTCH1", "CRLF2"))   # panel a's; HMF's TSG adds none
+})

@@ -275,6 +275,14 @@ kf_biallelic = function(hit, role) {
   role = as.character(role); role[is.na(role)] = ""
   (hit %in% TRUE) & role != "oncogene"
 }
+# Upper-case symbols any of `panels` (or a gene_roles() table `roles`) calls an oncogene, alone
+# ("both" is not): a second hit is never marked on them, whichever list says so
+kf_oncogenes = function(panels, roles = NULL) {
+  r = rbindlist(c(list(data.table(gene = character(), role = character())),
+                  lapply(panels, function(p) if (is.list(p)) panel_roles(p)),
+                  if (!is.null(roles)) list(roles[, .(gene, role)])))
+  unique(toupper(r$gene[!is.na(r$role) & r$role == "oncogene"]))
+}
 kf_with_loh = function(alteration, biallelic) ifelse(biallelic, paste0(alteration, " + LOH"), alteration)
 KF_BIALLELIC_TEXT = "possible biallelic (LOH)"
 
@@ -299,7 +307,8 @@ kf_loh_beyond = function(chrom, gstart, gend, lo, hi, segs, margin = KF_LOH_SV_M
   k[, is_loh := minor == 0 & total > 0]
   vapply(seq_len(n), function(i) {
     if (is.na(lo[i]) || is.na(hi[i])) return(FALSE)
-    cs = k[k$chrom == chrom[i]]
+    ch = chrom[i]   # outside `[`: inside it `chrom` is k's own column
+    cs = k[k$chrom == ch]
     hit = which(cs$is_loh & cs$start <= gend[i] & cs$end >= gstart[i])
     if (length(hit) == 0) return(FALSE)
     # The run of LOH segments around the gene, in segment order: ASCAT's segments end at their
@@ -342,9 +351,9 @@ kf_small_variant_flags = function(vt) {
        am_lp = mod & p$am_lp, eve = mod & p$eve, sp = mod & p$sp)
 }
 
-# bi_roles = the roles the second-hit rule reads (every list's, HMF's included: build_findings())
+# onco = genes any list calls an oncogene: never a second hit (kf_oncogenes())
 kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = KF_MAX_NONPANEL,
-                                 bi_roles = roles) {
+                                 onco = kf_oncogenes(list(), roles)) {
   out = empty_findings()
   attr(out, "n_nonpanel") = list(kept = 0L, total = 0L)
   if (is.null(vt) || nrow(vt) == 0 || !"symbol" %in% names(vt)) return(out)
@@ -385,7 +394,7 @@ kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = 
   am_score = suppressWarnings(as.numeric(col("am_score", NA_real_)))
   loh = g %in% loh_genes
   role = ifelse(in_panel[idx], kf_role_of(g, roles), "")
-  biallelic = kf_biallelic(loh & in_panel[idx], kf_role_of(g, bi_roles))
+  biallelic = loh & in_panel[idx] & !g %in% onco
   alteration = kf_with_loh(alteration, biallelic)
   ev_clin = ifelse(ff$clin, paste0("ClinVar: ", gsub("_", " ", col("clinvar"))), "")
   ev_high = ifelse(ff$high, paste0("HIGH impact (", kf_pretty_csq(csq), ")"), "")
@@ -535,7 +544,7 @@ kf_sv_events = function(st, tol = KF_SV_SAME_EVENT_BP) {
 # loh = data.table(gene (upper), chrom, start, end) of the listed genes with copy-number LOH;
 # segs = SECTION_DATA$cna$segments, to tell a deletion's own LOH from a second hit
 kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIMITY_PER_GENE,
-                      loh = NULL, segs = NULL, bi_roles = roles) {
+                      loh = NULL, segs = NULL, onco = kf_oncogenes(list(), roles)) {
   out = empty_findings()
   if (is.null(sv_table) || nrow(sv_table) == 0 || length(all_panels) == 0) return(out)
   st = copy(as.data.table(sv_table))
@@ -766,7 +775,6 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
   if (nrow(agg) == 0) return(out)
 
   agg[, role := kf_role_of(gene, roles)]
-  bi_role = kf_role_of(agg$gene, bi_roles)
   # Second hit: LOH over a gene this call disrupts (not a call merely near it, an intronic or
   # V(D)J one, or a rescued one; not a DEL/DUP/INS whose exon effect is low or unknown; not a
   # DUP containing the whole gene, which leaves it intact). A deletion counts only when the LOH
@@ -794,7 +802,7 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
       ev[!is.finite(ev)] = NA_real_
       beyond = kf_loh_beyond(loh$chrom[li], loh$start[li], loh$end[li], ev[, 1], ev[, 2], segs,
                              both = !is_del)
-      set(agg, i = cand, j = "bi", value = kf_biallelic(beyond, bi_role[cand]))
+      set(agg, i = cand, j = "bi", value = beyond & !agg$gene[cand] %in% onco)
     }
   }
   agg[bi == TRUE, tokens := paste0(tokens, "+biallelic")]
@@ -994,7 +1002,7 @@ kf_cna_rows = function(cna, roles, reference) {
 # kf_merge_sv_partners() gives a rearrangement joining two listed genes.
 kf_is_hmf_panel = function(p) is_hmf_panel(p)   # R/utils.R; table_gene_roles() uses it too
 
-kf_hmf_rows = function(hmf, panel_names, reference = NULL, loh_genes = character(0), bi_roles = NULL) {
+kf_hmf_rows = function(hmf, panel_names, reference = NULL, loh_genes = character(0), onco = NULL) {
   out = empty_findings()
   if (is.null(hmf) || !is.null(hmf$error) || length(panel_names) == 0) return(out)
   tag = paste(panel_names, collapse = ",")
@@ -1007,9 +1015,9 @@ kf_hmf_rows = function(hmf, panel_names, reference = NULL, loh_genes = character
     if (nrow(s) > 0) {
       hg = kf_short_hgvsp(s$hgvsp)
       # The same second-hit rule as the generic rows (every reported variant is tier 1 already)
-      # Every list's role (as the generic rows use), else HMF's own
-      bi_role = if (is.null(bi_roles)) na0(s$role) else kf_role_of(s$gene, bi_roles)
-      bi = kf_biallelic(toupper(s$gene) %in% loh_genes, bi_role)
+      # Every list's oncogenes (as the generic rows use), else HMF's own role
+      bi = if (is.null(onco)) kf_biallelic(toupper(s$gene) %in% loh_genes, na0(s$role))
+           else toupper(s$gene) %in% loh_genes & !toupper(s$gene) %in% onco
       rows$small = data.table(
         gene = toupper(s$gene), type = "small variant",
         alteration = kf_with_loh(ifelse(is.na(hg), paste0(kf_pretty_csq(s$consequence), " ", s$ref, ">", s$alt), hg), bi),
@@ -1099,9 +1107,9 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
   hmf_lists = names(panels)[vapply(panels, kf_is_hmf_panel, logical(1))]
   if (is.null(hmf) || !is.null(hmf$error)) hmf_lists = character(0)
   all_list_names = names(panels)
-  # The second-hit rule never marks an oncogene, whichever list says so: generic and HMF lines of
-  # one variant must agree, or one merged line would carry the other's mark
-  bi_roles = kf_gene_roles(panels)
+  # The second-hit rule never marks a gene any list calls an oncogene, HMF's included: the mark and
+  # the lift (kf_tier(), curated role) then always agree, and so do a generic line and its HMF line
+  onco = kf_oncogenes(panels)
   panels = panels[setdiff(names(panels), hmf_lists)]
   roles = kf_gene_roles(panels)
   snv_sets = lapply(panels, kf_panel_snv)
@@ -1113,7 +1121,7 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
             else NULL
   loh_genes = if (is.null(loh_tab)) character(0) else loh_tab$gene
 
-  sv = kf_small_variant_rows(variant_table, snv_sets, roles, loh_genes, bi_roles = bi_roles)
+  sv = kf_small_variant_rows(variant_table, snv_sets, roles, loh_genes, onco = onco)
   n_nonpanel = attr(sv, "n_nonpanel")
   sv_tab = if (!is.null(section_data$sv)) section_data$sv$table else NULL
   cna_rows = kf_cna_rows(cna, roles, reference)
@@ -1124,9 +1132,9 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
     cna_rows = cna_rows[nzchar(panels)]
   }
   rows = rbindlist(list(empty_findings(), sv,
-                        kf_sv_rows(sv_tab, panels, roles, loh = loh_tab, segs = cna$segments, bi_roles = bi_roles),
+                        kf_sv_rows(sv_tab, panels, roles, loh = loh_tab, segs = cna$segments, onco = onco),
                         cna_rows,
-                        kf_hmf_rows(hmf, hmf_lists, reference, loh_genes, bi_roles)), use.names = TRUE, fill = TRUE)
+                        kf_hmf_rows(hmf, hmf_lists, reference, loh_genes, onco)), use.names = TRUE, fill = TRUE)
   if (nrow(rows)) {
     rows[type == "small variant", merge_key := kf_merge_keys(type, gene, source_id, NA)]
     # Lines that disagree on the second hit stay apart rather than merge into one's wording
