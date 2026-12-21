@@ -618,6 +618,19 @@ as they are.
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
+> **Changed in 2.5.3:**
+> - **A variant or SV plus copy-number LOH reads as a likely biallelic loss.** A qualifying small
+>   variant, or an SV that disrupts the gene, in a listed gene with LOH reads "… + LOH" and
+>   "possible biallelic (LOH)", and priority 2 is lifted to 1. This now applies to every gene but
+>   an oncogene (it was tumour suppressors only, so lists without roles never got it), to SVs, and
+>   to the HMF driver list's small variants. An SV must have LOH reaching more than 1 Mb beyond it,
+>   since a deletion or an unbalanced rearrangement makes its own LOH (see
+>   [Second hit: LOH](#second-hit-loh)).
+> - **One line per alteration across a list and the HMF driver list.** With both ticked, a small
+>   variant or a copy-number loss/gain both report at the same priority is one line carrying both
+>   lists' evidence; with one ticked, that list's own line shows.
+> - "LOH in gene" is decided per line, so it no longer disappears depending on the ticked lists.
+
 > **Changed in 2.5.2:**
 > - **Dark mode is readable throughout.** Links, the active contents entry, footnote file paths,
 >   the table "Search:" label, the read-view and SV-view drop-downs and panel titles no longer
