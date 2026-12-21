@@ -294,6 +294,19 @@ ecdna_more_plots_note = function(plots, cap, sample_dir) {
     htmltools::tags$code(paste(unique(sample_rel_path(dirname(rest), sample_dir)), collapse = ", ")), ".")
 }
 
+# Plots wider than this take a full grid row (CoRAL draws a multi-chromosome graph up to 12:1)
+ECDNA_WIDE_RATIO = 4
+
+# Which plots span the full row: every plot of an amplicon that has one wider than `ratio`, so
+# its graph and cycles stay together and later amplicons keep their graph-beside-cycles pairing
+ecdna_wide_plots = function(plots, ratio = ECDNA_WIDE_RATIO) {
+  if (length(plots) == 0) return(logical(0))
+  d = vapply(plots, png_dims, numeric(2), USE.NAMES = FALSE)
+  wide = !is.na(d[1, ]) & !is.na(d[2, ]) & d[2, ] > 0 & d[1, ] / d[2, ] > ratio
+  amp = sub(".*_amplicon([0-9]+)_(graph|cycles)\\.png$", "\\1", basename(plots))
+  amp %in% amp[wide]
+}
+
 register_section(list(
   id     = "ecdna",
   title  = "ecDNA",
