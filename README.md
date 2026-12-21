@@ -180,8 +180,8 @@ Considered when the gene is in the list's small-variant scope:
 | 2 | VEP impact MODERATE with a damaging prediction: AlphaMissense *likely pathogenic*; where AlphaMissense gives no call, EVE pathogenic; failing both, SIFT *deleterious* together with PolyPhen *probably damaging* |
 
 Role adjustments: a truncating variant in an **oncogene** drops to priority 2 (unless ClinVar
-calls it pathogenic); a qualifying variant in a **tumour suppressor** whose gene also shows
-loss of heterozygosity is priority 1 and reads "possible biallelic (LOH)".
+calls it pathogenic). A qualifying variant in a gene that also shows copy-number loss of
+heterozygosity is a likely biallelic loss (see [Second hit: LOH](#second-hit-loh)).
 
 ### Structural variants
 
@@ -237,6 +237,31 @@ From the gene-level calls of the copy-number section:
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
 Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
 whitelist-rescued SVs until "Show whitelist-rescued SVs" is.
+
+### Second hit: LOH
+
+A listed gene with a qualifying small variant, or a structural variant that disrupts it
+(breakpoint in the gene, a focal deletion covering it, or Padfoot `HIGH*`; not a "near",
+V(D)J or whitelist-rescued call, not a deletion/duplication/insertion whose exon effect VEP or
+Padfoot rates below HIGH or that neither annotated, and not a duplication that contains the whole gene
+and so leaves it intact), that also has copy-number **LOH** (no minor
+allele over the gene, as in the copy-number table) is a likely biallelic loss. The line's
+alteration reads "… + LOH" (`p.Gly266Val + LOH`; a rearrangement joining two listed genes names
+the one with LOH), its evidence "possible biallelic (LOH)", and priority 2 is lifted to 1. The
+same holds for the small variants of the HMF driver list. It applies to every gene but an
+**oncogene** (tumour suppressors, genes of both roles, and genes no list gives a role), since LOH
+of a mutant oncogene allele is no dropout. The role is read as the variant tables show it: the
+curated lists decide (two that disagree make "both", which is marked), and the HMF list's role
+counts only for a gene none of them gives one; it applies to a list's own line and the HMF line
+alike.
+
+An SV can make its own LOH: a heterozygous deletion is LOH, and an unbalanced rearrangement (a
+lost derivative, a terminal loss) leaves LOH from its breakpoint onwards. So an SV counts as a
+second hit only when the run of LOH segments over the gene reaches more than **1 Mb** beyond the
+event — beyond a deletion on either side, beyond the breakpoints inside the gene on **both** sides
+for any other call. The run is followed from segment to segment, across the gaps between ASCAT's
+segments and through any piece at CN 0, and stops at the first segment with a minor allele;
+without copy-number segments an SV is never marked.
 
 **Custom… lists.** A list typed into the report matches by gene symbol among the findings of the
 embedded lists and among up to 500 small variants outside them that are ClinVar (likely)
@@ -434,7 +459,14 @@ copy-number rules (pseudoautosomal region, IG/TR locus, or segments behind the c
 or below Wakhan confidence 0.4; see [Copy number](#copy-number)); a DEL called only by an SV caller (priority 2 up to 3 Mb, priority 3
 above it, since it may be heterozygous); every reported fusion (priority 1 at HMF likelihood HIGH,
 priority 2 otherwise), as one row per gene pair (`EWSR1–ATF1`) naming the callers. If the HMF step
-fails to load, the list falls back to the generic rules.
+fails to load, the list falls back to the generic rules. With HMF and another list both ticked,
+an alteration both report — the same small variant, or a loss (homozygous deletion / loss to N
+copies vs DEL) or gain (amplification vs AMP / PARTIAL_AMP) of the same gene — is one line
+carrying both lists' evidence and lists (`TP53 p.Gly266Val + LOH`, "AlphaMissense likely
+pathogenic … · HMF: hotspot …"), when both lines have the same priority; lines of different
+priorities stay apart (a priority-3 HMF "DEL (SV deletion)" is not folded into a priority-1
+homozygous deletion). With one of them ticked it shows that list's own line. Fusions and the
+generic SV rows are never merged.
 
 **Small variants.** A somatic variant in a DriverGenePanel gene is classified on that gene's HMF
 canonical transcript (VEP rows annotated on any other transcript are ignored). When VEP's
@@ -1316,7 +1348,8 @@ error too, rather than a case where one of the two quietly wins.
   tumour suppressor (`TSG`, `tumour suppressor`, `tumor suppressor`) or both (`both`,
   `OG/TSG`, `TSG/OG`); blank means *not declared*. It adjusts key-finding priorities (see
   [Key findings](#key-findings)), where a gene that two lists give different roles is treated
-  as "both", which adjusts nothing, and it is shown in the tables (below).
+  as "both", which adjusts nothing but the [LOH second hit](#second-hit-loh) (every role but
+  oncogene), and it is shown in the tables (below).
 
 Any other value in either column is a hard error. See
 [`assets/gene_lists/README.md`](assets/gene_lists/README.md) for the full file format and how the

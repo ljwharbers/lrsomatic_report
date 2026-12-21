@@ -125,7 +125,8 @@ test_that("kf_tier applies role refinements", {
   expect_equal(kf_tier(sv, "clinvar+lof", "oncogene"), 1L)    # ClinVar outranks it
   expect_equal(kf_tier(sv, "missense", "oncogene"), 2L)
   expect_equal(kf_tier(sv, "missense+biallelic", "tsg"), 1L)  # second hit in a TSG
-  expect_equal(kf_tier(sv, "missense+biallelic", ""), 2L)     # no role: no adjustment
+  expect_equal(kf_tier(sv, "missense+biallelic", ""), 1L)     # no role: a second hit too
+  expect_equal(kf_tier(sv, "missense+biallelic", "oncogene"), 2L)  # not in an oncogene
   expect_equal(kf_tier(sv, "lof", "both"), 1L)
   expect_true(is.na(kf_tier(sv, "", "")))
   expect_equal(kf_tier("CNA", "amplification", "oncogene"), 1L)
@@ -138,6 +139,9 @@ test_that("kf_tier applies role refinements", {
   expect_equal(kf_tier("SV", "padfoot+padfoot_low", ""), 1L)
   expect_equal(kf_tier("SV", "direct+padfoot_low", ""), 2L)
   expect_equal(kf_tier("SV", "direct+unannotated", ""), 2L)
+  expect_equal(kf_tier("SV", "direct+unannotated+biallelic", "tsg"), 1L)
+  expect_equal(kf_tier("SV", "direct+padfoot_low+biallelic", "oncogene"), 2L)
+  expect_equal(kf_tier("SV", "direct+intronic+biallelic", "tsg"), 3L)
   expect_equal(kf_tier("SV", "direct+intronic", ""), 3L)
   expect_equal(kf_tier("SV", "direct+recombining", ""), 3L)
   expect_equal(kf_tier("SV", "proximity", ""), 3L)
@@ -162,6 +166,7 @@ test_that("LOH + a listed small variant reads possible biallelic, and lifts a TS
   expect_equal(nrow(f), 1L)                 # LOH alone is not a row
   expect_equal(f$tier, 1L)
   expect_match(f$evidence, "possible biallelic (LOH)", fixed = TRUE)
+  expect_true(endsWith(f$alteration, " + LOH"))
   expect_true(f$loh)
 })
 
@@ -860,4 +865,276 @@ test_that("the notice names every caller, the spread, the headline source and th
   expect_null(purity_disagreement_notice(purity_disagreement(pbs_dt(c("a", "b"), c(0.7, 0.75)))))
   expect_null(purity_disagreement_notice(NULL))
   expect_equal(as.character(htmltools::tagList(purity_disagreement_notice(NULL))), "")
+})
+
+# ---- second hit: LOH ----------------------------------------------------------------------
+
+kf_loh_cna = function(gene, chrom, start, end, panel = "a", segs = NULL) {
+  list(genes = data.table(panel = panel, gene = gene, chrom = chrom, start = start, end = end,
+                          min_cn = 2, max_cn = 2, min_minor = 0, n_segments = 1L, call = "neutral",
+                          partial = FALSE, loh = TRUE, source = "wakhan", role = NA_character_,
+                          expected = 2),
+       segments = segs)
+}
+kf_loh_segs = function(chrom, start, end, total = 1)
+  data.table(chrom = chrom, start = start, end = end, cn_a = total, cn_b = 0, total = total,
+             minor = 0, conf = 0.9)
+
+# Copy-neutral LOH reaching 5 Mb past the gene on both sides
+kf_arm_loh = function(gene = "TP53", chrom = "chr17", start = 7661779L, end = 7687538L)
+  kf_loh_cna(gene, chrom, start, end, segs = kf_loh_segs(chrom, max(1, start - 5e6), end + 5e6, total = 2))
+
+test_that("an SV breakpoint in a gene with LOH is a second hit: + LOH, lifted to priority 1", {
+  tp53 = kf_arm_loh()
+  # A translocation breakpoint in TP53: no mark without LOH
+  sv = kf_sv(svclass = "translocation", chrom_a = "chr17", pos_a = 7670000L,
+             chrom_b = "chr3", pos_b = 1e8)
+  f = kf_run(sd = list(sv = list(table = sv)))
+  expect_false(grepl("LOH", f$alteration))
+  f = kf_run(sd = list(sv = list(table = sv), cna = tp53))
+  expect_equal(f$tier, 1L)
+  expect_true(endsWith(f$alteration, " + LOH"))
+  expect_match(f$evidence, "possible biallelic (LOH)", fixed = TRUE)
+  expect_true(f$loh)
+  # A call merely near the gene is no second hit
+  near = kf_sv(svclass = "translocation", chrom_a = "chr17", pos_a = 7730000L,
+               chrom_b = "chr3", pos_b = 1e8)
+  f = kf_run(sd = list(sv = list(table = near), cna = tp53))
+  expect_equal(f$tier, 3L)
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+  # LOH that starts at the breakpoint is the rearrangement's own (a lost derivative): one hit
+  own = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L,
+                   segs = rbind(kf_loh_segs("chr17", 1, 7650000, total = 2)[, minor := 1],
+                                kf_loh_segs("chr17", 7650001, 2.5e7, total = 1)))
+  f = kf_run(sd = list(sv = list(table = sv), cna = own))
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+  # Nor is an oncogene's (MYC) breakpoint
+  myc = kf_arm_loh("MYC", "chr8", 127735434L, 127742951L)
+  sv = kf_sv(svclass = "translocation", chrom_a = "chr8", pos_a = 127738000L,
+             chrom_b = "chr14", pos_b = 105600000L)
+  f = kf_run(sd = list(sv = list(table = sv), cna = myc))   # one MYC–IGH row
+  expect_equal(nrow(f), 1L)
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+})
+
+test_that("a deletion's own LOH is not a second hit; LOH reaching well beyond it is", {
+  del = kf_sv(svclass = "DEL", svtype = "DEL", chrom_a = "chr17", pos_a = 7600000L,
+              chrom_b = "chr17", pos_b = 7700000L, impact = "HIGH", consequence = "transcript_ablation")
+  # LOH segment = the deletion (within a bin): one hit
+  own = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L,
+                   segs = kf_loh_segs("chr17", 7550000, 7750000))
+  f = kf_run(sd = list(sv = list(table = del), cna = own))
+  expect_equal(f$tier, 1L)
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+  # Arm-level LOH (contiguous segments, one copy-neutral) around a small deletion: two hits
+  arm = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L,
+                   segs = rbind(kf_loh_segs("chr17", 1, 7599999, total = 2),
+                                kf_loh_segs("chr17", 7600000, 7700000),
+                                kf_loh_segs("chr17", 7700001, 2e7, total = 2)))
+  f = kf_run(sd = list(sv = list(table = del), cna = arm))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # ASCAT segments end at their last informative SNP: gaps between them do not stop the run
+  gapped = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L,
+                      segs = rbind(kf_loh_segs("chr17", 1, 7599412, total = 2),
+                                   kf_loh_segs("chr17", 7600950, 7700000),
+                                   kf_loh_segs("chr17", 7701233, 2e7, total = 2)))
+  f = kf_run(sd = list(sv = list(table = del), cna = gapped))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # A CN 0 piece inside the run does not break it
+  cn0 = rbind(kf_loh_segs("chr17", 1, 5e6, total = 2), kf_loh_segs("chr17", 5e6 + 1, 5.2e6, total = 0),
+              kf_loh_segs("chr17", 5.2e6 + 1, 7599999, total = 1),
+              kf_loh_segs("chr17", 7600000, 7700000), kf_loh_segs("chr17", 7700001, 7.8e6, total = 1)[, minor := 1])
+  f = kf_run(sd = list(sv = list(table = del), cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = cn0)))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # Heterozygous segments next to it on both sides stop it, LOH further out notwithstanding
+  het = rbind(kf_loh_segs("chr17", 1, 7000000, total = 2),
+              kf_loh_segs("chr17", 7000500, 7599412, total = 2)[, minor := 1],
+              kf_loh_segs("chr17", 7600950, 7700000),
+              kf_loh_segs("chr17", 7701233, 7900000, total = 2)[, minor := 1],
+              kf_loh_segs("chr17", 7900001, 2e7, total = 2))
+  f = kf_run(sd = list(sv = list(table = del), cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = het)))
+  expect_false(grepl("LOH", f$alteration))
+  # Without segments the deletion cannot be told apart from the LOH: not counted
+  f = kf_run(sd = list(sv = list(table = del), cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L)))
+  expect_false(grepl("LOH", f$alteration))
+  expect_equal(kf_loh_beyond("chr17", 1, 2, NA, NA, kf_loh_segs("chr17", 1, 10)), FALSE)
+})
+
+test_that("a rearrangement joining two listed genes names the one with LOH", {
+  sv = kf_sv(svclass = "translocation", chrom_a = "chr22", pos_a = 29280000L,
+             chrom_b = "chr12", pos_b = 50800000L)
+  f = kf_run(sd = list(sv = list(table = sv),
+                       cna = kf_arm_loh("EWSR1", "chr22", 29268009L, 29300525L)))
+  expect_equal(nrow(f), 1L)
+  expect_match(f$alteration, " + LOH (EWSR1)", fixed = TRUE)
+  expect_match(f$evidence, "possible biallelic (LOH)", fixed = TRUE)
+})
+
+test_that("HMF small variants carry the LOH second hit too", {
+  hmf = list(small = data.table(gene = "TP53", reported = TRUE, hgvsp = "p.Gly266Val",
+                                consequence = "missense_variant", ref = "C", alt = "A",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "tsg", vaf = 0.71, chrom = "chr17", pos = 7673823L))
+  r = kf_hmf_rows(hmf, "hmf_driver", "hg38", loh_genes = "TP53")
+  expect_equal(r$alteration, "p.Gly266Val + LOH")
+  expect_match(r$evidence, "possible biallelic (LOH)", fixed = TRUE)
+  expect_true(r$loh)
+  r = kf_hmf_rows(hmf, "hmf_driver", "hg38")
+  expect_equal(r$alteration, "p.Gly266Val")
+  hmf$small$role = "oncogene"
+  expect_equal(kf_hmf_rows(hmf, "hmf_driver", "hg38", loh_genes = "TP53")$alteration, "p.Gly266Val")
+})
+
+test_that("merge keys pair one alteration across a list's rules and HMF, never SVs", {
+  expect_equal(kf_merge_keys(c("small variant", "CNA", "CNA", "SV"), c("TP53", "CDKN2A", "MYC", "EWSR1"),
+                             c("chr17:1:C:A", NA, NA, "sv1"), c(NA, FALSE, TRUE, NA)),
+               c("snv|TP53|chr17:1:C:A", "cna|CDKN2A|loss", "cna|MYC|gain", NA))
+  # A scalar type (as the copy-number builders pass it) keys every gene
+  expect_equal(kf_merge_keys("CNA", c("CDKN2A", "PTEN"), NA, c(FALSE, TRUE)),
+               c("cna|CDKN2A|loss", "cna|PTEN|gain"))
+  # A generic small variant and its HMF row share the key
+  hmf = list(small = data.table(gene = "TP53", reported = TRUE, hgvsp = "p.Gly266Val",
+                                consequence = "missense_variant", ref = "C", alt = "A",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "tsg", vaf = 0.71, chrom = "chr17", pos = 7675000L))
+  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", hgvsp = "p.Gly266Val", am_class = "likely_pathogenic")
+  panels = kf_panels()
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "TP53")
+  f = build_overview(vt, list(), panels, list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_equal(nrow(f), 2L)
+  expect_equal(uniqueN(f$merge_key), 1L)
+  expect_match(f$merge_key[1], "^snv\\|TP53\\|")
+  # The same variant named on another transcript by HMF: two lines, never merged
+  hmf$small$hgvsp = "p.Gly133Val"
+  f = build_overview(vt, list(), panels, list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_true(all(is.na(f$merge_key)))
+})
+
+test_that("a DUP containing the whole gene, or a DEL of unknown exon effect, is no second hit", {
+  tp53 = kf_arm_loh()
+  dup = kf_sv(svclass = "DUP", svtype = "DUP", chrom_a = "chr17", pos_a = 7500000L,
+              chrom_b = "chr17", pos_b = 7900000L, impact = "HIGH", consequence = "transcript_amplification")
+  f = kf_run(sd = list(sv = list(table = dup), cna = tp53))
+  expect_match(f$evidence, "focal duplication")
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+  # A DUP with a breakpoint in the gene disrupts it
+  dup[, pos_a := 7670000L]
+  f = kf_run(sd = list(sv = list(table = dup), cna = tp53))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # A small DEL in the gene that neither VEP nor Padfoot annotated stays priority 2, unmarked
+  intr = kf_sv(svclass = "DEL", svtype = "DEL", chrom_a = "chr17", pos_a = 7670000L,
+               chrom_b = "chr17", pos_b = 7670100L)
+  f = kf_run(sd = list(sv = list(table = intr), cna = tp53))
+  expect_equal(f$tier, 2L)
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+})
+
+test_that("a gene the HMF list calls an oncogene is never marked, so its lines agree and stay apart", {
+  tsv = tempfile(fileext = ".tsv"); on.exit(unlink(tsv))
+  writeLines(c("# reference: hg38", "gene\tchrom\tstart\tend", "KRAS\tchr12\t25205246\t25250936"), tsv)
+  panels = yaml::yaml.load(yaml::as.yaml(list(sarcoma = load_gene_panel(tsv, "hg38"))))
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "KRAS", role_gene = "KRAS", role = "oncogene")
+  hmf = list(small = data.table(gene = "KRAS", reported = TRUE, hgvsp = "p.Gly12Asp",
+                                consequence = "missense_variant", ref = "C", alt = "T",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "oncogene", vaf = 0.8, chrom = "chr12", pos = 25245350L))
+  vt = kf_vt(symbol = "KRAS", chrom = "chr12", pos = 25245350L, ref = "C", alt = "T",
+             hgvsp = "p.Gly12Asp", am_class = "likely_pathogenic")
+  cna = kf_arm_loh("KRAS", "chr12", 25205246L, 25250936L)
+  f = build_overview(vt, list(cna = cna), panels, list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_equal(nrow(f), 2L)
+  expect_false(any(grepl("LOH|biallelic", paste(f$alteration, f$evidence))))
+  expect_equal(uniqueN(f$merge_key), 1L); expect_false(anyNA(f$merge_key))
+  # Without the HMF list the sarcoma list (no roles) marks it
+  f = kf_run(vt, sd = list(cna = cna), panels = panels["sarcoma"])
+  expect_true(endsWith(f$alteration, " + LOH"))
+  expect_true(is.na(f$merge_key))   # no HMF line to pair with
+})
+
+test_that("the LOH run is read on the gene's own chromosome in a genome-wide profile", {
+  del = kf_sv(svclass = "DEL", svtype = "DEL", chrom_a = "chr17", pos_a = 7600000L,
+              chrom_b = "chr17", pos_b = 7700000L, impact = "HIGH", consequence = "transcript_ablation")
+  # chr1 heterozygous throughout (sorted first), chr17 with arm-level LOH around the deletion
+  segs = rbind(kf_loh_segs("chr1", 1, 2.4e8, total = 2)[, minor := 1],
+               kf_loh_segs("chr17", 1, 7599999, total = 2),
+               kf_loh_segs("chr17", 7600000, 7700000),
+               kf_loh_segs("chr17", 7700001, 2e7, total = 2))
+  f = kf_run(sd = list(sv = list(table = del),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs)))
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # And the reverse: chr1 LOH at chr17's coordinates must not mark a chr17 call
+  segs2 = rbind(kf_loh_segs("chr1", 1, 2.4e8, total = 2),
+                kf_loh_segs("chr17", 1, 7599999, total = 2)[, minor := 1],
+                kf_loh_segs("chr17", 7600000, 7700000),
+                kf_loh_segs("chr17", 7700001, 2e7, total = 2)[, minor := 1])
+  f = kf_run(sd = list(sv = list(table = del),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs2)))
+  expect_false(grepl("LOH", f$alteration))
+})
+
+test_that("two generic copy-number lines of one gene never share a merge key", {
+  cna = list(genes = data.table(panel = c("a", "b"), gene = "CDKN2A", chrom = "chr9",
+                                start = c(21967752L, 21960000L), end = c(21995301L, 21995301L),
+                                min_cn = c(0, 1), max_cn = c(0, 1), min_minor = 0, n_segments = 1L,
+                                call = c("homozygous deletion", "deep loss"), partial = c(FALSE, TRUE),
+                                loh = FALSE, source = "wakhan", role = NA_character_, expected = 2))
+  panels = kf_panels()
+  panels$a$genes = c(unlist(panels$a$genes), "CDKN2A")
+  f = kf_run(sd = list(cna = cna), panels = panels)[type == "CNA"]
+  expect_equal(nrow(f), 2L)
+  expect_true(all(is.na(f$merge_key)))
+})
+
+test_that("a gene a curated list calls an oncogene is not marked even if HMF calls it a TSG", {
+  hmf = list(small = data.table(gene = "MYC", reported = TRUE, hgvsp = "p.Thr58Ile",
+                                consequence = "missense_variant", ref = "C", alt = "T",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "tsg", vaf = 0.8, chrom = "chr8", pos = 127736400L))
+  panels = kf_panels()   # panel a: MYC oncogene
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "MYC", role_gene = "MYC", role = "tsg")
+  vt = kf_vt(symbol = "MYC", chrom = "chr8", pos = 127736400L, ref = "C", alt = "T",
+             hgvsp = "p.Thr58Ile", am_class = "likely_pathogenic")
+  f = build_overview(vt, list(cna = kf_arm_loh("MYC", "chr8", 127735434L, 127742951L)), panels,
+                     list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_false(any(grepl("LOH|biallelic", paste(f$alteration, f$evidence))))
+  expect_equal(f[panels == "a", tier], 2L)
+  expect_setequal(kf_oncogenes(panels), c("MYC", "NOTCH1", "CRLF2"))   # panel a's; HMF's TSG adds none
+})
+
+test_that("a curated TSG is marked and lifted even where HMF calls it an oncogene", {
+  hmf = list(small = data.table(gene = "TP53", reported = TRUE, hgvsp = "p.Gly266Val",
+                                consequence = "missense_variant", ref = "C", alt = "A",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "oncogene", vaf = 0.7, chrom = "chr17", pos = 7675000L))
+  panels = kf_panels()   # panel a: TP53 tsg
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "TP53", role_gene = "TP53", role = "oncogene")
+  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", hgvsp = "p.Gly266Val", am_class = "likely_pathogenic")
+  f = build_overview(vt, list(cna = kf_arm_loh()), panels, list(purity = NA, ploidy = NA), list(tmb = NA),
+                     list(), list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_true(all(endsWith(f$alteration, " + LOH")))
+  expect_equal(f[panels == "a", tier], 1L)
+  expect_equal(uniqueN(f$merge_key), 1L); expect_false(anyNA(f$merge_key))
+})
+
+test_that("a Padfoot-only hit reads the breakpoint on the gene's own chromosome", {
+  # TP53 named by Padfoot at the B end; read at chr17 coordinates, chr3:150 kb would fail the test
+  sv = kf_sv(svclass = "translocation", chrom_a = "chr3", pos_a = 150000L,
+             chrom_b = "chr17", pos_b = 9500000L, padfoot_impact = "HIGH_TSG",
+             padfoot_genes = "TP53 (intron4)")
+  # chr17 LOH reaches far past both sides of chr17:9.5 Mb; chr3 has none
+  segs = rbind(kf_loh_segs("chr3", 1, 2e8, total = 2)[, minor := 1],
+               kf_loh_segs("chr17", 1, 2.5e7, total = 2))
+  f = kf_run(sd = list(sv = list(table = sv),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs)))[gene == "TP53"]
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # LOH on chr17 starting at that breakpoint is the event's own
+  segs[chrom == "chr17", `:=`(start = 9500001)]
+  segs = rbind(segs, kf_loh_segs("chr17", 1, 9500000, total = 2)[, minor := 1])
+  f = kf_run(sd = list(sv = list(table = sv),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs)))[gene == "TP53"]
+  expect_false(grepl("LOH", f$alteration))
 })
