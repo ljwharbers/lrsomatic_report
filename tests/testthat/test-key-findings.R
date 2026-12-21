@@ -997,7 +997,7 @@ test_that("merge keys pair one alteration across a list's rules and HMF, never S
                                 consequence = "missense_variant", ref = "C", alt = "A",
                                 reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
                                 role = "tsg", vaf = 0.71, chrom = "chr17", pos = 7675000L))
-  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", am_class = "likely_pathogenic")
+  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", hgvsp = "p.Gly266Val", am_class = "likely_pathogenic")
   panels = kf_panels()
   panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "TP53")
   f = build_overview(vt, list(), panels, list(purity = NA, ploidy = NA), list(tmb = NA), list(),
@@ -1005,6 +1005,11 @@ test_that("merge keys pair one alteration across a list's rules and HMF, never S
   expect_equal(nrow(f), 2L)
   expect_equal(uniqueN(f$merge_key), 1L)
   expect_match(f$merge_key[1], "^snv\\|TP53\\|")
+  # The same variant named on another transcript by HMF: two lines, never merged
+  hmf$small$hgvsp = "p.Gly133Val"
+  f = build_overview(vt, list(), panels, list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_true(all(is.na(f$merge_key)))
 })
 
 test_that("a DUP containing the whole gene, or a DEL of unknown exon effect, is no second hit", {
@@ -1042,7 +1047,7 @@ test_that("a gene the HMF list calls an oncogene is never marked, so its lines a
                      list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
   expect_equal(nrow(f), 2L)
   expect_false(any(grepl("LOH|biallelic", paste(f$alteration, f$evidence))))
-  expect_equal(uniqueN(f$merge_key), 1L)
+  expect_equal(uniqueN(f$merge_key), 1L); expect_false(anyNA(f$merge_key))
   # Without the HMF list the sarcoma list (no roles) marks it
   f = kf_run(vt, sd = list(cna = cna), panels = panels["sarcoma"])
   expect_true(endsWith(f$alteration, " + LOH"))
@@ -1107,12 +1112,12 @@ test_that("a curated TSG is marked and lifted even where HMF calls it an oncogen
                                 role = "oncogene", vaf = 0.7, chrom = "chr17", pos = 7675000L))
   panels = kf_panels()   # panel a: TP53 tsg
   panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "TP53", role_gene = "TP53", role = "oncogene")
-  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", am_class = "likely_pathogenic")
+  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", hgvsp = "p.Gly266Val", am_class = "likely_pathogenic")
   f = build_overview(vt, list(cna = kf_arm_loh()), panels, list(purity = NA, ploidy = NA), list(tmb = NA),
                      list(), list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
   expect_true(all(endsWith(f$alteration, " + LOH")))
   expect_equal(f[panels == "a", tier], 1L)
-  expect_equal(uniqueN(f$merge_key), 1L)
+  expect_equal(uniqueN(f$merge_key), 1L); expect_false(anyNA(f$merge_key))
 })
 
 test_that("a Padfoot-only hit reads the breakpoint on the gene's own chromosome", {

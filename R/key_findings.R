@@ -1141,7 +1141,9 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
                         cna_rows,
                         kf_hmf_rows(hmf, hmf_lists, reference, loh_genes, onco)), use.names = TRUE, fill = TRUE)
   if (nrow(rows)) {
-    rows[type == "small variant", merge_key := kf_merge_keys(type, gene, source_id, NA)]
+    # The protein change too: a generic and an HMF row on different transcripts stay apart
+    rows[type == "small variant", merge_key := paste0(kf_merge_keys(type, gene, source_id, NA), "|",
+                                                      sub(" + LOH", "", alteration, fixed = TRUE))]
     # Lines that disagree on the second hit stay apart rather than merge into one's wording
     rows[!is.na(merge_key) & endsWith(alteration, " + LOH"), merge_key := paste0(merge_key, "|loh")]
     # A key pairs exactly one line of a list's own rules with one HMF line; anything else (two
