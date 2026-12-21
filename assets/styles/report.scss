@@ -100,11 +100,25 @@ $border-radius-lg:     8px;
   // One surface for every card, table, plate and menu: background, hairline border, this radius
   --card-radius:  8px;
 
-  // The impact and svtype table tints are literals in formatStyle() (_smallvariants.qmd,
-  // _sv.qmd), not tokens here. The svtype ones are deliberately NOT hue-matched to
-  // --circos-sv-* below: DUP is green in the table and red on the ring. The circos vars mirror
-  // SV_COLOURS, which is what the plot is drawn with, so a legend that agreed with the table
-  // would lie about it.
+  --color-warning-ink:    #805b0e;   // amber text: --color-warning is 3.5:1 on the paper bg
+  --color-success-ink:    #336b41;
+
+  // DT cell tints, written inline as var() by formatStyle() and createdCell (_smallvariants.qmd,
+  // _sv.qmd). The svtype ones are deliberately NOT hue-matched to --circos-sv-* below: DUP is
+  // green in the table and red on the ring. The circos vars mirror SV_COLOURS, which is what
+  // the plot is drawn with, so a legend that agreed with the table would lie about it.
+  --tint-impact-high:     #f7e3df;
+  --tint-impact-moderate: #f6edd6;
+  --tint-impact-low:      #e4efe3;
+  --tint-impact-modifier: #f3f1ea;
+  --tint-multi-caller:    #e6ecf5;
+  --tint-pathogenic:      #ebe3f1;
+  --tint-sv-del:          #dbeafe;
+  --tint-sv-dup:          #dcfce7;
+  --tint-sv-inv:          #fef9c3;
+  --tint-sv-ins:          #fee2e2;
+  --tint-sv-bnd:          #f3e8ff;
+  --tint-padfoot-high:    #fee2e2;
 
   // Circos ring palette. SV — must match SV_COLOURS in R/parse_severus.R, which is what the ring is drawn with
   --circos-sv-ins:  #f97e02;
@@ -133,6 +147,8 @@ $border-radius-lg:     8px;
   --color-primary-muted:  #16323d;
   --color-success:        #5fb874;
   --color-warning:        #d6a23c;
+  --color-warning-ink:    #d6a23c;
+  --color-success-ink:    #5fb874;
   --color-danger:         #e0715f;
   --color-text:           #e8e6df;
   --color-text-muted:     #9aa0a6;
@@ -140,9 +156,23 @@ $border-radius-lg:     8px;
   --color-surface:        #1d2025;
   --color-surface-alt:    #21252b;
   --color-border:         #31363d;
-  // Circos legend swatches that would be invisible on dark bg — lighten to match --color-text
+  // Total on the genome zoom's dark panel (--gz-cn-total); the circos legend's paper chips reset it
   --circos-cnv-total:     #e8e6df;
   // Circos plates stay light; only captions and the selected-row tint go dark
+
+  // Same hues as the light tints, as washes under --color-text (all >= 9.7:1); HIGH/MODERATE are --cna-amp-bg/--cna-gain-bg
+  --tint-impact-high:     #4a2620;
+  --tint-impact-moderate: #3d3220;
+  --tint-impact-low:      #21382a;
+  --tint-impact-modifier: #302d27;
+  --tint-multi-caller:    #233246;
+  --tint-pathogenic:      #382a4c;
+  --tint-sv-del:          #1d3352;
+  --tint-sv-dup:          #1c3b2a;
+  --tint-sv-inv:          #3b3618;
+  --tint-sv-ins:          #4a2228;
+  --tint-sv-bnd:          #382a4c;
+  --tint-padfoot-high:    #4a2228;
 
   // Bootstrap's own tokens: form controls, headings and links read these, not --color-*
   --bs-body-bg:               #14161a;
@@ -157,15 +187,15 @@ $border-radius-lg:     8px;
 
   body { background: var(--color-bg) !important; color: var(--color-text) !important; }
 
-  // DT dark-mode reset (overrides DT inline backgrounds)
-  // Deliberately including the impact/svtype/class tints: those pastels under light text are unreadable
+  // DT dark-mode reset. Like the light rule, it skips cells DT tinted inline: those carry a var(--tint-*) that is dark here
   table.dataTable tbody tr {
     background: var(--color-surface) !important;
     td {
-      background-color: var(--color-surface) !important;
       color: var(--color-text) !important;
       border-color: var(--color-border) !important;
     }
+    // Before &:hover td, which ties on specificity and must win
+    td:not([style*="background"]) { background-color: var(--color-surface) !important; }
     &:hover td { background-color: var(--color-primary-muted) !important; }
   }
 
@@ -307,12 +337,12 @@ blockquote {
   text-transform: uppercase;
 
   &.is-matched {
-    color: var(--color-success);
+    color: var(--color-success-ink);
     background: color-mix(in srgb, var(--color-success) 12%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-success) 35%, transparent);
   }
   &.is-tumour-only {
-    color: var(--color-warning);
+    color: var(--color-warning-ink);
     background: color-mix(in srgb, var(--color-warning) 12%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-warning) 35%, transparent);
   }
@@ -1229,6 +1259,15 @@ svg.circos-drivers {
   border-bottom: none;
   flex-shrink: 0;
   background: transparent;
+}
+
+// The ring's navy DEL and teal Minor vanish on the dark page: each swatch sits on a chip of the plate's paper, in the plate's own colours
+@include dark-mode {
+  .circos-legend {
+    --circos-cnv-total: #{$report-text};
+    .circos-swatch--bar, .circos-swatch--arc { margin: 0 3px; box-shadow: 0 0 0 3px $report-bg; }
+    .circos-swatch--arc { background: $report-bg; }
+  }
 }
 
 @media print {
