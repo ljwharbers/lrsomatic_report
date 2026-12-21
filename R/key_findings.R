@@ -275,12 +275,12 @@ kf_biallelic = function(hit, role) {
   role = as.character(role); role[is.na(role)] = ""
   (hit %in% TRUE) & role != "oncogene"
 }
-# Upper-case symbols any of `panels` (or a gene_roles() table `roles`) calls an oncogene, alone
-# ("both" is not): a second hit is never marked on them, whichever list says so
+# Upper-case symbols whose role is "oncogene" ("both" is not), with table_gene_roles()'
+# precedence: the curated lists decide, HMF's role only fills a gene none of them gives one.
+# A second hit is never marked on them, on a generic or an HMF line alike.
+# `panels` = every embedded list, or `roles` = a gene_roles() table already merged
 kf_oncogenes = function(panels, roles = NULL) {
-  r = rbindlist(c(list(data.table(gene = character(), role = character())),
-                  lapply(panels, function(p) if (is.list(p)) panel_roles(p)),
-                  if (!is.null(roles)) list(roles[, .(gene, role)])))
+  r = if (!is.null(roles)) roles else table_gene_roles(panels)
   unique(toupper(r$gene[!is.na(r$role) & r$role == "oncogene"]))
 }
 kf_with_loh = function(alteration, biallelic) ifelse(biallelic, paste0(alteration, " + LOH"), alteration)
@@ -352,7 +352,7 @@ kf_small_variant_flags = function(vt) {
        am_lp = mod & p$am_lp, eve = mod & p$eve, sp = mod & p$sp)
 }
 
-# onco = genes any list calls an oncogene: never a second hit (kf_oncogenes())
+# onco = the oncogenes of every list, curated first (kf_oncogenes()): never a second hit
 kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = KF_MAX_NONPANEL,
                                  onco = kf_oncogenes(list(), roles)) {
   out = empty_findings()
@@ -641,10 +641,10 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
   rg[, size := abs(st$pos_b[r] - st$pos_a[r])]
   rg[, `:=`(span_lo = pmin(st$pos_a[r], st$pos_b[r]), span_hi = pmax(st$pos_a[r], st$pos_b[r]))]
   rg[, gchrom := fifelse(side == "B", as.character(st$chrom_b[r]), as.character(st$chrom_a[r]))]
-  # Breakpoints on the gene's chromosome, for the "LOH beyond the event" test
-  rg[, bps := mapply(function(ca, pa, cb, pb, g) paste(c(if (identical(ca, g)) pa, if (identical(cb, g)) pb),
-                                                      collapse = ","),
-                     as.character(st$chrom_a[r]), st$pos_a[r], as.character(st$chrom_b[r]), st$pos_b[r], gchrom)]
+  # Every breakpoint as "chrom:pos", for the "LOH beyond the event" test (filtered there on the
+  # gene's own chromosome: a Padfoot-only hit has no side, so gchrom may be the partner's)
+  rg[, bps := paste(paste0(as.character(st$chrom_a[r]), ":", st$pos_a[r]),
+                    paste0(as.character(st$chrom_b[r]), ":", st$pos_b[r]), sep = ",")]
   rg[, pf_impact := col("padfoot_impact")]
   rg[, pf_genes := col("padfoot_genes")]
   rg[, vep_impact := toupper(col("impact"))]
@@ -791,11 +791,15 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
       li = match(agg$gene[cand], loh$gene)
       is_del = agg$grp[cand] == "DEL"
       # A DEL's span; any other call's breakpoints inside the gene (all of them on its
-      # chromosome when none is inside: a Padfoot-named gene)
+      # chromosome when none is inside: a Padfoot-named gene). None on the gene's chromosome:
+      # nothing to compare with, so no mark
       ev = t(vapply(seq_along(cand), function(k) {
-        if (is_del[k]) return(c(agg$span_lo[cand[k]], agg$span_hi[cand[k]]))
-        p = suppressWarnings(as.numeric(strsplit(agg$bps[cand[k]], ",", fixed = TRUE)[[1]]))
+        b = strsplit(agg$bps[cand[k]], ",", fixed = TRUE)[[1]]
+        on = sub(":[^:]*$", "", b) == loh$chrom[li[k]]
+        p = suppressWarnings(as.numeric(sub("^.*:", "", b[on])))
         p = p[!is.na(p)]
+        if (length(p) == 0) return(c(NA_real_, NA_real_))
+        if (is_del[k]) return(c(agg$span_lo[cand[k]], agg$span_hi[cand[k]]))
         inside = p[p >= loh$start[li[k]] & p <= loh$end[li[k]]]
         if (length(inside)) p = inside
         if (length(p)) range(p) else c(NA_real_, NA_real_)
@@ -1108,8 +1112,8 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
   hmf_lists = names(panels)[vapply(panels, kf_is_hmf_panel, logical(1))]
   if (is.null(hmf) || !is.null(hmf$error)) hmf_lists = character(0)
   all_list_names = names(panels)
-  # The second-hit rule never marks a gene any list calls an oncogene, HMF's included: the mark and
-  # the lift (kf_tier(), curated role) then always agree, and so do a generic line and its HMF line
+  # The second-hit rule never marks an oncogene (curated role first, HMF's only filling): one set
+  # for generic and HMF lines, so the mark, the lift (kf_tier(), curated role) and both lines agree
   onco = kf_oncogenes(panels)
   panels = panels[setdiff(names(panels), hmf_lists)]
   roles = kf_gene_roles(panels)

@@ -248,8 +248,10 @@ alteration reads "… + LOH" (`p.Gly266Val + LOH`; a rearrangement joining two l
 the one with LOH), its evidence "possible biallelic (LOH)", and priority 2 is lifted to 1. The
 same holds for the small variants of the HMF driver list. It applies to every gene but an
 **oncogene** (tumour suppressors, genes of both roles, and genes no list gives a role), since LOH
-of a mutant oncogene allele is no dropout; a gene that any embedded list, the HMF list included,
-calls an oncogene is never marked, even if another list calls it a tumour suppressor.
+of a mutant oncogene allele is no dropout. The role is read as the variant tables show it: the
+curated lists decide (two that disagree make "both", which is marked), and the HMF list's role
+counts only for a gene none of them gives one; it applies to a list's own line and the HMF line
+alike.
 
 An SV can make its own LOH: a heterozygous deletion is LOH, and an unbalanced rearrangement (a
 lost derivative, a terminal loss) leaves LOH from its breakpoint onwards. So an SV counts as a

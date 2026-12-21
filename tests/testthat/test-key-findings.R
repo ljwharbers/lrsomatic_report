@@ -1099,3 +1099,37 @@ test_that("a gene a curated list calls an oncogene is not marked even if HMF cal
   expect_equal(f[panels == "a", tier], 2L)
   expect_setequal(kf_oncogenes(panels), c("MYC", "NOTCH1", "CRLF2"))   # panel a's; HMF's TSG adds none
 })
+
+test_that("a curated TSG is marked and lifted even where HMF calls it an oncogene", {
+  hmf = list(small = data.table(gene = "TP53", reported = TRUE, hgvsp = "p.Gly266Val",
+                                consequence = "missense_variant", ref = "C", alt = "A",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "oncogene", vaf = 0.7, chrom = "chr17", pos = 7675000L))
+  panels = kf_panels()   # panel a: TP53 tsg
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "TP53", role_gene = "TP53", role = "oncogene")
+  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", am_class = "likely_pathogenic")
+  f = build_overview(vt, list(cna = kf_arm_loh()), panels, list(purity = NA, ploidy = NA), list(tmb = NA),
+                     list(), list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_true(all(endsWith(f$alteration, " + LOH")))
+  expect_equal(f[panels == "a", tier], 1L)
+  expect_equal(uniqueN(f$merge_key), 1L)
+})
+
+test_that("a Padfoot-only hit reads the breakpoint on the gene's own chromosome", {
+  # TP53 named by Padfoot at the B end; read at chr17 coordinates, chr3:150 kb would fail the test
+  sv = kf_sv(svclass = "translocation", chrom_a = "chr3", pos_a = 150000L,
+             chrom_b = "chr17", pos_b = 9500000L, padfoot_impact = "HIGH_TSG",
+             padfoot_genes = "TP53 (intron4)")
+  # chr17 LOH reaches far past both sides of chr17:9.5 Mb; chr3 has none
+  segs = rbind(kf_loh_segs("chr3", 1, 2e8, total = 2)[, minor := 1],
+               kf_loh_segs("chr17", 1, 2.5e7, total = 2))
+  f = kf_run(sd = list(sv = list(table = sv),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs)))[gene == "TP53"]
+  expect_true(endsWith(f$alteration, " + LOH"))
+  # LOH on chr17 starting at that breakpoint is the event's own
+  segs[chrom == "chr17", `:=`(start = 9500001)]
+  segs = rbind(segs, kf_loh_segs("chr17", 1, 9500000, total = 2)[, minor := 1])
+  f = kf_run(sd = list(sv = list(table = sv),
+                       cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs)))[gene == "TP53"]
+  expect_false(grepl("LOH", f$alteration))
+})
