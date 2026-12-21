@@ -1147,10 +1147,10 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
     # A key pairs exactly one line of a list's own rules with one HMF line; anything else (two
     # generic CN calls of one gene from lists with different spans) never merges
     is_hmf = vapply(strsplit(rows$panels, ",", fixed = TRUE), function(p) any(p %in% hmf_lists), logical(1))
-    rows[, kf_hmf := is_hmf]
-    rows[!is.na(merge_key), merge_key := if (sum(kf_hmf) == 1L && sum(!kf_hmf) == 1L) merge_key
-                                         else NA_character_, by = merge_key]
-    rows[, kf_hmf := NULL]
+    k = rows$merge_key
+    n_hmf = ave(as.integer(is_hmf), k, FUN = sum)
+    n_own = ave(as.integer(!is_hmf), k, FUN = sum)
+    rows[, merge_key := ifelse(!is.na(k) & n_hmf == 1L & n_own == 1L, k, NA_character_)]
     rows[is.na(rescued), rescued := FALSE]
     rows[is.na(ev_tier), ev_tier := tier]
   }

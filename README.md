@@ -235,13 +235,15 @@ From the gene-level calls of the copy-number section:
 | 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. A gene placed by Wakhan's per-gene file is judged on the profile segments under it. ASCAT segments have no confidence and are judged on length only |
 
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
+Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
+whitelist-rescued SVs until "Show whitelist-rescued SVs" is.
 
 ### Second hit: LOH
 
 A listed gene with a qualifying small variant, or a structural variant that disrupts it
 (breakpoint in the gene, a focal deletion covering it, or Padfoot `HIGH*`; not a "near",
-V(D)J or whitelist-rescued call, not a deletion/duplication/insertion whose exon effect VEP rates
-low or that neither VEP nor Padfoot annotated, and not a duplication that contains the whole gene
+V(D)J or whitelist-rescued call, not a deletion/duplication/insertion whose exon effect VEP or
+Padfoot rates below HIGH or that neither annotated, and not a duplication that contains the whole gene
 and so leaves it intact), that also has copy-number **LOH** (no minor
 allele over the gene, as in the copy-number table) is a likely biallelic loss. The line's
 alteration reads "… + LOH" (`p.Gly266Val + LOH`; a rearrangement joining two listed genes names
@@ -258,10 +260,8 @@ lost derivative, a terminal loss) leaves LOH from its breakpoint onwards. So an 
 second hit only when the run of LOH segments over the gene reaches more than **1 Mb** beyond the
 event — beyond a deletion on either side, beyond the breakpoints inside the gene on **both** sides
 for any other call. The run is followed from segment to segment, across the gaps between ASCAT's
-segments and through any piece at CN 0, and stops at the first segment with a minor allele; without copy-number segments an SV
-is never marked.
-Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
-whitelist-rescued SVs until "Show whitelist-rescued SVs" is.
+segments and through any piece at CN 0, and stops at the first segment with a minor allele;
+without copy-number segments an SV is never marked.
 
 **Custom… lists.** A list typed into the report matches by gene symbol among the findings of the
 embedded lists and among up to 500 small variants outside them that are ClinVar (likely)
