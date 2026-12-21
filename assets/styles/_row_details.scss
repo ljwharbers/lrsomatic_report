@@ -105,15 +105,31 @@ table.dataTable tbody tr.row-details-selected > td:first-child {
 }
 // SV rows take keyboard focus (Enter/Space selects them, _sv.qmd); --color-primary is themed for dark mode
 #sv-table table.dataTable tbody tr:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-// SV table: a breakend-circos selection (report.scss: fill + red stripe on every cell, behind an
-// id selector that would otherwise replace the details frame) and an open details panel on one
-// row keep both — the red stripe outside, the details frame inside
-#sv-table table.dataTable tbody tr.bnd-selected.row-details-selected > td {
-  box-shadow: inset 3px 0 0 var(--circos-bnd-selected), inset 0 1px 0 var(--row-details-accent),
+// SV table: the breakend-circos stripe (report.scss), the read view's stripe (_sv_view.scss) and
+// the details frame can all be on one row. Each is an id-selector rule on the first cell, so any
+// two would replace each other: stacked here outermost first, circos red, read-view green, frame.
+// The frame itself is restated behind the id so it also beats DataTables' sorted-column shading.
+#sv-table table.dataTable tbody tr.row-details-selected > td {
+  box-shadow: inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
+}
+#sv-table table.dataTable tbody tr.row-details-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--row-details-accent), inset 0 1px 0 var(--row-details-accent),
               inset 0 -1px 0 var(--row-details-accent);
+}
+#sv-table table.dataTable tbody tr.bnd-selected.svv-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--circos-bnd-selected), inset 6px 0 0 var(--svv-call);
 }
 #sv-table table.dataTable tbody tr.bnd-selected.row-details-selected > td:first-child {
   box-shadow: inset 3px 0 0 var(--circos-bnd-selected), inset 6px 0 0 var(--row-details-accent),
+              inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
+}
+#sv-table table.dataTable tbody tr.svv-selected.row-details-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--svv-call), inset 6px 0 0 var(--row-details-accent),
+              inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
+}
+#sv-table table.dataTable tbody tr.bnd-selected.svv-selected.row-details-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--circos-bnd-selected), inset 6px 0 0 var(--svv-call),
+              inset 9px 0 0 var(--row-details-accent),
               inset 0 1px 0 var(--row-details-accent), inset 0 -1px 0 var(--row-details-accent);
 }
 

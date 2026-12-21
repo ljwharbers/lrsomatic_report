@@ -155,7 +155,14 @@
 }
 .svv-ctl { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; }
 .svv-ctl[hidden] { display: none; }
-.svv-ctl__select { font-size: 0.82rem; padding: 0.05rem 0.3rem; }
+.svv-ctl__select {
+  font-size: 0.82rem;
+  padding: 0.05rem 0.3rem;
+  background: var(--color-bg, #f6f4ee);
+  color: var(--color-text, #1b1e22);
+  border: 1px solid var(--color-border, #d9dce1);
+  border-radius: 4px;
+}
 
 @media print {
   .svv-panel { break-inside: avoid; border-color: #bbb; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
