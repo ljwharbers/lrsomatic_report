@@ -880,8 +880,12 @@ kf_loh_segs = function(chrom, start, end, total = 1)
   data.table(chrom = chrom, start = start, end = end, cn_a = total, cn_b = 0, total = total,
              minor = 0, conf = 0.9)
 
+# Copy-neutral LOH reaching 5 Mb past the gene on both sides
+kf_arm_loh = function(gene = "TP53", chrom = "chr17", start = 7661779L, end = 7687538L)
+  kf_loh_cna(gene, chrom, start, end, segs = kf_loh_segs(chrom, max(1, start - 5e6), end + 5e6, total = 2))
+
 test_that("an SV breakpoint in a gene with LOH is a second hit: + LOH, lifted to priority 1", {
-  tp53 = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L)
+  tp53 = kf_arm_loh()
   # A translocation breakpoint in TP53: no mark without LOH
   sv = kf_sv(svclass = "translocation", chrom_a = "chr17", pos_a = 7670000L,
              chrom_b = "chr3", pos_b = 1e8)
@@ -898,8 +902,14 @@ test_that("an SV breakpoint in a gene with LOH is a second hit: + LOH, lifted to
   f = kf_run(sd = list(sv = list(table = near), cna = tp53))
   expect_equal(f$tier, 3L)
   expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+  # LOH that starts at the breakpoint is the rearrangement's own (a lost derivative): one hit
+  own = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L,
+                   segs = rbind(kf_loh_segs("chr17", 1, 7650000, total = 2)[, minor := 1],
+                                kf_loh_segs("chr17", 7650001, 2.5e7, total = 1)))
+  f = kf_run(sd = list(sv = list(table = sv), cna = own))
+  expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
   # Nor is an oncogene's (MYC) breakpoint
-  myc = kf_loh_cna("MYC", "chr8", 127735434L, 127742951L)
+  myc = kf_arm_loh("MYC", "chr8", 127735434L, 127742951L)
   sv = kf_sv(svclass = "translocation", chrom_a = "chr8", pos_a = 127738000L,
              chrom_b = "chr14", pos_b = 105600000L)
   f = kf_run(sd = list(sv = list(table = sv), cna = myc))   # one MYC–IGH row
@@ -948,7 +958,7 @@ test_that("a rearrangement joining two listed genes names the one with LOH", {
   sv = kf_sv(svclass = "translocation", chrom_a = "chr22", pos_a = 29280000L,
              chrom_b = "chr12", pos_b = 50800000L)
   f = kf_run(sd = list(sv = list(table = sv),
-                       cna = kf_loh_cna("EWSR1", "chr22", 29268009L, 29300525L)))
+                       cna = kf_arm_loh("EWSR1", "chr22", 29268009L, 29300525L)))
   expect_equal(nrow(f), 1L)
   expect_match(f$alteration, " + LOH (EWSR1)", fixed = TRUE)
   expect_match(f$evidence, "possible biallelic (LOH)", fixed = TRUE)
@@ -992,7 +1002,7 @@ test_that("merge keys pair one alteration across a list's rules and HMF, never S
 })
 
 test_that("a DUP containing the whole gene, or a DEL of unknown exon effect, is no second hit", {
-  tp53 = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L)
+  tp53 = kf_arm_loh()
   dup = kf_sv(svclass = "DUP", svtype = "DUP", chrom_a = "chr17", pos_a = 7500000L,
               chrom_b = "chr17", pos_b = 7900000L, impact = "HIGH", consequence = "transcript_amplification")
   f = kf_run(sd = list(sv = list(table = dup), cna = tp53))
@@ -1008,4 +1018,27 @@ test_that("a DUP containing the whole gene, or a DEL of unknown exon effect, is 
   f = kf_run(sd = list(sv = list(table = intr), cna = tp53))
   expect_equal(f$tier, 2L)
   expect_false(grepl("LOH|biallelic", paste(f$alteration, f$evidence)))
+})
+
+test_that("a gene the HMF list calls an oncogene is never marked, so its lines agree and stay apart", {
+  tsv = tempfile(fileext = ".tsv"); on.exit(unlink(tsv))
+  writeLines(c("# reference: hg38", "gene\tchrom\tstart\tend", "KRAS\tchr12\t25205246\t25250936"), tsv)
+  panels = yaml::yaml.load(yaml::as.yaml(list(sarcoma = load_gene_panel(tsv, "hg38"))))
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "KRAS", role_gene = "KRAS", role = "oncogene")
+  hmf = list(small = data.table(gene = "KRAS", reported = TRUE, hgvsp = "p.Gly12Asp",
+                                consequence = "missense_variant", ref = "C", alt = "T",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "oncogene", vaf = 0.8, chrom = "chr12", pos = 25245350L))
+  vt = kf_vt(symbol = "KRAS", chrom = "chr12", pos = 25245350L, ref = "C", alt = "T",
+             hgvsp = "p.Gly12Asp", am_class = "likely_pathogenic")
+  cna = kf_arm_loh("KRAS", "chr12", 25205246L, 25250936L)
+  f = build_overview(vt, list(cna = cna), panels, list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_equal(nrow(f), 2L)
+  expect_false(any(grepl("LOH|biallelic", paste(f$alteration, f$evidence))))
+  expect_equal(uniqueN(f$merge_key), 1L)
+  # Without the HMF list the sarcoma list (no roles) marks it
+  f = kf_run(vt, sd = list(cna = cna), panels = panels["sarcoma"])
+  expect_true(endsWith(f$alteration, " + LOH"))
+  expect_match(f$merge_key, "\\|loh$")
 })

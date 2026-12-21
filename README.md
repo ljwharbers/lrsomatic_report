@@ -246,13 +246,18 @@ and so leaves it intact), that also has copy-number **LOH** (no minor
 allele over the gene, as in the copy-number table) is a likely biallelic loss. The line's
 alteration reads "… + LOH" (`p.Gly266Val + LOH`; a rearrangement joining two listed genes names
 the one with LOH), its evidence "possible biallelic (LOH)", and priority 2 is lifted to 1. The
-same holds for the small variants of the HMF driver list. It applies to every gene but one the
-list marks as an **oncogene** (tumour suppressors, genes of both roles, and genes of a list
-without roles), since LOH of a mutant oncogene allele is no dropout. A heterozygous deletion is
-itself LOH, so a deletion hitting the gene counts as a second hit only when the run of LOH
-segments over the gene reaches more than **1 Mb** beyond the deletion on either side (the run is
-followed from segment to segment, across the gaps between ASCAT's segments, and stops at the first
-segment with a minor allele).
+same holds for the small variants of the HMF driver list. It applies to every gene but an
+**oncogene** (tumour suppressors, genes of both roles, and genes no list gives a role), since LOH
+of a mutant oncogene allele is no dropout; a gene that any embedded list, the HMF list included,
+calls an oncogene (and none a tumour suppressor) is never marked.
+
+An SV can make its own LOH: a heterozygous deletion is LOH, and an unbalanced rearrangement (a
+lost derivative, a terminal loss) leaves LOH from its breakpoint onwards. So an SV counts as a
+second hit only when the run of LOH segments over the gene reaches more than **1 Mb** beyond the
+event — beyond a deletion on either side, beyond the breakpoints inside the gene on **both** sides
+for any other call. The run is followed from segment to segment, across the gaps between ASCAT's
+segments, and stops at the first segment with a minor allele; without copy-number segments an SV
+is never marked.
 Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
 whitelist-rescued SVs until "Show whitelist-rescued SVs" is.
 
