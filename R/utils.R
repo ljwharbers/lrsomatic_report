@@ -702,9 +702,9 @@ png_quantise_log = function() {
 png_dims = function(path) {
   na = c(NA_real_, NA_real_)
   if (is.null(path) || length(path) != 1 || is.na(path) || !file.exists(path)) return(na)
-  b = readBin(path, "raw", n = 24L)
+  b = tryCatch(readBin(path, "raw", n = 24L), error = function(e) raw(0))
   sig = as.raw(c(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))
-  if (length(b) < 24L || !identical(b[1:8], sig) || rawToChar(b[13:16]) != "IHDR") return(na)
+  if (length(b) < 24L || !identical(b[1:8], sig) || !identical(b[13:16], charToRaw("IHDR"))) return(na)
   u32 = function(x) sum(as.numeric(x) * 256^(3:0))
   c(u32(b[17:20]), u32(b[21:24]))
 }
