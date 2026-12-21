@@ -118,6 +118,7 @@ dialog.fig-zoom {
   border-radius: var(--card-radius);
 
   &[open] { display: flex; }
+  &:focus { outline: none; }
   &::backdrop { background: rgba(0, 0, 0, 0.6); }
 }
 

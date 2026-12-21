@@ -4,12 +4,14 @@
 (function () {
   if (typeof document === "undefined" || window.figZoomReady) return;
   window.figZoomReady = true;
-  var dlg = null, img, cap, actual;
+  var dlg = null, img, cap, actual, scroll;
 
   function build() {
     dlg = document.createElement("dialog");
     dlg.className = "fig-zoom";
+    dlg.tabIndex = -1;
     dlg.setAttribute("aria-label", "Figure at full size");
+    scroll = document.createElement("div");
     var bar = document.createElement("div");
     bar.className = "fig-zoom__bar";
     cap = document.createElement("span");
@@ -20,8 +22,13 @@
     actual.setAttribute("aria-pressed", "false");
     actual.textContent = "Actual size";
     actual.addEventListener("click", function () {
+      var fx = (scroll.scrollLeft + scroll.clientWidth / 2) / scroll.scrollWidth;
+      var fy = (scroll.scrollTop + scroll.clientHeight / 2) / scroll.scrollHeight;
       var on = dlg.classList.toggle("fig-zoom--actual");
       actual.setAttribute("aria-pressed", on ? "true" : "false");
+      // Keep the point at the centre of the view where it was
+      scroll.scrollLeft = fx * scroll.scrollWidth - scroll.clientWidth / 2;
+      scroll.scrollTop = fy * scroll.scrollHeight - scroll.clientHeight / 2;
     });
     var close = document.createElement("button");
     close.type = "button";
@@ -31,7 +38,6 @@
     bar.appendChild(cap);
     bar.appendChild(actual);
     bar.appendChild(close);
-    var scroll = document.createElement("div");
     scroll.className = "fig-zoom__scroll";
     img = document.createElement("img");
     img.alt = "";
@@ -52,17 +58,24 @@
     dlg.classList.remove("fig-zoom--actual");
     actual.setAttribute("aria-pressed", "false");
     dlg.showModal();
+    scroll.scrollLeft = 0;
+    scroll.scrollTop = 0;
+    // Focus the dialog, not its first button, so the key that opened it cannot also press a button
+    dlg.focus();
   }
 
   document.addEventListener("click", function (e) {
     var t = e.target.closest && e.target.closest("img.fig-zoom-trigger");
     if (t) open(t);
   });
+  function isTrigger(t) { return t && t.matches && t.matches("img.fig-zoom-trigger"); }
+  // Enter opens on keydown and Space on keyup, as a native button does
   document.addEventListener("keydown", function (e) {
-    var t = e.target;
-    if ((e.key === "Enter" || e.key === " ") && t.matches && t.matches("img.fig-zoom-trigger")) {
-      e.preventDefault();
-      open(t);
-    }
+    if (!isTrigger(e.target)) return;
+    if (e.key === "Enter") { e.preventDefault(); open(e.target); }
+    else if (e.key === " ") e.preventDefault();
+  });
+  document.addEventListener("keyup", function (e) {
+    if (e.key === " " && isTrigger(e.target)) { e.preventDefault(); open(e.target); }
   });
 })();
