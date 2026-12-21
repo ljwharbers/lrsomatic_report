@@ -190,7 +190,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
                        "  var pc = window.PATHOGENIC_CLASSES || [];",
                        "  var hit = String(cellData).split(',').some(function(t) {",
                        "    return pc.indexOf(t.trim()) >= 0; });",
-                       "  if (hit) $(td).css('background-color', '#ebe3f1');",
+                       "  if (hit) $(td).css('background-color', 'var(--tint-pathogenic)');",
                        "}"))))
   }
 
@@ -238,7 +238,8 @@ if (is.null(variant_table) || n_full_sv == 0) {
       target      = "cell",
       backgroundColor = DT::styleEqual(
         IMPACT_LEVELS,
-        c("#f7e3df",  "#f6edd6",  "#e4efe3",  "#f3f1ea")
+        c("var(--tint-impact-high)", "var(--tint-impact-moderate)",
+          "var(--tint-impact-low)", "var(--tint-impact-modifier)")
       )
     )
 
@@ -248,7 +249,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
       columns     = "callers",
       target      = "cell",
       # Outside the impact palette so two columns do not read as one scale
-      backgroundColor = DT::styleEqual(mc_vals, rep("#e6ecf5", length(mc_vals)))
+      backgroundColor = DT::styleEqual(mc_vals, rep("var(--tint-multi-caller)", length(mc_vals)))
     )
   }
 
@@ -265,7 +266,7 @@ if (is.null(variant_table) || n_full_sv == 0) {
       columns     = equal_cols,
       target      = "cell",
       backgroundColor = DT::styleEqual(PATHOGENIC_CLASSES,
-                                       rep("#ebe3f1", length(PATHOGENIC_CLASSES)))
+                                       rep("var(--tint-pathogenic)", length(PATHOGENIC_CLASSES)))
     )
   }
 

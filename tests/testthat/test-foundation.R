@@ -297,3 +297,20 @@ test_that("write_full_variant_table writes a gzipped TSV and drops list columns"
   expect_equal(back$pos, 1:2)
   expect_null(write_full_variant_table(NULL, tempfile()))
 })
+
+# ---- DT cell tints ---------------------------------------------------------------
+
+test_that("every table tint is a --tint-* token with a light and a dark value", {
+  # The dark-mode cell reset skips inline-tinted cells, so a hex literal here would put a light pastel under light text
+  root = dirname(dirname(getwd()))
+  tpl = unlist(lapply(c("templates/sections/_smallvariants.qmd", "templates/sections/_sv.qmd"),
+                      function(f) readLines(file.path(root, f), warn = FALSE)))
+  scss = readLines(file.path(root, "assets/styles/report.scss"), warn = FALSE)
+  used = unique(unlist(regmatches(tpl, gregexpr("--tint-[a-z-]+", tpl))))
+  expect_gte(length(used), 12L)
+  for (tok in used) {
+    decl = grep(paste0("^[[:space:]]*", tok, ":[[:space:]]*#[0-9a-f]{6};"), scss, value = TRUE)
+    expect_length(decl, 2L)
+  }
+  expect_false(any(grepl("#[0-9A-Fa-f]{6}", tpl)))
+})

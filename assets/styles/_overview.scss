@@ -211,7 +211,7 @@
   letter-spacing: 0.04em;
 }
 .kf-tier-1 .kf-tier__label { color: var(--kf-tier-1); }
-.kf-tier-2 .kf-tier__label { color: var(--kf-tier-2); }
+.kf-tier-2 .kf-tier__label { color: var(--color-warning-ink); }
 
 .kf-gene__symbol {
   font-weight: 600;
@@ -328,7 +328,7 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   vertical-align: middle;
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-warning) 45%, transparent);
 }
 

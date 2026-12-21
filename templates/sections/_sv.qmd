@@ -360,8 +360,9 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
       columns = "svtype",
       target  = "cell",
       backgroundColor = DT::styleEqual(
-        c("DEL",     "DUP",     "INV",     "INS",     "BND",     "sBND"),
-        c("#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#f3e8ff", "#f3e8ff")
+        c("DEL", "DUP", "INV", "INS", "BND", "sBND"),
+        c("var(--tint-sv-del)", "var(--tint-sv-dup)", "var(--tint-sv-inv)",
+          "var(--tint-sv-ins)", "var(--tint-sv-bnd)", "var(--tint-sv-bnd)")
       )
     )
   # genes stores one value (""), so DT would disable its search box; the search runs on genes_render's full label
@@ -378,7 +379,7 @@ if (!is.null(sv_table) && nrow(sv_table) > 0) {
               sort(unique(grep("^HIGH", sv_display$padfoot_impact, value = TRUE))) else character(0)
   if (length(pf_high) > 0) {
     dtbl = DT::formatStyle(dtbl, columns = "padfoot_impact", target = "cell",
-                           backgroundColor = DT::styleEqual(pf_high, rep("#fee2e2", length(pf_high))))
+                           backgroundColor = DT::styleEqual(pf_high, rep("var(--tint-padfoot-high)", length(pf_high))))
   }
   # The details panel sits directly under the table, the SV view under that
   tagList(sv_view_hint(SVVIEW), dtbl, row_details_panel("sv-table"), sv_view_panel(SVVIEW), sv_view_footnote(SVVIEW))
