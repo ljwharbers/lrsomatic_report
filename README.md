@@ -256,7 +256,7 @@ lost derivative, a terminal loss) leaves LOH from its breakpoint onwards. So an 
 second hit only when the run of LOH segments over the gene reaches more than **1 Mb** beyond the
 event — beyond a deletion on either side, beyond the breakpoints inside the gene on **both** sides
 for any other call. The run is followed from segment to segment, across the gaps between ASCAT's
-segments, and stops at the first segment with a minor allele; without copy-number segments an SV
+segments and through any piece at CN 0, and stops at the first segment with a minor allele; without copy-number segments an SV
 is never marked.
 Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
 whitelist-rescued SVs until "Show whitelist-rescued SVs" is.

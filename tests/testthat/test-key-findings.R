@@ -940,6 +940,12 @@ test_that("a deletion's own LOH is not a second hit; LOH reaching well beyond it
                                    kf_loh_segs("chr17", 7701233, 2e7, total = 2)))
   f = kf_run(sd = list(sv = list(table = del), cna = gapped))
   expect_true(endsWith(f$alteration, " + LOH"))
+  # A CN 0 piece inside the run does not break it
+  cn0 = rbind(kf_loh_segs("chr17", 1, 5e6, total = 2), kf_loh_segs("chr17", 5e6 + 1, 5.2e6, total = 0),
+              kf_loh_segs("chr17", 5.2e6 + 1, 7599999, total = 1),
+              kf_loh_segs("chr17", 7600000, 7700000), kf_loh_segs("chr17", 7700001, 7.8e6, total = 1)[, minor := 1])
+  f = kf_run(sd = list(sv = list(table = del), cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = cn0)))
+  expect_true(endsWith(f$alteration, " + LOH"))
   # Heterozygous segments next to it on both sides stop it, LOH further out notwithstanding
   het = rbind(kf_loh_segs("chr17", 1, 7000000, total = 2),
               kf_loh_segs("chr17", 7000500, 7599412, total = 2)[, minor := 1],
@@ -1040,7 +1046,7 @@ test_that("a gene the HMF list calls an oncogene is never marked, so its lines a
   # Without the HMF list the sarcoma list (no roles) marks it
   f = kf_run(vt, sd = list(cna = cna), panels = panels["sarcoma"])
   expect_true(endsWith(f$alteration, " + LOH"))
-  expect_match(f$merge_key, "\\|loh$")
+  expect_true(is.na(f$merge_key))   # no HMF line to pair with
 })
 
 test_that("the LOH run is read on the gene's own chromosome in a genome-wide profile", {
@@ -1062,6 +1068,19 @@ test_that("the LOH run is read on the gene's own chromosome in a genome-wide pro
   f = kf_run(sd = list(sv = list(table = del),
                        cna = kf_loh_cna("TP53", "chr17", 7661779L, 7687538L, segs = segs2)))
   expect_false(grepl("LOH", f$alteration))
+})
+
+test_that("two generic copy-number lines of one gene never share a merge key", {
+  cna = list(genes = data.table(panel = c("a", "b"), gene = "CDKN2A", chrom = "chr9",
+                                start = c(21967752L, 21960000L), end = c(21995301L, 21995301L),
+                                min_cn = c(0, 1), max_cn = c(0, 1), min_minor = 0, n_segments = 1L,
+                                call = c("homozygous deletion", "deep loss"), partial = c(FALSE, TRUE),
+                                loh = FALSE, source = "wakhan", role = NA_character_, expected = 2))
+  panels = kf_panels()
+  panels$a$genes = c(unlist(panels$a$genes), "CDKN2A")
+  f = kf_run(sd = list(cna = cna), panels = panels)[type == "CNA"]
+  expect_equal(nrow(f), 2L)
+  expect_true(all(is.na(f$merge_key)))
 })
 
 test_that("a gene a curated list calls an oncogene is not marked even if HMF calls it a TSG", {

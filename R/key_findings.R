@@ -304,7 +304,8 @@ kf_loh_beyond = function(chrom, gstart, gend, lo, hi, segs, margin = KF_LOH_SV_M
     return(rep(FALSE, n))
   k = segs[!is.na(minor) & !is.na(total)]
   k = k[order(chrom, start)]
-  k[, is_loh := minor == 0 & total > 0]
+  # No minor allele, CN 0 included: a homozygous piece inside a run is no sign of heterozygosity
+  k[, is_loh := minor == 0]
   vapply(seq_len(n), function(i) {
     if (is.na(lo[i]) || is.na(hi[i])) return(FALSE)
     ch = chrom[i]   # outside `[`: inside it `chrom` is k's own column
@@ -1139,6 +1140,13 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
     rows[type == "small variant", merge_key := kf_merge_keys(type, gene, source_id, NA)]
     # Lines that disagree on the second hit stay apart rather than merge into one's wording
     rows[!is.na(merge_key) & endsWith(alteration, " + LOH"), merge_key := paste0(merge_key, "|loh")]
+    # A key pairs exactly one line of a list's own rules with one HMF line; anything else (two
+    # generic CN calls of one gene from lists with different spans) never merges
+    is_hmf = vapply(strsplit(rows$panels, ",", fixed = TRUE), function(p) any(p %in% hmf_lists), logical(1))
+    rows[, kf_hmf := is_hmf]
+    rows[!is.na(merge_key), merge_key := if (sum(kf_hmf) == 1L && sum(!kf_hmf) == 1L) merge_key
+                                         else NA_character_, by = merge_key]
+    rows[, kf_hmf := NULL]
     rows[is.na(rescued), rescued := FALSE]
     rows[is.na(ev_tier), ev_tier := tier]
   }
