@@ -180,8 +180,8 @@ Considered when the gene is in the list's small-variant scope:
 | 2 | VEP impact MODERATE with a damaging prediction: AlphaMissense *likely pathogenic*; where AlphaMissense gives no call, EVE pathogenic; failing both, SIFT *deleterious* together with PolyPhen *probably damaging* |
 
 Role adjustments: a truncating variant in an **oncogene** drops to priority 2 (unless ClinVar
-calls it pathogenic); a qualifying variant in a **tumour suppressor** whose gene also shows
-loss of heterozygosity is priority 1 and reads "possible biallelic (LOH)".
+calls it pathogenic). A qualifying variant in a gene that also shows copy-number loss of
+heterozygosity is a likely biallelic loss (see [Second hit: LOH](#second-hit-loh)).
 
 ### Structural variants
 
@@ -235,6 +235,20 @@ From the gene-level calls of the copy-number section:
 | 3 | Either call resting on **short or low-confidence segments**: the segments carrying the gene's call total less than **50 kb** (one bin at Wakhan's default bin size, which the pipeline keeps), or the lowest Wakhan confidence among them is below **0.4**. A gene placed by Wakhan's per-gene file is judged on the profile segments under it. ASCAT segments have no confidence and are judged on length only |
 
 Loss of heterozygosity is not a finding on its own; it is noted on the gene ("LOH in gene").
+
+### Second hit: LOH
+
+A listed gene with a qualifying small variant, or a structural variant that disrupts it
+(breakpoint in the gene, a focal deletion/duplication covering it, or Padfoot `HIGH*`; not a
+"near", intronic, V(D)J or whitelist-rescued call), that also has copy-number **LOH** (no minor
+allele over the gene, as in the copy-number table) is a likely biallelic loss. The line's
+alteration reads "… + LOH" (`p.Gly266Val + LOH`; a rearrangement joining two listed genes names
+the one with LOH), its evidence "possible biallelic (LOH)", and priority 2 is lifted to 1. The
+same holds for the small variants of the HMF driver list. It applies to every gene but one the
+list marks as an **oncogene** (tumour suppressors, genes of both roles, and genes of a list
+without roles), since LOH of a mutant oncogene allele is no dropout. A heterozygous deletion is
+itself LOH, so a deletion hitting the gene counts as a second hit only when the LOH segments
+over the gene reach more than **1 Mb** beyond the deletion on either side.
 Priority 3 alterations are hidden until "Show lower-confidence findings" is clicked, and
 whitelist-rescued SVs until "Show whitelist-rescued SVs" is.
 
@@ -1316,7 +1330,8 @@ error too, rather than a case where one of the two quietly wins.
   tumour suppressor (`TSG`, `tumour suppressor`, `tumor suppressor`) or both (`both`,
   `OG/TSG`, `TSG/OG`); blank means *not declared*. It adjusts key-finding priorities (see
   [Key findings](#key-findings)), where a gene that two lists give different roles is treated
-  as "both", which adjusts nothing, and it is shown in the tables (below).
+  as "both", which adjusts nothing but the [LOH second hit](#second-hit-loh) (every role but
+  oncogene), and it is shown in the tables (below).
 
 Any other value in either column is a hard error. See
 [`assets/gene_lists/README.md`](assets/gene_lists/README.md) for the full file format and how the

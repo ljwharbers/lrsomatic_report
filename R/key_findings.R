@@ -104,8 +104,10 @@ empty_findings = function() {
 #   type      "small variant" | "SV" | "CNA"
 #   evidence  "+"-joined tokens:
 #               small variant: clinvar (ClinVar P/LP), lof (HIGH truncating), high (other HIGH),
-#                              missense (MODERATE + in-silico damaging), biallelic (LOH in gene)
+#                              missense (MODERATE + in-silico damaging), biallelic (LOH in a
+#                              listed gene that is not an oncogene: kf_biallelic())
 #               SV:  direct (breakpoint in the gene, or a focal DEL/DUP covering it),
+#                    biallelic (as for small variants, on a direct / padfoot call only),
 #                    padfoot (Padfoot HIGH*), padfoot_low (Padfoot annotated the call and
 #                    rated none of it HIGH: direct drops to tier 2), proximity (only within
 #                    the window),
@@ -138,8 +140,8 @@ kf_tier = function(type, evidence, role) {
         if (is.na(t)) return(NA_integer_)
         # A truncating hit in an oncogene is not how an oncogene is activated
         if (r == "oncogene" && has("lof") && !has("clinvar")) t = 2L
-        # Second hit in a tumour suppressor: the missense tier is lifted
-        if (r == "tsg" && has("biallelic")) t = 1L
+        # Second hit (LOH) in a gene not known as an oncogene: the missense tier is lifted
+        if (r != "oncogene" && has("biallelic")) t = 1L
         t
       },
       "SV" = {
@@ -149,6 +151,8 @@ kf_tier = function(type, evidence, role) {
             else if (has("direct") && (has("padfoot_low") || has("unannotated"))) 2L
             else if (has("direct")) 1L
             else if (has("proximity")) 3L else NA_integer_
+        # Second hit (LOH) on a disrupting call, as for small variants
+        if (!is.na(t) && t == 2L && r != "oncogene" && has("biallelic")) t = 1L
         if (!is.na(t) && has("rescued")) KF_TIER_RESCUED else t
       },
       "CNA" = {
@@ -243,6 +247,49 @@ kf_join = function(..., sep = " · ") {
   }, character(1))
 }
 
+# ---- second hit: LOH -----------------------------------------------------------------------
+
+# A disrupting small variant or SV in a listed gene that also shows copy-number LOH (no minor
+# allele over it: cna_call()) is a likely biallelic loss: the alteration reads "… + LOH", the
+# evidence "possible biallelic (LOH)", and priority 2 is lifted to 1. Not for an oncogene, where
+# LOH of the mutant allele is no dropout. `hit` = the row is in a list and carries LOH
+kf_biallelic = function(hit, role) {
+  role = as.character(role); role[is.na(role)] = ""
+  (hit %in% TRUE) & role != "oncogene"
+}
+kf_with_loh = function(alteration, biallelic) ifelse(biallelic, paste0(alteration, " + LOH"), alteration)
+KF_BIALLELIC_TEXT = "possible biallelic (LOH)"
+
+# A deletion is itself a loss of one allele: a DEL hitting a gene and LOH over that gene count as
+# two hits only when the LOH reaches beyond the deletion, by more than this on either side
+# (Wakhan's 50 kb bins put a deletion's own LOH segment within a bin or two of its breakpoints)
+KF_LOH_DEL_MARGIN = 1e6
+
+# Is the LOH over a gene more than a deletion's own? Per element: chrom, the gene's start/end and
+# the deletion's span lo/hi. `segs` = SECTION_DATA$cna$segments (chrom, start, end, total, minor);
+# without them the deletion cannot be told apart from the LOH, so FALSE
+kf_loh_beyond = function(chrom, gstart, gend, lo, hi, segs, margin = KF_LOH_DEL_MARGIN) {
+  n = length(chrom)
+  if (n == 0) return(logical(0))
+  if (is.null(segs) || nrow(segs) == 0 || !all(c("chrom", "start", "end", "total", "minor") %in% names(segs)))
+    return(rep(FALSE, n))
+  l = segs[!is.na(minor) & !is.na(total) & minor == 0 & total > 0]
+  vapply(seq_len(n), function(i) {
+    if (is.na(lo[i]) || is.na(hi[i])) return(FALSE)
+    s = l[l$chrom == chrom[i] & l$start <= gend[i] & l$end >= gstart[i]]
+    # LOH segments touching the gene, extended through contiguous LOH neighbours
+    if (nrow(s) == 0) return(FALSE)
+    lo_s = min(s$start); hi_s = max(s$end)
+    cl = l[l$chrom == chrom[i]][order(start)]
+    repeat {
+      grow = cl[cl$end >= lo_s - 1 & cl$start <= hi_s + 1]
+      if (min(grow$start) >= lo_s && max(grow$end) <= hi_s) break
+      lo_s = min(grow$start); hi_s = max(grow$end)
+    }
+    lo_s < lo[i] - margin || hi_s > hi[i] + margin
+  }, logical(1))
+}
+
 # ---- small variants ------------------------------------------------------------------------
 
 # Evidence flags per variant_table row. Every optional annotation column is guarded: absent
@@ -312,7 +359,9 @@ kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = 
 
   am_score = suppressWarnings(as.numeric(col("am_score", NA_real_)))
   loh = g %in% loh_genes
-  biallelic = loh & (in_panel[idx])
+  role = ifelse(in_panel[idx], kf_role_of(g, roles), "")
+  biallelic = kf_biallelic(loh & in_panel[idx], role)
+  alteration = kf_with_loh(alteration, biallelic)
   ev_clin = ifelse(ff$clin, paste0("ClinVar: ", gsub("_", " ", col("clinvar"))), "")
   ev_high = ifelse(ff$high, paste0("HIGH impact (", kf_pretty_csq(csq), ")"), "")
   ev_mis  = ifelse(ff$am_lp,
@@ -321,13 +370,12 @@ kf_small_variant_rows = function(vt, snv_sets, roles, loh_genes, max_nonpanel = 
             ifelse(ff$eve, "EVE pathogenic",
             ifelse(ff$sp, "SIFT deleterious + PolyPhen probably damaging", "")))
   ev_mis  = ifelse(nzchar(ev_mis), paste0("MODERATE impact, ", ev_mis), "")
-  ev_bi   = ifelse(biallelic, "possible biallelic (LOH)", "")
+  ev_bi   = ifelse(biallelic, KF_BIALLELIC_TEXT, "")
 
   tokens = kf_join(ifelse(ff$clin, "clinvar", ""),
                    ifelse(ff$lof, "lof", ifelse(ff$high, "high", "")),
                    ifelse(ff$missense & !ff$high, "missense", ""),
                    ifelse(biallelic, "biallelic", ""), sep = "+")
-  role = ifelse(in_panel[idx], kf_role_of(g, roles), "")
   tier = kf_tier("small variant", tokens, role)
   note = kf_tier_note("small variant", tokens, role)
 
@@ -459,7 +507,10 @@ kf_sv_events = function(st, tol = KF_SV_SAME_EVENT_BP) {
   data.table(event = event, ev_class = ev_class)
 }
 
-kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIMITY_PER_GENE) {
+# loh = data.table(gene (upper), chrom, start, end) of the listed genes with copy-number LOH;
+# segs = SECTION_DATA$cna$segments, to tell a deletion's own LOH from a second hit
+kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIMITY_PER_GENE,
+                      loh = NULL, segs = NULL) {
   out = empty_findings()
   if (is.null(sv_table) || nrow(sv_table) == 0 || length(all_panels) == 0) return(out)
   st = copy(as.data.table(sv_table))
@@ -553,6 +604,7 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
   rg[, vaf := suppressWarnings(as.numeric(col("vaf")))]
   rg[, locus := kf_sv_locus(st[r])]
   rg[, size := abs(st$pos_b[r] - st$pos_a[r])]
+  rg[, `:=`(span_lo = pmin(st$pos_a[r], st$pos_b[r]), span_hi = pmax(st$pos_a[r], st$pos_b[r]))]
   rg[, gchrom := fifelse(side == "B", as.character(st$chrom_b[r]), as.character(st$chrom_a[r]))]
   rg[, pf_impact := col("padfoot_impact")]
   rg[, pf_genes := col("padfoot_genes")]
@@ -656,7 +708,9 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
          vaf = suppressWarnings(max(vaf, na.rm = TRUE)),
          source_id = paste(unique(id), collapse = ","),
          locus = loci[1],
-         min_gap = suppressWarnings(min(gap, na.rm = TRUE)))
+         min_gap = suppressWarnings(min(gap, na.rm = TRUE)),
+         span_lo = suppressWarnings(min(span_lo, na.rm = TRUE)),
+         span_hi = suppressWarnings(max(span_hi, na.rm = TRUE)))
   }, by = .(gene, grp, strong, rescued)]
   agg[!is.finite(vaf), vaf := NA_real_]
 
@@ -682,12 +736,28 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
   if (nrow(agg) == 0) return(out)
 
   agg[, role := kf_role_of(gene, roles)]
+  # Second hit: LOH over a gene this call disrupts (not a call merely near it, an intronic or
+  # V(D)J one, or a rescued one). A deletion counts only when the LOH reaches beyond it
+  agg[, bi := FALSE]
+  if (!is.null(loh) && nrow(loh) > 0) {
+    cand = which(agg$strong & !agg$rescued & agg$gene %in% loh$gene &
+                 !grepl("(^|\\+)(recombining|intronic)(\\+|$)", agg$tokens))
+    if (length(cand)) {
+      li = match(agg$gene[cand], loh$gene)
+      is_del = agg$grp[cand] == "DEL"
+      beyond = kf_loh_beyond(loh$chrom[li], loh$start[li], loh$end[li],
+                             ifelse(is.finite(agg$span_lo[cand]), agg$span_lo[cand], NA_real_),
+                             ifelse(is.finite(agg$span_hi[cand]), agg$span_hi[cand], NA_real_), segs)
+      set(agg, i = cand, j = "bi", value = kf_biallelic(!is_del | beyond, agg$role[cand]))
+    }
+  }
+  agg[bi == TRUE, tokens := paste0(tokens, "+biallelic")]
   agg[, tier := kf_tier("SV", tokens, role)]
   agg[, ev_tier := kf_tier("SV", gsub("+rescued", "", tokens, fixed = TRUE), role)]
   # A rescued call that would be tier 3 on its evidence is not listed at all
   agg = agg[!is.na(tier) & !(rescued & ev_tier >= 3L)]
   if (nrow(agg) == 0) return(out)
-  agg[, `:=`(genes = gene, merged = FALSE)]
+  agg[, `:=`(genes = gene, merged = FALSE, bi_genes = ifelse(bi, gene, ""))]
   agg = kf_merge_sv_partners(agg, names(all_panels))
 
   # Compose the text. Callers are those of the row's events, not only of the calls that hit
@@ -708,7 +778,11 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
                                                          function(p) paste(utils::head(p, 3), collapse = "/"),
                                                          character(1))), ""),
                       " (", cl, ")")
-  evidence = kf_join(agg$resc_txt, agg$main, agg$pf_txt, agg$low_txt)
+  # A joined row names the member whose LOH it is
+  alteration = ifelse(agg$bi, paste0(alteration, " + LOH",
+                                     ifelse(agg$merged, paste0(" (", agg$bi_genes, ")"), "")), alteration)
+  evidence = kf_join(agg$resc_txt, agg$main, agg$pf_txt, agg$low_txt,
+                     ifelse(agg$bi, KF_BIALLELIC_TEXT, ""))
   evidence = paste0(evidence, ifelse(n_ev > 1, paste0(" · ", n_ev, " events"), ""))
   evidence = paste0(evidence, ifelse(agg$n_more > 0,
                                      paste0(" (+", agg$n_more, " more nearby SV group",
@@ -722,7 +796,7 @@ kf_sv_rows = function(sv_table, all_panels, roles, max_proximity = KF_MAX_PROXIM
              evidence = evidence, tier = as.integer(agg$tier), role = agg$role,
              panels = agg$panels, vaf = agg$vaf, source_id = agg$source_id,
              genes = agg$genes, dp = NA_real_, callers = cl, locus = agg$locus,
-             loh = FALSE, in_panel = TRUE, rescued = agg$rescued,
+             loh = agg$bi, in_panel = TRUE, rescued = agg$rescued,
              ev_tier = as.integer(agg$ev_tier))
 }
 
@@ -771,7 +845,8 @@ kf_merge_sv_partners = function(agg, panel_order = NULL) {
       panels = kf_union_panels(d$panels, panel_order),
       vaf = if (all(is.na(d$vaf))) NA_real_ else max(d$vaf, na.rm = TRUE),
       source_id = paste(split_u(d$source_id), collapse = ","),
-      locus = d$locus[1], min_gap = NA_real_, n_more = 0L,
+      locus = d$locus[1], min_gap = NA_real_, span_lo = NA_real_, span_hi = NA_real_, n_more = 0L,
+      bi = any(d$bi), bi_genes = paste(unique(d$bi_genes[nzchar(d$bi_genes)]), collapse = ","),
       role = "", tier = min(d$tier), ev_tier = min(d$ev_tier),
       genes = paste(g, collapse = ","), merged = TRUE)
     drop = c(drop, m)
@@ -872,7 +947,7 @@ kf_cna_rows = function(cna, roles, reference) {
 # kf_merge_sv_partners() gives a rearrangement joining two listed genes.
 kf_is_hmf_panel = function(p) is_hmf_panel(p)   # R/utils.R; table_gene_roles() uses it too
 
-kf_hmf_rows = function(hmf, panel_names, reference = NULL) {
+kf_hmf_rows = function(hmf, panel_names, reference = NULL, loh_genes = character(0)) {
   out = empty_findings()
   if (is.null(hmf) || !is.null(hmf$error) || length(panel_names) == 0) return(out)
   tag = paste(panel_names, collapse = ",")
@@ -884,16 +959,19 @@ kf_hmf_rows = function(hmf, panel_names, reference = NULL) {
     s = sm[reported %in% TRUE]
     if (nrow(s) > 0) {
       hg = kf_short_hgvsp(s$hgvsp)
+      # The same second-hit rule as the generic rows (every reported variant is tier 1 already)
+      bi = kf_biallelic(toupper(s$gene) %in% loh_genes, na0(s$role))
       rows$small = data.table(
         gene = toupper(s$gene), type = "small variant",
-        alteration = ifelse(is.na(hg), paste0(kf_pretty_csq(s$consequence), " ", s$ref, ">", s$alt), hg),
+        alteration = kf_with_loh(ifelse(is.na(hg), paste0(kf_pretty_csq(s$consequence), " ", s$ref, ">", s$alt), hg), bi),
         evidence = kf_join(paste0("HMF: ", s$reason),
                            ifelse(nzchar(na0(s$hotspot)), paste0("hotspot (", s$hotspot, " match)"), ""),
-                           ifelse(s$in_panel_region %in% TRUE, "ActionableCodingPanel region", "")),
+                           ifelse(s$in_panel_region %in% TRUE, "ActionableCodingPanel region", ""),
+                           ifelse(bi, KF_BIALLELIC_TEXT, "")),
         tier = 1L, role = na0(s$role), panels = tag, vaf = as.numeric(s$vaf),
         source_id = snv_row_key(s$chrom, s$pos, s$ref, s$alt), genes = toupper(s$gene),
         dp = NA_real_, callers = "", locus = paste0(s$chrom, ":", fmt_int(s$pos)),
-        loh = FALSE, in_panel = TRUE)
+        loh = bi, in_panel = TRUE)
     }
   }
 
@@ -975,9 +1053,12 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
   roles = kf_gene_roles(panels)
   snv_sets = lapply(panels, kf_panel_snv)
   cna = section_data$cna
-  loh_genes = if (!is.null(cna) && !is.null(cna$genes) && nrow(cna$genes) > 0 &&
-                  "loh" %in% names(cna$genes))
-                unique(toupper(cna$genes$gene[cna$genes$loh %in% TRUE])) else character(0)
+  loh_tab = if (!is.null(cna) && !is.null(cna$genes) && nrow(cna$genes) > 0 &&
+                "loh" %in% names(cna$genes))
+              unique(as.data.table(cna$genes)[loh %in% TRUE,
+                                              .(gene = toupper(gene), chrom, start, end)], by = "gene")
+            else NULL
+  loh_genes = if (is.null(loh_tab)) character(0) else loh_tab$gene
 
   sv = kf_small_variant_rows(variant_table, snv_sets, roles, loh_genes)
   n_nonpanel = attr(sv, "n_nonpanel")
@@ -990,9 +1071,9 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
     cna_rows = cna_rows[nzchar(panels)]
   }
   rows = rbindlist(list(empty_findings(), sv,
-                        kf_sv_rows(sv_tab, panels, roles),
+                        kf_sv_rows(sv_tab, panels, roles, loh = loh_tab, segs = cna$segments),
                         cna_rows,
-                        kf_hmf_rows(hmf, hmf_lists, reference)), use.names = TRUE, fill = TRUE)
+                        kf_hmf_rows(hmf, hmf_lists, reference, loh_genes)), use.names = TRUE, fill = TRUE)
   if (nrow(rows)) {
     rows[is.na(rescued), rescued := FALSE]
     rows[is.na(ev_tier), ev_tier := tier]

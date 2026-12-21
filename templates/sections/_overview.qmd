@@ -54,7 +54,10 @@ kf_row = function(i, group_loh) {
     tags$td(class = "kf-gene",
             tags$span(class = "kf-gene__symbol", r$gene),
             if (!is.null(role)) tags$span(class = "kf-gene__role", role),
-            if (group_loh) tags$span(class = "kf-gene__flag", "LOH in gene")),
+            # Not on a line that already says it ("… + LOH"): decided per line, since the browser
+            # shows only the ticked lists' lines and the gene cell of the first one shown
+            if (group_loh && !grepl("LOH", paste(r$alteration, r$evidence), fixed = TRUE))
+              tags$span(class = "kf-gene__flag", "LOH in gene")),
     tags$td(class = "kf-alt",
             tags$span(class = "kf-alt__type", ov_type[[r$type]]),
             tags$span(class = "kf-alt__text", r$alteration),
@@ -67,8 +70,8 @@ kf_row = function(i, group_loh) {
 }
 kf_group = function(g) {
   idx = which(kf$gene == g)
-  # LOH is a property of the gene: flagged once, unless a line's evidence already says it
-  loh = any(kf$loh[idx] %in% TRUE) && !any(grepl("LOH", kf$evidence[idx], fixed = TRUE))
+  # LOH is a property of the gene (kf_row() leaves the flag off lines that already say it)
+  loh = any(kf$loh[idx] %in% TRUE)
   tags$tbody(class = "kf-group", `data-gene` = toupper(g),
              `data-genes` = toupper(kf$genes[idx[1]]),
              lapply(idx, kf_row, group_loh = loh))
@@ -171,15 +174,18 @@ table_details(
   tags$strong("Copy number"), " (gene-level calls of the Copy number section): amplification, homozygous deletion (CN 0) or “loss to N copies” (below the high-ploidy threshold with copies left, shown as CN N of the expected CN). ",
   "Calls in a pseudoautosomal region (", if (!is.null(params$reference)) params$reference else "", ") and in IG/TR loci are priority 3, and so are calls whose segments total under ", fmt_bp(CNA_KF_MIN_SEGMENT_BP),
   " or have a Wakhan confidence under ", CNA_KF_MIN_CONFIDENCE, ". ",
-  "Loss of heterozygosity is not a finding on its own; it is noted on the gene's other rows, and with a listed small variant ",
-  "reads “possible biallelic (LOH)”.",
+  "Loss of heterozygosity is not a finding on its own; it is noted on the gene's other rows (“LOH in gene”). ",
+  "A listed small variant or a disrupting structural variant (breakpoint in the gene, focal deletion/duplication or Padfoot HIGH) ",
+  "in a gene with LOH is a likely biallelic loss: it reads “… + LOH” and “possible biallelic (LOH)”, and priority 2 is lifted to 1. ",
+  "A deletion and LOH over the same gene count as two hits only when the LOH reaches more than ", fmt_bp(KF_LOH_DEL_MARGIN),
+  " beyond the deletion, since a heterozygous deletion is itself LOH. Not for an oncogene.",
   tags$br(),
   tags$strong("Gene roles"), " (the list's ", tags$code("role"), " column): a truncating variant, homozygous deletion or loss to N copies of an ",
-  "oncogene drops to priority 2, amplification of a tumour suppressor is not listed, a biallelic hit in a tumour suppressor is priority 1.",
+  "oncogene drops to priority 2, amplification of a tumour suppressor is not listed, a biallelic hit (variant + LOH) in any gene but an oncogene is priority 1.",
   if (!is.null(HMF) && is.null(HMF$error)) tagList(
     tags$br(),
     tags$strong("HMF driver list"), " (", tags$code("hmf_driver"), "): its findings are the HMF driver annotation section's own ",
-    "calls, not the rules above: every reported small variant (priority 1); copy number AMP and DEL from ASCAT or Wakhan (priority 1), ",
+    "calls, not the rules above: every reported small variant (priority 1; “+ LOH” as above); copy number AMP and DEL from ASCAT or Wakhan (priority 1), ",
     "PARTIAL_AMP (priority 2), either one priority 3 in a pseudoautosomal or IG/TR locus or on short / low-confidence segments as above; a DEL called only by an SV caller (priority 2 up to ", fmt_bp(KF_FOCAL_SV_MAX), ", priority 3 above, ",
     "since it may be heterozygous); every reported fusion (priority 1 at HMF likelihood HIGH, else priority 2). The list also holds ",
     "the known-fusion partner genes, for structural variants only.")
