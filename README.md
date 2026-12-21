@@ -586,6 +586,19 @@ as they are.
 output, under `wakhan/solution_rank_<N>/integer_profile.html` and
 `wakhan/*_heatmap_ploidy_purity.html`; the report names them.
 
+> **Changed in 2.5.2:**
+> - **Dark mode is readable throughout.** Links, the active contents entry, footnote file paths,
+>   the table "Search:" label, the read-view and SV-view drop-downs and panel titles no longer
+>   render light-theme ink or paper on the dark page.
+> - **Table cell tints survive dark mode** (impact, pathogenic class, SV type, Padfoot HIGH,
+>   multi-caller) as dark washes; they were removed there before. The circos legend swatches sit
+>   on a chip of the plate's paper so every colour shows.
+> - **Amber and green text meets WCAG AA in light mode** ("Priority 2", the tumour-only badge,
+>   "check", "Reliable fit").
+> - **A selected SV row is marked once**, not at the edge of every cell.
+> - **Very wide CoRAL amplicon figures take the full row**, and every amplicon figure opens at
+>   full size on click (Enter or Space from the keyboard, Esc to close).
+
 > **Changed in 2.5.1:**
 > - **"Priority" replaces "Tier"** for the key findings, everywhere the report says it: in
 >   diagnostics "tier" means the AMP/ASCO/CAP tiers, which these are not. The rules are unchanged.

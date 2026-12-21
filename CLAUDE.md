@@ -162,6 +162,9 @@ The pipeline (`modules/local/lrsomaticreport/main.nf`) does not pass its publish
 ### Styling
 - Dark rules only through `@mixin dark-mode` (respects the toggle; print is always light). Never a raw `prefers-color-scheme` block.
 - `$web-font-path: false`; fonts only from `_fonts.scss`.
+- Bootstrap's `--bs-*` variables are remapped inside `dark-mode`; anything that stays light there (circos plates, `.sig-figure`) re-pins them, or its links and captions go pale.
+- DT cell tints are `--tint-*` tokens in `report.scss`, written inline as `var(--tint-…)` by `formatStyle()`/`createdCell`. Both themes' cell resets skip `td[style*="background"]`, so a hex literal there puts a light pastel under dark-mode text (`test-foundation.R` guards this).
+- Amber and green **text** uses `--color-warning-ink` / `--color-success-ink`; `--color-warning` / `--color-success` stay for keylines, dashes and fills.
 - Page width is set by overriding Quarto's `toc-left` grid, not `max-width`.
 - Every embedded PNG is quantised with `pngquant` at `--quality=95-100`; any failure embeds the original. Never lower the floor.
 - Typical slim render sizes 4.5–7 MB; much larger means something slim should leave out is embedded.
