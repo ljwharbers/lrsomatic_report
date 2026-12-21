@@ -161,8 +161,6 @@ The pipeline (`modules/local/lrsomaticreport/main.nf`) does not pass its publish
 
 ### Styling
 - Dark rules only through `@mixin dark-mode` (respects the toggle; print is always light). Never a raw `prefers-color-scheme` block.
-- DT cell tints are `--tint-*` tokens in `report.scss`, written inline as `var(--tint-…)` by `formatStyle()`/`createdCell`. Both themes' cell resets skip `td[style*="background"]`, so a hex literal there would put a light pastel under dark-mode text (`test-foundation.R` guards this).
-- Amber and green **text** uses `--color-warning-ink` / `--color-success-ink` (AA on the paper bg and the badge washes); `--color-warning` / `--color-success` stay for keylines, dashes and fills.
 - `$web-font-path: false`; fonts only from `_fonts.scss`.
 - Page width is set by overriding Quarto's `toc-left` grid, not `max-width`.
 - Every embedded PNG is quantised with `pngquant` at `--quality=95-100`; any failure embeds the original. Never lower the floor.
