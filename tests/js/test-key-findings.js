@@ -127,6 +127,29 @@ check("label all", kf.kfListLabel(st([], [], true), {}), "none (no gene list tic
 check("label panels", kf.kfListLabel(st(["lymphoid", "sarcoma"]), { lymphoid: "Lymphoid" }), "Lymphoid, sarcoma");
 check("label custom", kf.kfListLabel(st([], ["A", "B"]), {}), "Custom (2 genes)");
 
+// The same alteration from a list's own rules and from hmf_driver is one line when both are ticked
+const dup = [
+  { gene: "TP53", group: 0, panels: ["sarcoma"],    tier: 1, merge: "snv|TP53|chr17:7673823:C:A" },
+  { gene: "TP53", group: 0, panels: ["hmf_driver"], tier: 1, merge: "snv|TP53|chr17:7673823:C:A" },
+  { gene: "TP53", group: 0, panels: ["sarcoma"],    tier: 3 },                   // never merges
+  { gene: "MYC",  group: 1, panels: ["hmf_driver"], tier: 1, merge: "snv|TP53|chr17:7673823:C:A" }
+];
+s = kf.kfSummarise(dup, st(["sarcoma", "hmf_driver"]), true);
+check("merge: second line hidden", s.visible, [true, false, true, true]);
+check("merge: members", s.merged, [[0, 1], [], [2], [3]]);
+check("merge: head lists both", s.groups[0].panels, ["sarcoma", "hmf_driver"]);
+check("merge: shown count", s.shown, 3);
+check("merge: one gene shown", s.nGroupsShown, 2);
+s = kf.kfSummarise(dup, st(["hmf_driver"]), true);
+check("merge: one list ticked, its own line", s.visible, [false, true, false, true]);
+check("merge: one list ticked, unmerged", s.merged[1], [1]);
+check("merge: repeatable", JSON.stringify(kf.kfSummarise(dup, st(["sarcoma", "hmf_driver"]), true)),
+      JSON.stringify(kf.kfSummarise(dup, st(["sarcoma", "hmf_driver"]), true)));
+check("merge evidence: pieces once",
+      kf.kfMergeEvidence(["AlphaMissense likely pathogenic (1.00) · possible biallelic (LOH)",
+                          "HMF: hotspot · possible biallelic (LOH)"]),
+      "AlphaMissense likely pathogenic (1.00) · possible biallelic (LOH) · HMF: hotspot");
+
 if (failed) {
   console.error(failed + " check(s) failed");
   process.exit(1);

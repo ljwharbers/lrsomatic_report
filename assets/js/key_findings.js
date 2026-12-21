@@ -9,6 +9,8 @@
 //   tr     data-panels comma-joined panel keys ("" = no panel)
 //          data-tier   1 | 2 | 3 | 4        data-type    small variant | SV | CNA
 //          data-rescued "1" on a whitelist-rescued SV line (tier 4, "Rescued")
+//          data-merge  the alteration's identity across lists (absent: never merged), e.g.
+//                      the same TP53 variant from a list's own rules and from hmf_driver
 // Rows are computed in R for EVERY embedded panel (R/key_findings.R); this script only shows
 // and hides them. A line is shown when its panels intersect the ticked ones, or one of its
 // group's genes is in a typed Custom… list; a group is shown when any of its lines is. The
@@ -17,6 +19,10 @@
 // re-ordered by best shown tier, R's order breaking ties. Nothing ticked ("all") shows no
 // findings at all, but a notice with per-list totals that tick the chip when clicked: a
 // findings table without a gene list would be every HIGH-impact variant in the genome.
+//
+// Lines of one group sharing data-merge that are both shown become one: the first (R's order,
+// so the best tier) stays, with the evidence of all of them (pieces de-duplicated) and the
+// lists of all of them; the others are hidden. With one of the two lists ticked nothing merges.
 //
 // window.registerPanelListener() calls the listener at least twice per change, so apply() is
 // a pure function of (state, showLow, showRescued) and safe to repeat.
@@ -51,27 +57,56 @@
     return genes.some(function (g) { return custom.indexOf(String(g).toUpperCase()) >= 0; });
   }
 
+  // Evidence texts of merged lines as one: " · "-separated pieces, each once, in order
+  function kfMergeEvidence(texts) {
+    const out = [];
+    asList(texts).forEach(function (t) {
+      String(t || "").split(" · ").forEach(function (p) {
+        p = p.trim();
+        if (p.length && out.indexOf(p) < 0) out.push(p);
+      });
+    });
+    return out.join(" · ");
+  }
+
   // Visibility of every line and group plus the counts the widget prints. Tier-3 lines that
   // match stay hidden unless showLow; they are counted in nLow so the toggle can say how many.
   // Rescued lines (row.rescued) likewise stay hidden unless showRescued, counted in nRescued.
-  // row.group is the group index (defaults to one group per row).
+  // row.group is the group index (defaults to one group per row); row.merge the merge key.
+  //   merged[i] = row indices shown as line i (itself first; [] when line i is merged away)
   //   groups[k] = {rows, matched, visible, head (row index | -1), tier, panels (shown union)}
   //   order     = group indices, shown groups by best shown tier, then R order
   function kfSummarise(rows, state, showLow, showRescued) {
     const all = !state || !!state.all;
-    const visible = [];
+    const visible = [], matches = [];
     const groups = [], byKey = {};
     let matched = 0, nLow = 0, nRescued = 0, shown = 0;
     rows.forEach(function (row, i) {
       const m = kfRowMatches(row, state);
       const rescued = !!row.rescued;
       const low = !rescued && Number(row.tier) >= 3;
+      matches.push(m);
       if (m) matched++;
       if (m && low) nLow++;
       if (m && rescued) nRescued++;
       const v = m && (rescued ? !!showRescued : (!low || !!showLow));
-      if (v) shown++;
       visible.push(v);
+    });
+    // Merge shown lines of one group that share a merge key into the first of them
+    const merged = rows.map(function (row, i) { return visible[i] ? [i] : []; });
+    const firstOf = {};
+    rows.forEach(function (row, i) {
+      if (!visible[i] || !row.merge) return;
+      const mk = (row.group === undefined ? "r" + i : String(row.group)) + "\u0000" + row.merge;
+      if (!(mk in firstOf)) { firstOf[mk] = i; return; }
+      merged[firstOf[mk]].push(i);
+      merged[i] = [];
+      visible[i] = false;
+    });
+    rows.forEach(function (row, i) {
+      const m = matches[i];
+      const v = visible[i];
+      if (v) shown++;
 
       const key = row.group === undefined ? "r" + i : String(row.group);
       if (!(key in byKey)) {
@@ -86,8 +121,10 @@
         g.visible = true;
         const t = Number(row.tier);
         if (g.head < 0 || t < g.tier) { g.head = i; g.tier = t; }
-        asList(row.panels).forEach(function (p) {
-          if (p.length > 0 && g.panels.indexOf(p) < 0) g.panels.push(p);
+        merged[i].forEach(function (j) {
+          asList(rows[j].panels).forEach(function (p) {
+            if (p.length > 0 && g.panels.indexOf(p) < 0) g.panels.push(p);
+          });
         });
       }
     });
@@ -100,7 +137,7 @@
     });
     const nGroups = groups.filter(function (g) { return g.matched; }).length;
     const nGroupsShown = groups.filter(function (g) { return g.visible; }).length;
-    return { visible: visible, matched: matched, nLow: nLow, nRescued: nRescued,
+    return { visible: visible, merged: merged, matched: matched, nLow: nLow, nRescued: nRescued,
              shown: shown, all: all,
              empty: !all && matched === 0, groups: groups, order: order,
              nGroups: nGroups, nGroupsShown: nGroupsShown };
@@ -124,6 +161,7 @@
   }
 
   const api = { kfRowMatches: kfRowMatches, kfSummarise: kfSummarise, kfListLabel: kfListLabel,
+                kfMergeEvidence: kfMergeEvidence,
                 setShowRescued: setShowRescued };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.keyFindings = api;
@@ -141,9 +179,13 @@
       rows.push({ gene: tr.getAttribute("data-gene") || "", genes: genes, group: k,
                   panels: (tr.getAttribute("data-panels") || "").split(","),
                   tier: Number(tr.getAttribute("data-tier")),
-                  rescued: tr.getAttribute("data-rescued") === "1" });
+                  rescued: tr.getAttribute("data-rescued") === "1",
+                  merge: tr.getAttribute("data-merge") || "" });
     });
   });
+  // Each line's own evidence, before any merge rewrites the cell
+  const evCells = trs.map(function (tr) { return tr.querySelector("td.kf-evidence"); });
+  const evOwn = evCells.map(function (c) { return c ? c.textContent : ""; });
   const tableWrap = root.querySelector(".kf-table-wrap");
   const needList = root.querySelector(".kf-need-list");
   const empty = root.querySelector(".kf-empty");
@@ -171,6 +213,12 @@
       const head = s.groups[rows[i].group].head === i;
       tr.classList.toggle("kf-row--head", head);
       tr.classList.toggle("kf-row--cont", s.visible[i] && !head);
+      const many = s.merged[i].length > 1;
+      tr.classList.toggle("kf-row--merged", many);
+      if (evCells[i]) {
+        const text = many ? kfMergeEvidence(s.merged[i].map(function (j) { return evOwn[j]; })) : evOwn[i];
+        if (evCells[i].textContent !== text) evCells[i].textContent = text;
+      }
     });
     s.groups.forEach(function (g, k) {
       tbodies[k].hidden = !g.visible;

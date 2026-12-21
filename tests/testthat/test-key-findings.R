@@ -953,3 +953,25 @@ test_that("HMF small variants carry the LOH second hit too", {
   hmf$small$role = "oncogene"
   expect_equal(kf_hmf_rows(hmf, "hmf_driver", "hg38", loh_genes = "TP53")$alteration, "p.Gly266Val")
 })
+
+test_that("merge keys pair one alteration across a list's rules and HMF, never SVs", {
+  expect_equal(kf_merge_keys(c("small variant", "CNA", "CNA", "SV"), c("TP53", "CDKN2A", "MYC", "EWSR1"),
+                             c("chr17:1:C:A", NA, NA, "sv1"), c(NA, FALSE, TRUE, NA)),
+               c("snv|TP53|chr17:1:C:A", "cna|CDKN2A|loss", "cna|MYC|gain", NA))
+  # A scalar type (as the copy-number builders pass it) keys every gene
+  expect_equal(kf_merge_keys("CNA", c("CDKN2A", "PTEN"), NA, c(FALSE, TRUE)),
+               c("cna|CDKN2A|loss", "cna|PTEN|gain"))
+  # A generic small variant and its HMF row share the key
+  hmf = list(small = data.table(gene = "TP53", reported = TRUE, hgvsp = "p.Gly266Val",
+                                consequence = "missense_variant", ref = "C", alt = "A",
+                                reason = "hotspot", hotspot = "exact", in_panel_region = TRUE,
+                                role = "tsg", vaf = 0.71, chrom = "chr17", pos = 7675000L))
+  vt = kf_vt(symbol = "TP53", ref = "C", alt = "A", am_class = "likely_pathogenic")
+  panels = kf_panels()
+  panels$hmf_driver = list(name = "hmf_driver", hmf = TRUE, genes = "TP53")
+  f = build_overview(vt, list(), panels, list(purity = NA, ploidy = NA), list(tmb = NA), list(),
+                     list(reference = "hg38", outputs = list(mode = "matched")), hmf)$findings
+  expect_equal(nrow(f), 2L)
+  expect_equal(uniqueN(f$merge_key), 1L)
+  expect_match(f$merge_key[1], "^snv\\|TP53\\|")
+})

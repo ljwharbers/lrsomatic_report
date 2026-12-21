@@ -15,7 +15,8 @@
 #                                 panels, vaf, source_id,            <- the stable contract
 #                                 genes,                             <- member symbols
 #                                 dp, callers, locus, loh, in_panel, <- extra, display only
-#                                 rescued, ev_tier),                 <- whitelist-rescued SVs
+#                                 rescued, ev_tier,                  <- whitelist-rescued SVs
+#                                 merge_key),                        <- see kf_merge_keys()
 #                      A whitelist-rescued SV row has tier KF_TIER_RESCUED and `rescued` TRUE;
 #                      `ev_tier` is the tier its evidence alone gives (= tier on other rows).
 #                      `gene` is the row's group key: one gene, or "EWSR1–ATF1" for a
@@ -95,7 +96,24 @@ empty_findings = function() {
              panels = character(), vaf = numeric(), source_id = character(),
              genes = character(),
              dp = numeric(), callers = character(), locus = character(),
-             loh = logical(), in_panel = logical(), rescued = logical(), ev_tier = integer())
+             loh = logical(), in_panel = logical(), rescued = logical(), ev_tier = integer(),
+             merge_key = character())
+}
+
+# One alteration reached through two kinds of list (a list's own rules and the HMF driver list,
+# kf_hmf_rows()) is two rows with different evidence; key_findings.js shows them as one line
+# when both lists are ticked. The key: small variant = gene + variant, copy number = gene +
+# direction (homozygous deletion / loss ~ HMF DEL, amplification ~ HMF AMP / PARTIAL_AMP).
+# SVs never merge: HMF's are fusions, the generic rows rearrangements. NA = no key
+kf_merge_keys = function(type, gene, source_id, gain) {
+  # ifelse() takes its length from the test: recycle a scalar type to the genes first
+  n = max(length(type), length(gene), length(source_id), length(gain))
+  type = rep_len(type, n); gene = rep_len(gene, n)
+  source_id = rep_len(source_id, n); gain = rep_len(gain, n)
+  ifelse(type == "small variant" & !is.na(source_id),
+         paste0("snv|", gene, "|", source_id),
+  ifelse(type == "CNA" & !is.na(gain),
+         paste0("cna|", gene, "|", ifelse(gain, "gain", "loss")), NA_character_))
 }
 
 # ---- tiering -------------------------------------------------------------------------------
@@ -926,7 +944,8 @@ kf_cna_rows = function(cna, roles, reference) {
              source_id = paste0(g$chrom, ":", g$start, "-", g$end),
              genes = toupper(g$gene), dp = NA_real_, callers = ifelse(is.na(sl), "", sl),
              locus = paste0(ifelse(g$segment, "segment ", ""), g$chrom, ":", fmt_int(g$start), "–", fmt_int(g$end)),
-             loh = g$loh, in_panel = TRUE)[!is.na(tier)]
+             loh = g$loh, in_panel = TRUE,
+             merge_key = kf_merge_keys("CNA", toupper(g$gene), NA, is_amp))[!is.na(tier)]
 }
 
 # ---- HMF driver annotation -----------------------------------------------------------------
@@ -1007,7 +1026,8 @@ kf_hmf_rows = function(hmf, panel_names, reference = NULL, loh_genes = character
       source_id = paste0(g$chrom, ":", g$start, "-", g$end), genes = toupper(g$gene),
       dp = NA_real_, callers = g$sources,
       locus = paste0(g$chrom, ":", fmt_int(g$start), "–", fmt_int(g$end)),
-      loh = FALSE, in_panel = TRUE)
+      loh = FALSE, in_panel = TRUE,
+      merge_key = kf_merge_keys("CNA", toupper(g$gene), NA, g$dir == "AMP"))
   }
 
   fu = hmf$fusions
@@ -1075,6 +1095,7 @@ build_findings = function(variant_table, section_data, all_panels, reference, hm
                         cna_rows,
                         kf_hmf_rows(hmf, hmf_lists, reference, loh_genes)), use.names = TRUE, fill = TRUE)
   if (nrow(rows)) {
+    rows[type == "small variant", merge_key := kf_merge_keys(type, gene, source_id, NA)]
     rows[is.na(rescued), rescued := FALSE]
     rows[is.na(ev_tier), ev_tier := tier]
   }

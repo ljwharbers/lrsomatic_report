@@ -49,6 +49,8 @@ kf_row = function(i, group_loh) {
     `data-gene` = toupper(r$gene), `data-panels` = r$panels,
     `data-tier` = r$tier, `data-type` = r$type,
     `data-rescued` = if (resc) "1" else NULL,
+    # key_findings.js shows lines sharing it as one when their lists are both ticked
+    `data-merge` = if ("merge_key" %in% names(r) && !is.na(r$merge_key)) r$merge_key else NULL,
     tags$td(class = "kf-tier", tags$span(class = "kf-tier__label",
                                          if (resc) "Rescued" else paste("Priority", r$tier))),
     tags$td(class = "kf-gene",
@@ -188,7 +190,8 @@ table_details(
     "calls, not the rules above: every reported small variant (priority 1; “+ LOH” as above); copy number AMP and DEL from ASCAT or Wakhan (priority 1), ",
     "PARTIAL_AMP (priority 2), either one priority 3 in a pseudoautosomal or IG/TR locus or on short / low-confidence segments as above; a DEL called only by an SV caller (priority 2 up to ", fmt_bp(KF_FOCAL_SV_MAX), ", priority 3 above, ",
     "since it may be heterozygous); every reported fusion (priority 1 at HMF likelihood HIGH, else priority 2). The list also holds ",
-    "the known-fusion partner genes, for structural variants only.")
+    "the known-fusion partner genes, for structural variants only. An alteration that another ticked list also reports (the same small ",
+    "variant, or a loss or gain of the same gene) is shown as one line carrying the evidence of both.")
 )
 ```
 

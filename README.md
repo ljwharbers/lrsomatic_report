@@ -448,7 +448,12 @@ copy-number rules (pseudoautosomal region, IG/TR locus, or segments behind the c
 or below Wakhan confidence 0.4; see [Copy number](#copy-number)); a DEL called only by an SV caller (priority 2 up to 3 Mb, priority 3
 above it, since it may be heterozygous); every reported fusion (priority 1 at HMF likelihood HIGH,
 priority 2 otherwise), as one row per gene pair (`EWSR1–ATF1`) naming the callers. If the HMF step
-fails to load, the list falls back to the generic rules.
+fails to load, the list falls back to the generic rules. With HMF and another list both ticked,
+an alteration both report — the same small variant, or a loss (homozygous deletion / loss to N
+copies vs DEL) or gain (amplification vs AMP / PARTIAL_AMP) of the same gene — is one line
+carrying both lists' evidence and lists (`TP53 p.Gly266Val + LOH`, "AlphaMissense likely
+pathogenic … · HMF: hotspot …"), at the better priority; with one of them ticked it shows that
+list's own line. Fusions and the generic SV rows are never merged.
 
 **Small variants.** A somatic variant in a DriverGenePanel gene is classified on that gene's HMF
 canonical transcript (VEP rows annotated on any other transcript are ignored). When VEP's
