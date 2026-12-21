@@ -279,3 +279,47 @@ test_that("a 0-byte combination is dropped; the others still report", {
   expect_identical(x$status, "ok")
   expect_identical(names(x$labels), "severus_ascat")
 })
+
+# The first 24 bytes of a PNG of `w` x `h`: all png_dims() reads
+png_header = function(path, w, h) {
+  u32 = function(x) as.raw((x %/% 256^(3:0)) %% 256)
+  writeBin(c(as.raw(c(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13)),
+             charToRaw("IHDR"), u32(w), u32(h)), path)
+  path
+}
+
+test_that("png_dims() reads IHDR and is NA for anything else", {
+  d = tempfile("dims"); dir.create(d)
+  expect_equal(png_dims(png_header(file.path(d, "a.png"), 27000, 2250)), c(27000, 2250))
+  expect_true(all(png_dims(file.path(repo_root, "tests", "fixtures", "png", "plot.png")) > 0))
+  writeLines("not a png", file.path(d, "b.png"))
+  expect_true(all(is.na(png_dims(file.path(d, "b.png")))))
+  expect_true(all(is.na(png_dims(file.path(d, "missing.png")))))
+  expect_true(all(is.na(png_dims(NULL))))
+})
+
+test_that("a CoRAL plot wider than 4:1 spans the row together with its amplicon's other plot", {
+  d = tempfile("coral"); dir.create(d)
+  p = c(png_header(file.path(d, "s_amplicon1_graph.png"), 27000, 2250),
+        png_header(file.path(d, "s_amplicon1_cycles.png"), 4500, 1200),
+        png_header(file.path(d, "s_amplicon2_graph.png"), 4500, 2250),
+        png_header(file.path(d, "s_amplicon2_cycles.png"), 4500, 2025),
+        png_header(file.path(d, "s_amplicon10_graph.png"), 4000, 1000))
+  expect_equal(ecdna_wide_plots(p), c(TRUE, TRUE, FALSE, FALSE, FALSE))
+  expect_equal(ecdna_wide_plots(p[3:4]), c(FALSE, FALSE))
+  expect_equal(ecdna_wide_plots(character(0)), logical(0))
+  writeLines("x", file.path(d, "s_amplicon3_graph.png"))
+  expect_false(ecdna_wide_plots(file.path(d, "s_amplicon3_graph.png")))
+})
+
+test_that("embed_png() adds the figure class and img attributes it is given, and nothing by default", {
+  fx = file.path(repo_root, "tests", "fixtures", "png", "plot.png")
+  plain = as.character(embed_png(fx))
+  expect_match(plain, '<figure class="report-figure">', fixed = TRUE)
+  expect_false(grepl("tabindex", plain, fixed = TRUE))
+  z = as.character(embed_png(fx, class = "instability-plots__wide",
+                             img_attrs = list(class = "fig-zoom-trigger", tabindex = "0")))
+  expect_match(z, '<figure class="report-figure instability-plots__wide">', fixed = TRUE)
+  expect_match(z, 'class="fig-zoom-trigger"', fixed = TRUE)
+  expect_match(z, 'tabindex="0"', fixed = TRUE)
+})

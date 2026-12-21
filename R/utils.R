@@ -698,16 +698,28 @@ png_quantise_log = function() {
   invisible(NULL)
 }
 
-# Embed a PNG as a framed figure (.report-figure in report.scss) with an optional caption
-embed_png = function(path, max_width = "900px", caption = NULL) {
+# c(width, height) from a PNG's IHDR chunk; NA_real_ twice for a missing, short or non-PNG file
+png_dims = function(path) {
+  na = c(NA_real_, NA_real_)
+  if (is.null(path) || length(path) != 1 || is.na(path) || !file.exists(path)) return(na)
+  b = readBin(path, "raw", n = 24L)
+  sig = as.raw(c(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))
+  if (length(b) < 24L || !identical(b[1:8], sig) || rawToChar(b[13:16]) != "IHDR") return(na)
+  u32 = function(x) sum(as.numeric(x) * 256^(3:0))
+  c(u32(b[17:20]), u32(b[21:24]))
+}
+
+# Embed a PNG as a framed figure (.report-figure in report.scss) with an optional caption.
+# `class` is added to the figure; `img_attrs` (a named list) to the <img>
+embed_png = function(path, max_width = "900px", caption = NULL, class = NULL, img_attrs = NULL) {
   if (is.null(path) || !file.exists(path)) return(NULL)
   b64 = base64enc::base64encode(png_quantised_bytes(path))
   htmltools::tags$figure(
-    class = "report-figure",
-    htmltools::tags$img(
+    class = paste(c("report-figure", class), collapse = " "),
+    do.call(htmltools::tags$img, c(list(
       src   = paste0("data:image/png;base64,", b64),
       style = paste0("max-width:", max_width, "; display:block; margin:auto;")
-    ),
+    ), img_attrs)),
     if (!is.null(caption)) htmltools::tags$figcaption(class = "report-figure__caption", caption)
   )
 }

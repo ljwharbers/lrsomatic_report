@@ -95,9 +95,70 @@
   margin: 0 0 0.6rem;
 
   .report-figure { margin: 0; }
+  .instability-plots__wide { grid-column: 1 / -1; }
 }
 
+// Full-size view (assets/js/figure_zoom.js): fit to the dialog's height, scroll sideways; "Actual size" is 1:1
+img.fig-zoom-trigger {
+  cursor: zoom-in;
+  &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+}
+
+dialog.fig-zoom {
+  width: 96vw;
+  max-width: 96vw;
+  height: 92vh;
+  max-height: 92vh;
+  padding: 0;
+  display: none;
+  flex-direction: column;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--card-radius);
+
+  &[open] { display: flex; }
+  &::backdrop { background: rgba(0, 0, 0, 0.6); }
+}
+
+.fig-zoom__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.84rem;
+}
+
+.fig-zoom__caption { flex: 1; color: var(--color-text-muted); }
+
+.fig-zoom__btn {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 2px 10px;
+  cursor: pointer;
+
+  &[aria-pressed="true"] { background: var(--color-primary-muted); border-color: var(--color-primary); }
+  &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+}
+
+.fig-zoom__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.6rem;
+
+  img { display: block; width: auto; height: auto; max-width: none; max-height: 100%; margin: 0 auto; }
+}
+
+.fig-zoom--actual .fig-zoom__scroll img { max-height: none; }
+
 @media print {
+  dialog.fig-zoom { display: none !important; }
+  img.fig-zoom-trigger { cursor: auto; }
   .instability-plots { grid-template-columns: 1fr 1fr; }
   .instability-table { font-size: 0.75rem; }
 }
